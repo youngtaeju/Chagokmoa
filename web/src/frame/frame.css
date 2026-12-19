@@ -1,0 +1,14 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  color: #fff;
+  overflow: hidden;
+  cursor: none;
+}
+
+#frame {
+  position: fixed;
+  inset: 0;
+}

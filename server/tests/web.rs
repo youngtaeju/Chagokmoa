@@ -148,3 +148,33 @@ async fn missing_asset_is_404_without_immutable(pool: PgPool) {
     res.assert_status(StatusCode::NOT_FOUND);
     assert!(res.maybe_header(header::CACHE_CONTROL).is_none());
 }
+
+#[sqlx::test]
+async fn frame_page_served(pool: PgPool) {
+    let dir = web_dir();
+    std::fs::write(
+        dir.path().join("frame.html"),
+        "<!doctype html><title>f</title>",
+    )
+    .unwrap();
+    let server = server(pool, Some(&dir));
+    let res = server.get("/frame").await;
+    res.assert_status_ok();
+    assert!(res.text().contains("<title>f</title>"));
+    assert_eq!(res.header(header::CACHE_CONTROL), "no-cache");
+    assert_eq!(res.header(header::CONTENT_TYPE), "text/html; charset=utf-8");
+    // 하위 경로는 기존 SPA 처리.
+    let res = server.get("/frame/x").await;
+    res.assert_status_ok();
+    assert!(res.text().contains("<title>t</title>"));
+}
+
+#[sqlx::test]
+async fn frame_page_missing_is_404(pool: PgPool) {
+    let dir = web_dir();
+    let server = server(pool, Some(&dir));
+    server
+        .get("/frame")
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+}
