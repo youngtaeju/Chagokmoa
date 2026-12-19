@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE frames SET approved_at = now(), name = 'a', pairing_code = NULL,\n                               pairing_expires_at = NULL\n             WHERE pairing_code = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "95956aa254fead78bb6d505897a308dcf2b147d1f9ce743f67e815c9bb8f4701"
+}

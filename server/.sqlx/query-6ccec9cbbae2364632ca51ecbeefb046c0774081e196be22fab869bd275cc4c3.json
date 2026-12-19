@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, f.name, f.scope AS \"scope: FrameScope\",\n                  ARRAY(SELECT baby_id FROM frame_babies WHERE frame_id = f.id\n                        ORDER BY baby_id) AS \"baby_ids!\",\n                  f.album_id, f.interval_seconds, f.night_enabled,\n                  to_char(f.night_start, 'HH24:MI') AS \"night_start!\",\n                  to_char(f.night_end, 'HH24:MI') AS \"night_end!\",\n                  f.show_info, f.created_at, f.last_seen_at\n           FROM frames f\n           WHERE f.approved_at IS NOT NULL\n             AND ($1::uuid IS NULL OR f.id = $1)\n             AND ($2::bytea IS NULL OR f.token_hash = $2)\n           ORDER BY f.created_at, f.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "scope: FrameScope",
+        "type_info": {
+          "Custom": {
+            "name": "frame_scope",
+            "kind": {
+              "Enum": [
+                "all",
+                "babies",
+                "album"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "baby_ids!",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 4,
+        "name": "album_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "interval_seconds",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "night_enabled",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "night_start!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "night_end!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "show_info",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "last_seen_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      null,
+      true,
+      false,
+      false,
+      null,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6ccec9cbbae2364632ca51ecbeefb046c0774081e196be22fab869bd275cc4c3"
+}

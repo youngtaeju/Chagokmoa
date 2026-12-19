@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO frame_babies (frame_id, baby_id) SELECT $1, UNNEST($2::uuid[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9763f2c893c34cc4454132e5bc04729d711428a0514edab4cf9bae656a7e4b31"
+}

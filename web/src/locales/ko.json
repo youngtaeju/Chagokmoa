@@ -474,6 +474,15 @@
     "day": {
       "notFound": "이날은 사진이 없어요."
     },
+    "frame": {
+      "alreadyConnected": "이미 연결된 액자예요.",
+      "codeNotFound": "코드를 찾을 수 없거나 만료됐어요. 액자 화면의 새 코드를 입력해 주세요.",
+      "nameInvalid": "액자 이름은 1~50자로 써 주세요.",
+      "notConnected": "액자가 연결되지 않았어요.",
+      "notFound": "액자를 찾을 수 없어요.",
+      "settingsInvalid": "액자 설정이 올바르지 않아요.",
+      "tooManyPending": "연결을 기다리는 액자가 너무 많아요. 잠시 뒤 다시 시도해 주세요."
+    },
     "invite": {
       "expired": "만료된 초대 링크예요.",
       "invalidExpiry": "만료 시각이 올바르지 않아요.",

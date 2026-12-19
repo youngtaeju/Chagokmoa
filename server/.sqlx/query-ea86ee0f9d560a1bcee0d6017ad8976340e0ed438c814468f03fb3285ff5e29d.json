@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO frames (id, token_hash, pairing_code, pairing_expires_at)\n               VALUES ($1, $2, $3, now() + interval '10 minutes')\n               ON CONFLICT DO NOTHING\n               RETURNING pairing_expires_at AS \"expires_at!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "expires_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ea86ee0f9d560a1bcee0d6017ad8976340e0ed438c814468f03fb3285ff5e29d"
+}

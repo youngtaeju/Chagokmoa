@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM frame_babies WHERE frame_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9f32bea259247c4eb3d7dc7ec3ba54071cf595fdbd5c3d6cfbb206f8214b061d"
+}
