@@ -61,6 +61,11 @@ const PasswordPage = lazyRouteComponent(
   () => import('@/settings/subPages'),
   'PasswordPage',
 )
+const FramesPage = lazyRouteComponent(
+  () => import('@/frames/FramesPage'),
+  'FramesPage',
+)
+
 const BackupPage = lazyRouteComponent(
   () => import('@/backup/BackupPage'),
   'BackupPage',
@@ -547,6 +552,13 @@ const settingsLoginRoute = createRoute({
   component: OidcPage,
 })
 
+const settingsFramesRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/settings/frames',
+  beforeLoad: requireRole('owner', '/settings'),
+  component: FramesPage,
+})
+
 const settingsBackupRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings/backup',
@@ -688,6 +700,7 @@ const routeTree = rootRoute.addChildren([
       settingsAppearanceRoute,
       settingsGeneralRoute,
       settingsMediaRoute,
+      settingsFramesRoute,
       settingsBackupRoute,
       settingsMailRoute,
       settingsLoginRoute,
