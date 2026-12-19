@@ -19,7 +19,7 @@ import {
   trashAsset,
   uniqueJpeg,
 } from './fixtures'
-import type { Page } from '@playwright/test'
+import type { Browser, Page } from '@playwright/test'
 import type { AlbumSummary, AssetPage, Baby, Comment } from '@/api/types'
 
 // 선언 순서대로 실행(워커 1개). 앞 테스트가 만든 계정·사진 사용.
@@ -1395,4 +1395,204 @@ test('update_check_toggle', async ({ ownerPage: page }) => {
   await expect(page.getByText('설정을 저장했어요').first()).toBeVisible()
   await page.reload()
   await expect(page.getByLabel('새 버전 확인')).toBeChecked()
+})
+
+// 액자 컨텍스트: 쿠키 없는 새 브라우저, 1280x800.
+async function newFrameContext(browser: Browser, baseURL: string | undefined) {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 1280, height: 800 },
+    locale: 'ko-KR',
+    timezoneId: 'Asia/Seoul',
+  })
+  return { context, frame: await context.newPage() }
+}
+
+// 액자 페이지가 보여 주는 코드(숫자 6자리).
+async function readFrameCode(frame: Page): Promise<string> {
+  const code = frame.locator('.code')
+  await expect(code).toHaveText(/^\s*\d{3}\s*\d{3}\s*$/)
+  return ((await code.textContent()) ?? '').replace(/\D/g, '')
+}
+
+// 소유자 화면에서 코드로 연결한 뒤 밤 시간을 끔. 어느 시각에 돌려도 사진이 보이게.
+async function connectFrame(owner: Page, code: string, name: string) {
+  await owner.goto('/settings/frames')
+  await owner.getByLabel('액자 화면의 코드', { exact: true }).fill(code)
+  await owner.getByLabel('액자 이름', { exact: true }).fill(name)
+  await owner.getByRole('button', { name: '연결', exact: true }).click()
+  await expect(owner.getByText('액자를 연결했어요')).toBeVisible()
+  // 재시도로 같은 이름이 남아 있을 수 있어 방금 만든 마지막 항목.
+  await owner.getByRole('button', { name }).last().click()
+  const night = owner.getByRole('switch', { name: '밤에 화면 끄기' })
+  if (await night.isChecked()) await night.click()
+  await expect(night).not.toBeChecked()
+  await owner.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(owner.getByText('액자 설정을 저장했어요')).toBeVisible()
+}
+
+// 보이는 사진 중 실제로 받아진 것이 있는지.
+async function expectFramePhoto(frame: Page, timeout = 30_000) {
+  await expect
+    .poll(
+      () =>
+        frame
+          .locator('.cell:not([hidden]) img')
+          .evaluateAll((imgs) =>
+            Math.max(
+              0,
+              ...imgs.map((i) => (i as HTMLImageElement).naturalWidth),
+            ),
+          ),
+      { timeout },
+    )
+    .toBeGreaterThan(0)
+}
+
+test('frame_pair_and_slideshow', async ({
+  ownerPage: owner,
+  browser,
+  baseURL,
+}) => {
+  const { context, frame } = await newFrameContext(browser, baseURL)
+  try {
+    await frame.goto('/frame')
+    const code = await readFrameCode(frame)
+    await connectFrame(owner, code, '거실 액자')
+
+    // 설정 반영은 다음 조회나 새로 고침. 새로 고침으로 밤 끔 상태를 확실히 적용.
+    await frame.reload()
+    await expectFramePhoto(frame)
+    await expect(frame.locator('.slideshow')).not.toHaveClass(/no-info/)
+    await expect(frame.locator('.info .date:visible').first()).toBeVisible()
+
+    // 정보 표시 끄기.
+    await owner.getByRole('switch', { name: '사진 정보 표시' }).click()
+    // 앞선 저장의 알림이 남아 있을 수 있어 응답으로 확인.
+    const saved = owner.waitForResponse(
+      (r) =>
+        r.request().method() === 'PATCH' && r.url().includes('/api/frames/'),
+    )
+    await owner.getByRole('button', { name: '저장', exact: true }).click()
+    expect((await saved).ok()).toBe(true)
+    await frame.reload()
+    await expectFramePhoto(frame)
+    await expect(frame.locator('.slideshow')).toHaveClass(/no-info/)
+    await expect(frame.locator('.info:visible')).toHaveCount(0)
+
+    // 연결 끊기 뒤 액자는 코드 화면.
+    await owner.getByRole('button', { name: '연결 끊기' }).click()
+    await owner
+      .getByRole('alertdialog')
+      .getByRole('button', { name: '연결 끊기' })
+      .click()
+    await expect(owner.getByText('액자 연결을 끊었어요')).toBeVisible()
+    await frame.reload()
+    await readFrameCode(frame)
+    await expect(frame.locator('img[src]')).toHaveCount(0)
+  } finally {
+    await context.close()
+  }
+})
+
+test('frame_page_csp_and_not_webapp', async ({ ownerPage: page }) => {
+  const violations: string[] = []
+  page.on('console', (m) => {
+    if (m.type() === 'error' && m.text().includes('Content Security Policy')) {
+      violations.push(m.text())
+    }
+  })
+  // 웹앱 서비스 워커가 페이지를 제어하는 상태에서 액자 주소 열기.
+  await page.goto('/')
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.ready
+        return reg.active?.state
+      }),
+    )
+    .toBe('activated')
+  await page.reload()
+  await expectThumbnailsLoaded(page, 3)
+  await expect
+    .poll(() =>
+      page.evaluate(() => navigator.serviceWorker.controller !== null),
+    )
+    .toBe(true)
+
+  const res = await page.goto('/frame')
+  if (!res) throw new Error('응답 없음')
+  expect(res.headers()['content-security-policy']).toContain(
+    "script-src 'self'",
+  )
+  await expect(page.locator('#frame')).toBeAttached()
+  await expect(page.locator('#root')).toHaveCount(0)
+  await expect(page).toHaveTitle('차곡모아 액자')
+  // 소유자 세션이 있어도 액자는 자기 연결 코드를 받음.
+  await readFrameCode(page)
+
+  // 액자 전용 서비스 워커가 화면 파일 저장.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const reg = await navigator.serviceWorker.getRegistration('/frame')
+          if (reg?.active?.scriptURL.endsWith('/frame-sw.js') !== true) {
+            return false
+          }
+          const keys = await (await caches.open('cgm-frame-shell')).keys()
+          const paths = keys.map((k) => new URL(k.url).pathname)
+          return (
+            paths.includes('/frame') &&
+            paths.some((p) => p.startsWith('/assets/'))
+          )
+        }),
+      { timeout: 15_000 },
+    )
+    .toBe(true)
+  expect(violations).toEqual([])
+})
+
+test('frame_starts_offline', async ({ ownerPage: owner, browser, baseURL }) => {
+  const { context, frame } = await newFrameContext(browser, baseURL)
+  try {
+    await frame.goto('/frame')
+    const code = await readFrameCode(frame)
+    // 긴 이름은 모바일 화면 너비 검사용(연결을 남겨 둠).
+    await connectFrame(owner, code, '긴이름액자'.repeat(10))
+    await frame.reload()
+    await expectFramePhoto(frame)
+
+    // 액자 서비스 워커가 활성화되고 페이지와 딸린 파일이 저장된 뒤 오프라인.
+    await expect
+      .poll(
+        () =>
+          frame.evaluate(async () => {
+            const reg = await navigator.serviceWorker.getRegistration('/frame')
+            if (reg?.active?.state !== 'activated') return false
+            const keys = await (await caches.open('cgm-frame-shell')).keys()
+            const paths = keys.map((k) => new URL(k.url).pathname)
+            return (
+              paths.includes('/frame') &&
+              paths.some((p) => p.startsWith('/assets/'))
+            )
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+
+    await context.setOffline(true)
+    await frame.reload()
+    // 브라우저 오류 화면이 아니라 액자 페이지의 연결 중 문구. 코드 화면으로 빠지지 않음.
+    await expect(frame.locator('#frame')).toBeAttached()
+    await expect(frame.getByText('연결 중')).toBeVisible()
+    await expect(frame.locator('.code')).toHaveCount(0)
+
+    // 손대지 않고 사진 표시.
+    await context.setOffline(false)
+    await expectFramePhoto(frame, 45_000)
+    await expect(frame.locator('.code')).toHaveCount(0)
+  } finally {
+    await context.close()
+  }
 })
