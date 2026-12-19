@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO frames (id, token_hash, pairing_code, pairing_expires_at)\n                 VALUES (gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), $1,\n                         now() + make_interval(mins => $2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "791bf78d5f310e88393f88f7e5de5e9ed8088138001557aee7a91e9f2bff3bc6"
+}

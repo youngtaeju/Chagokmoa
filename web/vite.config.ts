@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 import type { CustomCompiler } from 'unplugin-icons/types'
 import Icons from 'unplugin-icons/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import type { Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
 import {
   isDerivative,
@@ -41,6 +42,19 @@ export default function Icon(props) {
   })
 }
 `
+  },
+}
+
+// 액자 페이지는 웹앱이 아님. PWA 플러그인이 모든 html 에 넣는 매니페스트 링크 제거.
+const frameWithoutManifest: Plugin = {
+  name: 'frame-without-manifest',
+  enforce: 'post',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html, ctx) {
+      if (!ctx.filename.endsWith('frame.html')) return html
+      return html.replace(/\s*<link rel="manifest"[^>]*>/, '')
+    },
   },
 }
 
@@ -84,9 +98,16 @@ export default defineConfig({
         importScripts: ['push-sw.js'],
         // 앱 셸: 기본 globPatterns(js·css·html) + includeAssets + 매니페스트 아이콘.
         // 글꼴 서브셋(약 90개, 3 MB)은 precache 제외. 쓰는 글자 범위만 cgm-fonts 런타임 캐시.
-        globIgnores: ['**/*.woff2'],
+        // 액자 페이지 전용 파일(frame.html, frame-sw.js, assets/frame-*)은 웹앱 precache 제외.
+        // 액자는 자체 서비스 워커(public/frame-sw.js).
+        globIgnores: [
+          '**/*.woff2',
+          'frame.html',
+          'frame-sw.js',
+          'assets/frame-*',
+        ],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/s\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/s\//, /^\/frame$/],
         // 규칙 없는 요청은 네트워크 그대로. cgm-api, cgm-derivatives 는 로그아웃 시 삭제(auth/session.ts).
         runtimeCaching: [
           {
@@ -128,7 +149,18 @@ export default defineConfig({
         ],
       },
     }),
+    frameWithoutManifest,
   ],
+  build: {
+    // 액자 기기의 구형 브라우저(Chrome 106급) 대응. 내장 함수 폴리필은 없음.
+    target: ['chrome106', 'edge111', 'firefox114', 'safari16.4'],
+    rolldownOptions: {
+      input: {
+        index: path.resolve(import.meta.dirname, 'index.html'),
+        frame: path.resolve(import.meta.dirname, 'frame.html'),
+      },
+    },
+  },
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, 'src') },
   },

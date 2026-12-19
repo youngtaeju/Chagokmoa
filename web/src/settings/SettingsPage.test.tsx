@@ -118,7 +118,14 @@ describe('SettingsPage', () => {
         [ko.me.home, [ko.me.family, ko.me.trash]],
         [
           ko.me.system,
-          [ko.me.general, ko.me.media, ko.me.backup, ko.me.mail, ko.me.login],
+          [
+            ko.me.general,
+            ko.me.frames,
+            ko.me.media,
+            ko.me.backup,
+            ko.me.mail,
+            ko.me.login,
+          ],
         ],
       ],
     } as const
@@ -217,13 +224,15 @@ describe('SettingsPage', () => {
     expect(window.history.length).toBe(length)
   })
 
-  it.each(['/settings/backup', '/settings/general', '/settings/media'])(
-    'system_pages_owner_only %s',
-    async (path) => {
-      const { router } = renderMe('guardian', path)
-      await waitFor(() => {
-        expect(router.state.location.pathname).toBe('/settings')
-      })
-    },
-  )
+  it.each([
+    '/settings/backup',
+    '/settings/general',
+    '/settings/media',
+    '/settings/frames',
+  ])('system_pages_owner_only %s', async (path) => {
+    const { router } = renderMe('guardian', path)
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/settings')
+    })
+  })
 })

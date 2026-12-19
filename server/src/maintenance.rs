@@ -3,8 +3,8 @@ use std::time::Duration;
 use tokio::{sync::watch, task::JoinHandle};
 
 use crate::{
-    assets::trash, auth::session, error::AppResult, media::orphans, notifications, state::AppState,
-    uploads,
+    assets::trash, auth::session, error::AppResult, frames, media::orphans, notifications,
+    state::AppState, uploads,
 };
 
 // 하루 1회. 데이터 디스크(HDD) 순회 빈도 최소화. 만료 판정은 조회 시점에도 적용.
@@ -24,6 +24,10 @@ pub async fn run_once(state: &AppState) -> AppResult<()> {
         (
             "expired uploads",
             uploads::queries::delete_expired(state).await,
+        ),
+        (
+            "expired frame pairings",
+            frames::queries::delete_expired_pending(&state.pool).await,
         ),
         ("expired trash", trash::purge_expired(state).await),
         (

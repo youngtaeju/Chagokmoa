@@ -78,3 +78,33 @@ async fn old_notifications_removed(pool: PgPool) {
         .expect("list");
     assert_eq!(remaining, [kept]);
 }
+
+#[sqlx::test]
+async fn expired_frame_pairings_removed(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    let pairing = |code: &'static str, minutes: i32| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query!(
+                "INSERT INTO frames (id, token_hash, pairing_code, pairing_expires_at)
+                 VALUES (gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), $1,
+                         now() + make_interval(mins => $2))",
+                code,
+                minutes,
+            )
+            .execute(&pool)
+            .await
+            .expect("insert pending");
+        }
+    };
+    pairing("111111", -1).await;
+    pairing("222222", 5).await;
+
+    maintenance::run_once(&app.state).await.expect("run_once");
+
+    let codes = sqlx::query_scalar!("SELECT pairing_code FROM frames")
+        .fetch_all(&pool)
+        .await
+        .expect("list");
+    assert_eq!(codes, vec![Some("222222".to_string())]);
+}

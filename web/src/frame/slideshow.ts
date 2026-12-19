@@ -1,0 +1,524 @@
+import type { FramePhoto, FramePhotos, FrameSettings } from '@/api/types'
+import { Backoff, getPhotos, imageUrl, NotConnected, Unavailable } from './api'
+import { isNight, type ServerClock } from './clock'
+import { toSlides } from './layout'
+import type { FrameStore } from './store'
+import { frameText, infoLines, isMemoryToday } from './text'
+
+// frame.css 의 전환 시간과 같은 값.
+const FADE_MS = 800
+// 넘김 타이머의 최소 지연. 전환이 끝난 뒤, 쉼 없는 반복 방지.
+const MIN_DELAY_MS = 1000
+// 응답이 오다 멈춘 사진이 슬라이드쇼를 세우지 않게.
+const IMAGE_TIMEOUT_MS = 30_000
+const MAX_FAILURES = 5
+const MAX_HISTORY = 20
+const MAX_QUEUE = 100
+// 끊겼을 때 되풀이할 사진 수. 묶음 두 개.
+const MAX_SEEN = 60
+const REFILL_AT = 3
+const EMPTY_RETRY_MS = 60_000
+const BATCH = 30
+// 5분 간격에서 30장이면 새 사진이 2시간 넘게 안 나옴.
+const SLOW_INTERVAL_S = 300
+const SLOW_BATCH = 10
+
+type Timer = ReturnType<typeof setTimeout> | undefined
+
+type Options = {
+  clock: ServerClock
+  store: FrameStore
+  settings: FrameSettings
+  locale: string
+  // 이 시각(performance.now() 기준)까지는 밤에도 사진 표시.
+  previewUntil: number
+  // 사진 요청이 연결 없음으로 거절됨. 상태 조회를 앞당길 신호.
+  onNotConnected: () => void
+}
+
+function scopeKey(s: FrameSettings): string {
+  return JSON.stringify([s.scope, s.album_id, s.baby_ids])
+}
+
+function without(photos: FramePhoto[], gone: FramePhoto[]): FramePhoto[] {
+  const ids = new Set(gone.map((p) => p.id))
+  return photos.filter((p) => !ids.has(p.id))
+}
+
+// 사진 대표 색을 어둡게. #rrggbb 가 아니면 빈 값(CSS 기본 검정).
+function backdrop(color: string | null): string {
+  if (color === null || !/^#[0-9a-f]{6}$/i.test(color)) return ''
+  const channel = (at: number) =>
+    String(Math.round(parseInt(color.slice(at, at + 2), 16) / 4))
+  return `rgb(${channel(1)}, ${channel(3)}, ${channel(5)})`
+}
+
+function child(parent: HTMLElement, className: string): HTMLElement {
+  const el = document.createElement('div')
+  el.className = className
+  parent.append(el)
+  return el
+}
+
+// 사진 한 칸. 사진이 바뀌어도 노드는 그대로.
+class Cell {
+  private readonly el: HTMLElement
+  private readonly img = document.createElement('img')
+  private photo: FramePhoto | null = null
+  private readonly lines: Record<
+    'memory' | 'people' | 'date' | 'caption',
+    HTMLElement
+  >
+
+  constructor(layer: HTMLElement) {
+    this.el = child(layer, 'cell')
+    this.img.alt = ''
+    this.el.append(this.img)
+    const info = child(this.el, 'info')
+    this.lines = {
+      memory: child(info, 'memory'),
+      people: child(info, 'people'),
+      date: child(info, 'date'),
+      caption: child(info, 'caption'),
+    }
+  }
+
+  // 디코드까지 끝나면 true.
+  load(photo: FramePhoto, locale: string, today: string): Promise<boolean> {
+    this.photo = photo
+    this.el.hidden = false
+    this.el.style.backgroundColor = backdrop(photo.dominant_color)
+    const text = infoLines(photo, locale)
+    for (const key of ['memory', 'people', 'date', 'caption'] as const) {
+      this.lines[key].textContent = text[key]
+      this.lines[key].hidden = text[key] === ''
+    }
+    this.dropOldMemory(today)
+    this.img.src = imageUrl(photo.id)
+    return this.img.decode().then(
+      () => true,
+      () => false,
+    )
+  }
+
+  // 날짜가 바뀐 뒤에는 "N년 전 오늘" 이 아님.
+  dropOldMemory(today: string): void {
+    if (!this.photo || isMemoryToday(this.photo, today)) return
+    this.lines.memory.textContent = ''
+    this.lines.memory.hidden = true
+  }
+
+  // 받던 사진도 중단.
+  clear(): void {
+    this.el.hidden = true
+    this.img.removeAttribute('src')
+  }
+}
+
+class Layer {
+  readonly el: HTMLElement
+  readonly cells: readonly [Cell, Cell]
+
+  constructor(parent: HTMLElement) {
+    this.el = child(parent, 'layer')
+    this.cells = [new Cell(this.el), new Cell(this.el)]
+  }
+}
+
+export class Slideshow {
+  readonly el = document.createElement('div')
+  private readonly opts: Options
+  private settings: FrameSettings
+  private locale: string
+
+  private top: Layer
+  private back: Layer
+  private readonly notice: HTMLElement
+
+  // 앞으로 보일 사진. 짝짓기는 꺼낼 때 계산해 화면 방향이 바뀌어도 맞음.
+  private queue: FramePhoto[] = []
+  // 보여 준 사진, 오래된 것부터. 다음 사진을 못 받는 동안 브라우저 캐시로 되풀이.
+  private seen: FramePhoto[] = []
+  private history: FramePhoto[][] = []
+  private current: FramePhoto[] | null = null
+
+  // 진행 중인 전환의 표식. 값이 바뀌었으면 취소된 전환.
+  private turn: object | null = null
+  private slideTimer: Timer
+  private imageTimer: Timer
+  private shownAt = 0
+  // 큐의 사진이 안 열리는 상태. probeAt 까지는 보여 준 사진만 되풀이.
+  private failing = false
+  private probeAt = 0
+  private readonly slideRetry = new Backoff(5000, 60_000)
+  // 사진 요청의 순번과 마지막으로 성공한 순번(그 뒤 실패하면 0), 사진이 처음 실패했을 때의 순번.
+  // 실패한 뒤에 보낸 요청이 성공했는데 또 실패하면 지워진 사진.
+  private requested = 0
+  private answered = 0
+  private readonly failedAt = new WeakMap<FramePhoto, number>()
+  // 상태 조회가 실패한 뒤 아직 성공 전.
+  private offline = false
+
+  private request: AbortController | null = null
+  private batchTimer: Timer
+  private readonly batchRetry = new Backoff(5000, 300_000)
+
+  private night = false
+  private stopped = false
+
+  constructor(opts: Options) {
+    this.opts = opts
+    this.settings = opts.settings
+    this.locale = opts.locale
+    this.el.className = 'slideshow'
+    this.back = new Layer(this.el)
+    this.top = new Layer(this.el)
+    this.notice = child(this.el, 'notice message late')
+    this.notice.textContent = frameText(this.locale).connecting
+    this.showInfo()
+    this.el.addEventListener('click', (e) => {
+      this.onTap(e.clientX >= window.innerWidth / 2)
+    })
+  }
+
+  start(): void {
+    this.checkNight()
+    if (!this.night) void this.advance()
+  }
+
+  // 남은 타이머, 요청, 전환 모두 취소. 다시 쓰지 않음.
+  stop(): void {
+    this.stopped = true
+    this.pause()
+  }
+
+  update(settings: FrameSettings, locale: string): void {
+    const before = this.settings
+    this.settings = settings
+    this.locale = locale
+    this.showInfo()
+    if (scopeKey(before) !== scopeKey(settings)) {
+      this.pause()
+      this.forget()
+      if (!this.night) void this.advance()
+    } else if (
+      before.interval_seconds !== settings.interval_seconds &&
+      this.current &&
+      !this.turn &&
+      !this.night
+    ) {
+      this.schedule()
+    }
+    this.checkNight()
+    if (this.offline) {
+      this.offline = false
+      this.resume()
+    }
+  }
+
+  // 상태 조회가 서버에 닿지 않음.
+  unreachable(): void {
+    this.offline = true
+    this.checkNight()
+  }
+
+  // 시각에 따라 바뀌는 화면. 1분마다 상태 조회 때 호출.
+  // 밤이면 검은 화면, 사진 요청과 전환 중지.
+  private checkNight(): void {
+    const today = this.opts.clock.localDate()
+    for (const cell of [...this.top.cells, ...this.back.cells]) {
+      cell.dropOldMemory(today)
+    }
+    const s = this.settings
+    const night =
+      s.night_enabled &&
+      performance.now() >= this.opts.previewUntil &&
+      isNight(this.opts.clock.localMinutes(), s.night_start, s.night_end)
+    if (night === this.night) return
+    this.night = night
+    this.el.hidden = night
+    if (night) this.pause()
+    else void this.advance()
+  }
+
+  // 서버에 다시 닿음. 미뤄 둔 묶음 요청과 사진 확인을 기다리지 않고 진행.
+  private resume(): void {
+    if (this.night) return
+    this.batchRetry.reset()
+    this.refillNow()
+    if (!this.failing) return
+    this.probeAt = 0
+    this.slideRetry.reset()
+    if (!this.turn) this.arm(MIN_DELAY_MS)
+  }
+
+  private pause(): void {
+    this.turn = null
+    clearTimeout(this.slideTimer)
+    clearTimeout(this.imageTimer)
+    this.back.cells.forEach((c) => {
+      c.clear()
+    })
+    this.request?.abort()
+    this.request = null
+    clearTimeout(this.batchTimer)
+    this.batchTimer = undefined
+    this.batchRetry.reset()
+    this.slideRetry.reset()
+    this.probeAt = 0
+  }
+
+  private forget(): void {
+    this.queue = []
+    this.seen = []
+    this.history = []
+    this.current = null
+    this.failing = false
+  }
+
+  private showInfo(): void {
+    this.el.classList.toggle('no-info', !this.settings.show_info)
+  }
+
+  private onTap(next: boolean): void {
+    if (this.stopped || this.night || this.turn || !this.current) return
+    if (performance.now() - this.shownAt < FADE_MS) return
+    void (next ? this.advance() : this.goBack())
+  }
+
+  private slides(photos: FramePhoto[]): FramePhoto[][] {
+    return toSlides(photos, window.innerWidth > window.innerHeight)
+  }
+
+  // 다음 슬라이드로. 큐의 사진이 안 열리면 보여 준 사진으로, 그것도 안 되면 현재 화면 유지.
+  private async advance(): Promise<void> {
+    if (this.turn) return
+    clearTimeout(this.slideTimer)
+    const turn = (this.turn = {})
+    let shown: FramePhoto[] = []
+    let delay: number | null = null
+    if (!this.failing || performance.now() >= this.probeAt) {
+      const limit = this.failing ? 1 : MAX_FAILURES
+      const tried = await this.pick(() => this.queue, limit, turn)
+      if (this.turn !== turn) return
+      shown = tried.shown
+      if (shown.length > 0) this.dequeue([...tried.failed, ...shown])
+      else if (tried.failed.length > 0) {
+        this.requeue(tried.failed)
+        delay = this.backOff()
+      }
+    }
+    if (shown.length === 0) {
+      const others = () => without(this.seen, this.current ?? [])
+      const tried = await this.pick(others, MAX_FAILURES, turn)
+      if (this.turn !== turn) return
+      shown = tried.shown
+      this.seen = without(this.seen, tried.failed)
+    }
+
+    if (shown.length > 0) {
+      if (this.current) {
+        this.history.push(this.current)
+        if (this.history.length > MAX_HISTORY) this.history.shift()
+      }
+      this.reveal(shown)
+      if (this.slides(this.queue).length <= REFILL_AT) void this.refill()
+      return
+    }
+    this.turn = null
+    if (this.current || this.failing) this.arm(delay ?? this.backOff())
+    void this.refill()
+  }
+
+  // 열리는 첫 슬라이드. limit 장 이상 연속 실패하면 shown 은 빈 목록.
+  // 받는 동안 묶음이 도착할 수 있어 목록은 매번 다시 읽음.
+  private async pick(
+    photos: () => FramePhoto[],
+    limit: number,
+    turn: object,
+  ): Promise<{ shown: FramePhoto[]; failed: FramePhoto[] }> {
+    const failed: FramePhoto[] = []
+    while (failed.length < limit) {
+      const slide = this.slides(without(photos(), failed))[0]
+      if (!slide) break
+      const shown = await this.load(slide, turn)
+      if (this.turn !== turn) break
+      failed.push(...without(slide, shown))
+      if (shown.length > 0) return { shown, failed }
+    }
+    return { shown: [], failed }
+  }
+
+  // 큐의 사진이 열림. 끊겼다 돌아온 것이면 미뤄 둔 묶음 요청도 바로.
+  private dequeue(done: FramePhoto[]): void {
+    this.queue = without(this.queue, done)
+    this.slideRetry.reset()
+    if (!this.failing) return
+    this.failing = false
+    this.refillNow()
+  }
+
+  // 새 사진이 사라지지 않게 맨 뒤로. 지워진 사진만 제외.
+  private requeue(failed: FramePhoto[]): void {
+    const keep = failed.filter((p) => {
+      const at = this.failedAt.get(p)
+      if (at === undefined) this.failedAt.set(p, this.requested)
+      return at === undefined || this.answered <= at
+    })
+    this.queue = [...without(this.queue, failed), ...keep]
+    this.failing = true
+    void this.refill()
+  }
+
+  // 다음 재시도까지의 지연. 부를 때마다 늘어남.
+  private backOff(): number {
+    const ms = this.slideRetry.next()
+    this.probeAt = performance.now() + ms
+    return ms
+  }
+
+  private async goBack(): Promise<void> {
+    const target = this.history.at(-1)
+    if (!target) return
+    clearTimeout(this.slideTimer)
+    const turn = (this.turn = {})
+    const shown = await this.load(target, turn)
+    if (this.turn !== turn) return
+    if (shown.length === 0) {
+      this.turn = null
+      this.schedule()
+      return
+    }
+    this.history.pop()
+    const current = this.current ?? []
+    this.queue = [...current, ...without(this.queue, current)]
+    this.reveal(shown)
+  }
+
+  // 뒤층에 사진을 올림. 디코드까지 끝난 사진만 반환.
+  private async load(slide: FramePhoto[], turn: object): Promise<FramePhoto[]> {
+    const { cells } = this.back
+    const today = this.opts.clock.localDate()
+    const limit = new Promise<false>((resolve) => {
+      this.imageTimer = setTimeout(resolve, IMAGE_TIMEOUT_MS, false)
+    })
+    const done = await Promise.all(
+      cells.map(async (cell, i) => {
+        const photo = slide[i]
+        if (photo)
+          return Promise.race([cell.load(photo, this.locale, today), limit])
+        cell.clear()
+        return false
+      }),
+    )
+    if (this.turn !== turn) return []
+    clearTimeout(this.imageTimer)
+    return slide.filter((_, i) => {
+      if (!done[i]) cells[i]?.clear()
+      return done[i]
+    })
+  }
+
+  // 뒤층을 투명하게 위로 올린 뒤 서서히 표시. 앞층은 그대로 비쳐 중간에 어두워지지 않음.
+  private reveal(shown: FramePhoto[]): void {
+    const next = this.back
+    this.back = this.top
+    this.top = next
+    this.back.el.className = 'layer'
+    next.el.className = 'layer enter'
+    next.el.getBoundingClientRect()
+    next.el.className = 'layer top'
+    this.notice.hidden = true
+
+    this.turn = null
+    this.current = shown
+    this.seen = [...without(this.seen, shown), ...shown].slice(-MAX_SEEN)
+    this.shownAt = performance.now()
+    this.schedule()
+  }
+
+  // 사진이 보이기 시작한 시점부터 간격 계산.
+  private schedule(): void {
+    const elapsed = performance.now() - this.shownAt
+    this.arm(this.settings.interval_seconds * 1000 - elapsed)
+  }
+
+  // 넘김 타이머는 여기서만 설정.
+  private arm(ms: number): void {
+    clearTimeout(this.slideTimer)
+    this.slideTimer = setTimeout(
+      () => {
+        void this.advance()
+      },
+      Math.max(MIN_DELAY_MS, ms),
+    )
+  }
+
+  // 다음 묶음 요청. 요청 중이거나 재시도 대기 중이면 그대로 둠.
+  private async refill(): Promise<void> {
+    if (this.request || this.batchTimer !== undefined) return
+    const { clock, store } = this.opts
+    const request = (this.request = new AbortController())
+    const order = ++this.requested
+    const today = clock.localDate()
+    const memory = store.get('cgm-frame-memory-date') !== today
+    const since = store.get('cgm-frame-since')
+    const slow = this.settings.interval_seconds >= SLOW_INTERVAL_S
+    const limit = slow && !memory ? SLOW_BATCH : BATCH
+    let batch: FramePhotos
+    try {
+      batch = await getPhotos({ limit, since, memory }, request.signal)
+    } catch (e) {
+      if (this.request !== request) return
+      this.request = null
+      this.answered = 0
+      if (e instanceof Unavailable && e.key === 'request.invalidQuery') {
+        store.remove('cgm-frame-since')
+      }
+      this.refillAfter(this.batchRetry.next())
+      if (e instanceof NotConnected) this.opts.onNotConnected()
+      return
+    }
+    if (this.request !== request) return
+    this.request = null
+    this.batchRetry.reset()
+    this.answered = order
+    this.accept(batch, since !== null && batch.newest_at !== since)
+    store.set('cgm-frame-since', batch.newest_at)
+    if (memory) store.set('cgm-frame-memory-date', today)
+  }
+
+  // 재시도 대기 중이던 요청을 지금 보냄.
+  private refillNow(): void {
+    if (this.batchTimer === undefined) return
+    clearTimeout(this.batchTimer)
+    this.batchTimer = undefined
+    void this.refill()
+  }
+
+  private refillAfter(ms: number): void {
+    this.batchTimer = setTimeout(() => {
+      this.batchTimer = undefined
+      void this.refill()
+    }, ms)
+  }
+
+  private accept({ items }: FramePhotos, hasNew: boolean): void {
+    if (items.length === 0) {
+      this.pause()
+      this.forget()
+      this.notice.className = 'notice message'
+      this.notice.textContent = frameText(this.locale).noPhotos
+      this.notice.hidden = false
+      this.refillAfter(EMPTY_RETRY_MS)
+      return
+    }
+    this.queue =
+      hasNew || this.failing
+        ? [...items, ...without(this.queue, items)]
+        : [...this.queue, ...without(items, this.queue)]
+    if (this.queue.length > MAX_QUEUE) this.queue.length = MAX_QUEUE
+    // 실패 뒤에는 재시도 타이머가 이어받음. 여기서 바로 부르면 이미지만 실패할 때 쉼 없이 반복.
+    if (!this.current && !this.failing) void this.advance()
+  }
+}

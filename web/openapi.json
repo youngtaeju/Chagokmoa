@@ -3947,6 +3947,441 @@
         }
       }
     },
+    "/api/frame/pairing": {
+      "post": {
+        "operationId": "start_pairing",
+        "responses": {
+          "201": {
+            "description": "연결 코드 발급과 액자 쿠키 설정. 요청 쿠키가 연결 대기 행이면 교체",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "브라우저에 세션 쿠키가 함께 있는데 CSRF 헤더 누락 (`auth.csrf`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "이미 연결된 액자 (`frame.alreadyConnected`) 또는 대기 중인 액자가 너무 많음 (`frame.tooManyPending`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frame/photos": {
+      "get": {
+        "operationId": "frame_photos",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1~50, 기본 30.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "지난 응답의 `newest_at`. 이후 올라온 사진을 앞에 최대 20장.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "memory",
+            "in": "query",
+            "description": "`true` 면 오늘과 같은 날의 과거 사진을 최대 10장 포함. 기본 `false`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "사진 묶음. 새 사진, 추억, 무작위 순. 중복 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramePhotos"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "쿼리 오류 (`request.invalidQuery`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "승인된 액자 아님 (`frame.notConnected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frame/photos/{id}/image": {
+      "get": {
+        "operationId": "frame_photo_image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "자산 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`preview.webp` (Range, 조건부 요청 지원)",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Range 응답",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "조건부 요청, 변경 없음"
+          },
+          "400": {
+            "description": "ID 형식 오류",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "승인된 액자 아님 (`frame.notConnected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "범위 밖, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frame/state": {
+      "get": {
+        "operationId": "frame_state",
+        "responses": {
+          "200": {
+            "description": "액자 상태. 승인된 액자면 쿠키 수명 연장",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "쿠키 없음, 모르는 토큰, 만료된 대기 (`frame.notConnected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frames": {
+      "get": {
+        "operationId": "list_frames",
+        "responses": {
+          "200": {
+            "description": "승인된 액자. 만든 순",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "owner 아님",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "approve_frame",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveFrameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "승인된 액자. 기본 설정, 코드는 비워짐",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Frame"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "이름 오류 (`frame.nameInvalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "owner 아님 또는 CSRF 헤더 누락",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "코드 없음, 만료, 이미 사용됨 (`frame.codeNotFound`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frames/{id}": {
+      "delete": {
+        "operationId": "delete_frame",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "액자 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "삭제. 그 액자의 연결은 즉시 끊김"
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "owner 아님 또는 CSRF 헤더 누락",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "액자 없음 (`frame.notFound`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "update_frame",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "액자 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFrameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "수정된 액자",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Frame"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "이름 오류 (`frame.nameInvalid`), 설정 오류 (`frame.settingsInvalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "owner 아님 또는 CSRF 헤더 누락",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "액자 없음 (`frame.notFound`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/growth/{id}": {
       "delete": {
         "operationId": "delete_growth",
@@ -7399,6 +7834,23 @@
           }
         }
       },
+      "ApproveFrameRequest": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "액자 화면의 6자리 코드."
+          },
+          "name": {
+            "type": "string",
+            "description": "앞뒤 공백 제거 후 1~50자."
+          }
+        }
+      },
       "Asset": {
         "type": "object",
         "description": "자산 상세.",
@@ -8601,6 +9053,302 @@
           "login": {
             "type": "string",
             "description": "아이디 또는 이메일(`@` 포함). 앞뒤 공백 무시, 이메일은 대소문자 무시."
+          }
+        }
+      },
+      "Frame": {
+        "type": "object",
+        "description": "관리 화면용 승인된 액자.",
+        "required": [
+          "id",
+          "name",
+          "settings",
+          "created_at",
+          "last_seen_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FrameSettings"
+          }
+        }
+      },
+      "FrameBaby": {
+        "type": "object",
+        "required": [
+          "name",
+          "birth_date"
+        ],
+        "properties": {
+          "birth_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "FrameMemory": {
+        "type": "object",
+        "description": "추억으로 고른 사진의 표시. `n` 은 `kind` 단위 경과 수.",
+        "required": [
+          "kind",
+          "n"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MemoryKind"
+          },
+          "n": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "FramePhoto": {
+        "type": "object",
+        "required": [
+          "id",
+          "local_date",
+          "width",
+          "height",
+          "dominant_color",
+          "caption",
+          "babies",
+          "memory"
+        ],
+        "properties": {
+          "babies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FrameBaby"
+            },
+            "description": "태그된 아기. 정렬 순서대로."
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dominant_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "local_date": {
+            "type": "string",
+            "format": "date",
+            "description": "인스턴스 시간대 기준 촬영 날짜."
+          },
+          "memory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FrameMemory",
+                "description": "추억으로 고른 사진만."
+              }
+            ]
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "FramePhotos": {
+        "type": "object",
+        "required": [
+          "items",
+          "newest_at"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FramePhoto"
+            }
+          },
+          "newest_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "다음 요청의 `since`. 이 시각 이후 올라온 사진이 새 사진."
+          }
+        }
+      },
+      "FrameScope": {
+        "type": "string",
+        "enum": [
+          "all",
+          "babies",
+          "album"
+        ]
+      },
+      "FrameSettings": {
+        "type": "object",
+        "description": "액자별 표시 설정. `PATCH` 에서는 전체 교체.",
+        "required": [
+          "scope",
+          "baby_ids",
+          "album_id",
+          "interval_seconds",
+          "night_enabled",
+          "night_start",
+          "night_end",
+          "show_info"
+        ],
+        "properties": {
+          "album_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`album` 일 때 필수. 앨범이 삭제됐으면 `null`(사진 0장)."
+          },
+          "baby_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`babies` 일 때 1개 이상. 그 밖에는 빈 목록. 삭제된 아기는 빠짐."
+          },
+          "interval_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "10, 30, 60, 300 중 하나."
+          },
+          "night_enabled": {
+            "type": "boolean"
+          },
+          "night_end": {
+            "type": "string",
+            "description": "`HH:MM`, 인스턴스 시간대. 화면을 다시 켜는 시각."
+          },
+          "night_start": {
+            "type": "string",
+            "description": "`HH:MM`, 인스턴스 시간대. 화면을 끄는 시작 시각."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/FrameScope"
+          },
+          "show_info": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FrameState": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "승인 대기. 폰의 설정에서 코드를 입력.",
+            "required": [
+              "code",
+              "expires_at",
+              "status"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "settings",
+              "server_now",
+              "utc_offset_minutes",
+              "locale",
+              "status"
+            ],
+            "properties": {
+              "locale": {
+                "type": "string",
+                "description": "인스턴스 기본 언어."
+              },
+              "name": {
+                "type": "string"
+              },
+              "server_now": {
+                "type": "string",
+                "format": "date-time",
+                "description": "서버 시각. 액자 시계 보정용."
+              },
+              "settings": {
+                "$ref": "#/components/schemas/FrameSettings"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active"
+                ]
+              },
+              "utc_offset_minutes": {
+                "type": "integer",
+                "format": "int32",
+                "description": "인스턴스 시간대의 현재 UTC 오프셋(분)."
+              }
+            }
+          }
+        ],
+        "description": "액자 페이지가 폴링하는 상태."
+      },
+      "FramesResponse": {
+        "type": "object",
+        "required": [
+          "frames"
+        ],
+        "properties": {
+          "frames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Frame"
+            }
           }
         }
       },
@@ -9862,6 +10610,23 @@
           }
         }
       },
+      "PairingResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "6자리 숫자. 앞자리 0 유지."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "PasswordResetPreview": {
         "type": "object",
         "required": [
@@ -10927,6 +11692,29 @@
               "null"
             ],
             "description": "`HH:MM`, 인스턴스 시간대."
+          }
+        }
+      },
+      "UpdateFrameRequest": {
+        "type": "object",
+        "description": "보낸 필드만 교체. `settings` 는 전체 교체.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "앞뒤 공백 제거 후 1~50자."
+          },
+          "settings": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FrameSettings"
+              }
+            ]
           }
         }
       },

@@ -788,6 +788,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/frame/pairing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_pairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/frame/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["frame_photos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/frame/photos/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["frame_photo_image"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/frame/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["frame_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_frames"];
+        put?: never;
+        post: operations["approve_frame"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/frames/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_frame"];
+        options?: never;
+        head?: never;
+        patch: operations["update_frame"];
+        trace?: never;
+    };
     "/api/growth/{id}": {
         parameters: {
             query?: never;
@@ -1454,6 +1550,12 @@ export interface components {
              */
             video_count: number;
         };
+        ApproveFrameRequest: {
+            /** @description 액자 화면의 6자리 코드. */
+            code: string;
+            /** @description 앞뒤 공백 제거 후 1~50자. */
+            name: string;
+        };
         /** @description 자산 상세. */
         Asset: {
             /** @description 든 앨범. 순서 없음. */
@@ -1862,6 +1964,106 @@ export interface components {
             /** @description 아이디 또는 이메일(`@` 포함). 앞뒤 공백 무시, 이메일은 대소문자 무시. */
             login: string;
         };
+        /** @description 관리 화면용 승인된 액자. */
+        Frame: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            name: string;
+            settings: components["schemas"]["FrameSettings"];
+        };
+        FrameBaby: {
+            /** Format: date */
+            birth_date: string;
+            name: string;
+        };
+        /** @description 추억으로 고른 사진의 표시. `n` 은 `kind` 단위 경과 수. */
+        FrameMemory: {
+            kind: components["schemas"]["MemoryKind"];
+            /** Format: int32 */
+            n: number;
+        };
+        FramePhoto: {
+            /** @description 태그된 아기. 정렬 순서대로. */
+            babies: components["schemas"]["FrameBaby"][];
+            caption: string | null;
+            dominant_color: string | null;
+            /** Format: int32 */
+            height: number | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date
+             * @description 인스턴스 시간대 기준 촬영 날짜.
+             */
+            local_date: string;
+            memory: null | components["schemas"]["FrameMemory"];
+            /** Format: int32 */
+            width: number | null;
+        };
+        FramePhotos: {
+            items: components["schemas"]["FramePhoto"][];
+            /**
+             * Format: date-time
+             * @description 다음 요청의 `since`. 이 시각 이후 올라온 사진이 새 사진.
+             */
+            newest_at: string;
+        };
+        /** @enum {string} */
+        FrameScope: "all" | "babies" | "album";
+        /** @description 액자별 표시 설정. `PATCH` 에서는 전체 교체. */
+        FrameSettings: {
+            /**
+             * Format: uuid
+             * @description `album` 일 때 필수. 앨범이 삭제됐으면 `null`(사진 0장).
+             */
+            album_id: string | null;
+            /** @description `babies` 일 때 1개 이상. 그 밖에는 빈 목록. 삭제된 아기는 빠짐. */
+            baby_ids: string[];
+            /**
+             * Format: int32
+             * @description 10, 30, 60, 300 중 하나.
+             */
+            interval_seconds: number;
+            night_enabled: boolean;
+            /** @description `HH:MM`, 인스턴스 시간대. 화면을 다시 켜는 시각. */
+            night_end: string;
+            /** @description `HH:MM`, 인스턴스 시간대. 화면을 끄는 시작 시각. */
+            night_start: string;
+            scope: components["schemas"]["FrameScope"];
+            show_info: boolean;
+        };
+        /** @description 액자 페이지가 폴링하는 상태. */
+        FrameState: {
+            code: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @enum {string} */
+            status: "pending";
+        } | {
+            /** @description 인스턴스 기본 언어. */
+            locale: string;
+            name: string;
+            /**
+             * Format: date-time
+             * @description 서버 시각. 액자 시계 보정용.
+             */
+            server_now: string;
+            settings: components["schemas"]["FrameSettings"];
+            /** @enum {string} */
+            status: "active";
+            /**
+             * Format: int32
+             * @description 인스턴스 시간대의 현재 UTC 오프셋(분).
+             */
+            utc_offset_minutes: number;
+        };
+        FramesResponse: {
+            frames: components["schemas"]["Frame"][];
+        };
         GrowthRecord: {
             /** Format: uuid */
             baby_id: string;
@@ -2265,6 +2467,12 @@ export interface components {
             /** @description 다음 페이지가 없으면 `null`. */
             next_cursor: string | null;
         };
+        PairingResponse: {
+            /** @description 6자리 숫자. 앞자리 0 유지. */
+            code: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
         PasswordResetPreview: {
             display_name: string;
             /** Format: date-time */
@@ -2611,6 +2819,12 @@ export interface components {
             retention?: null | components["schemas"]["Retention"];
             /** @description `HH:MM`, 인스턴스 시간대. */
             time?: string | null;
+        };
+        /** @description 보낸 필드만 교체. `settings` 는 전체 교체. */
+        UpdateFrameRequest: {
+            /** @description 앞뒤 공백 제거 후 1~50자. */
+            name?: string | null;
+            settings?: null | components["schemas"]["FrameSettings"];
         };
         /** @description 보낸 필드만 교체. `null` 은 비움, 결과에 키나 몸무게 하나는 남아야 함. */
         UpdateGrowthRequest: {
@@ -6064,6 +6278,393 @@ export interface operations {
             };
             /** @description 인증 필요 */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 연결 코드 발급과 액자 쿠키 설정. 요청 쿠키가 연결 대기 행이면 교체 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingResponse"];
+                };
+            };
+            /** @description 브라우저에 세션 쿠키가 함께 있는데 CSRF 헤더 누락 (`auth.csrf`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 이미 연결된 액자 (`frame.alreadyConnected`) 또는 대기 중인 액자가 너무 많음 (`frame.tooManyPending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    frame_photos: {
+        parameters: {
+            query?: {
+                /** @description 1~50, 기본 30. */
+                limit?: number;
+                /** @description 지난 응답의 `newest_at`. 이후 올라온 사진을 앞에 최대 20장. */
+                since?: string;
+                /** @description `true` 면 오늘과 같은 날의 과거 사진을 최대 10장 포함. 기본 `false`. */
+                memory?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사진 묶음. 새 사진, 추억, 무작위 순. 중복 없음 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FramePhotos"];
+                };
+            };
+            /** @description 쿼리 오류 (`request.invalidQuery`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 승인된 액자 아님 (`frame.notConnected`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    frame_photo_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 자산 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `preview.webp` (Range, 조건부 요청 지원) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description Range 응답 */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description 조건부 요청, 변경 없음 */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ID 형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 승인된 액자 아님 (`frame.notConnected`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 범위 밖, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    frame_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 액자 상태. 승인된 액자면 쿠키 수명 연장 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameState"];
+                };
+            };
+            /** @description 쿠키 없음, 모르는 토큰, 만료된 대기 (`frame.notConnected`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_frames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 승인된 액자. 만든 순 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FramesResponse"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description owner 아님 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    approve_frame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveFrameRequest"];
+            };
+        };
+        responses: {
+            /** @description 승인된 액자. 기본 설정, 코드는 비워짐 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Frame"];
+                };
+            };
+            /** @description 이름 오류 (`frame.nameInvalid`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description owner 아님 또는 CSRF 헤더 누락 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 코드 없음, 만료, 이미 사용됨 (`frame.codeNotFound`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_frame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 액자 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 삭제. 그 액자의 연결은 즉시 끊김 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description owner 아님 또는 CSRF 헤더 누락 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 액자 없음 (`frame.notFound`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_frame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 액자 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFrameRequest"];
+            };
+        };
+        responses: {
+            /** @description 수정된 액자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Frame"];
+                };
+            };
+            /** @description 이름 오류 (`frame.nameInvalid`), 설정 오류 (`frame.settingsInvalid`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description owner 아님 또는 CSRF 헤더 누락 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 액자 없음 (`frame.notFound`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

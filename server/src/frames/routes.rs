@@ -1,0 +1,317 @@
+use axum::{
+    Json as AxumJson,
+    extract::{Request, State},
+    http::StatusCode,
+    response::Response,
+};
+use axum_extra::extract::CookieJar;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
+use uuid::Uuid;
+
+use super::{
+    Frame, FrameSettings,
+    device::{self, FrameDevice},
+    normalize_name,
+    photos::{self, DEFAULT_LIMIT, FramePhotos, MAX_LIMIT},
+    queries,
+};
+use crate::{
+    assets::files::serve,
+    auth::{extract::CurrentUser, token},
+    error::{AppError, AppResult, ErrorBody},
+    media::storage,
+    openapi::BinaryBody,
+    request::{Json, Path, Query},
+    settings,
+    state::AppState,
+    users::Role,
+};
+
+pub fn router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(start_pairing))
+        .routes(routes!(frame_state))
+        .routes(routes!(frame_photos))
+        .routes(routes!(frame_photo_image))
+        .routes(routes!(list_frames, approve_frame))
+        .routes(routes!(update_frame, delete_frame))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PairingResponse {
+    /// 6자리 숫자. 앞자리 0 유지.
+    code: String,
+    expires_at: DateTime<Utc>,
+}
+
+/// 액자 페이지가 폴링하는 상태.
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum FrameState {
+    /// 승인 대기. 폰의 설정에서 코드를 입력.
+    Pending {
+        code: String,
+        expires_at: DateTime<Utc>,
+    },
+    Active {
+        name: String,
+        settings: FrameSettings,
+        /// 서버 시각. 액자 시계 보정용.
+        server_now: DateTime<Utc>,
+        /// 인스턴스 시간대의 현재 UTC 오프셋(분).
+        utc_offset_minutes: i32,
+        /// 인스턴스 기본 언어.
+        locale: String,
+    },
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ApproveFrameRequest {
+    /// 액자 화면의 6자리 코드.
+    code: String,
+    /// 앞뒤 공백 제거 후 1~50자.
+    name: String,
+}
+
+/// 보낸 필드만 교체. `settings` 는 전체 교체.
+#[derive(Deserialize, ToSchema)]
+pub struct UpdateFrameRequest {
+    /// 앞뒤 공백 제거 후 1~50자.
+    name: Option<String>,
+    settings: Option<FrameSettings>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct FramesResponse {
+    frames: Vec<Frame>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/frame/pairing",
+    responses(
+        (status = 201, description = "연결 코드 발급과 액자 쿠키 설정. 요청 쿠키가 연결 대기 행이면 교체", body = PairingResponse),
+        (status = 403, description = "브라우저에 세션 쿠키가 함께 있는데 CSRF 헤더 누락 (`auth.csrf`)", body = ErrorBody),
+        (status = 409, description = "이미 연결된 액자 (`frame.alreadyConnected`) 또는 대기 중인 액자가 너무 많음 (`frame.tooManyPending`)", body = ErrorBody),
+    )
+)]
+async fn start_pairing(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> AppResult<(StatusCode, CookieJar, AxumJson<PairingResponse>)> {
+    let old = device::raw_token(&jar).map(|raw| token::hash(&raw));
+    let (raw, token_hash) = token::generate();
+    let (code, expires_at) =
+        queries::create_pending(&state.pool, old.as_deref(), &token_hash).await?;
+    Ok((
+        StatusCode::CREATED,
+        jar.add(device::cookie(&state.config, raw)),
+        AxumJson(PairingResponse { code, expires_at }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/frame/state",
+    responses(
+        (status = 200, description = "액자 상태. 승인된 액자면 쿠키 수명 연장", body = FrameState),
+        (status = 401, description = "쿠키 없음, 모르는 토큰, 만료된 대기 (`frame.notConnected`)", body = ErrorBody),
+    )
+)]
+async fn frame_state(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> AppResult<(CookieJar, AxumJson<FrameState>)> {
+    let raw = device::raw_token(&jar).ok_or_else(device::not_connected)?;
+    let hash = token::hash(&raw);
+    // 대기 조회 사이에 승인이 커밋되면 대기 행이 사라지므로 승인 조회를 한 번 더.
+    let mut approved = queries::find_approved(&state.pool, &hash).await?;
+    let mut pending = None;
+    if approved.is_none() {
+        pending = queries::find_pending(&state.pool, &hash).await?;
+        if pending.is_none() {
+            approved = queries::find_approved(&state.pool, &hash).await?;
+        }
+    }
+    if let Some(frame) = approved {
+        queries::touch(&state.pool, frame.id).await?;
+        let instance = settings::queries::load(&state.pool).await?;
+        let (server_now, utc_offset_minutes) =
+            queries::clock(&state.pool, &instance.timezone).await?;
+        return Ok((
+            jar.add(device::cookie(&state.config, raw)),
+            AxumJson(FrameState::Active {
+                name: frame.name,
+                settings: frame.settings,
+                server_now,
+                utc_offset_minutes,
+                locale: instance.default_locale,
+            }),
+        ));
+    }
+    let (code, expires_at) = pending.ok_or_else(device::not_connected)?;
+    Ok((jar, AxumJson(FrameState::Pending { code, expires_at })))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct PhotosQuery {
+    /// 1~50, 기본 30.
+    limit: Option<i64>,
+    /// 지난 응답의 `newest_at`. 이후 올라온 사진을 앞에 최대 20장.
+    since: Option<DateTime<Utc>>,
+    /// `true` 면 오늘과 같은 날의 과거 사진을 최대 10장 포함. 기본 `false`.
+    memory: Option<bool>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/frame/photos",
+    params(PhotosQuery),
+    responses(
+        (status = 200, description = "사진 묶음. 새 사진, 추억, 무작위 순. 중복 없음", body = FramePhotos),
+        (status = 400, description = "쿼리 오류 (`request.invalidQuery`)", body = ErrorBody),
+        (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
+    )
+)]
+async fn frame_photos(
+    State(state): State<AppState>,
+    device: FrameDevice,
+    Query(q): Query<PhotosQuery>,
+) -> AppResult<AxumJson<FramePhotos>> {
+    let limit = q.limit.unwrap_or(DEFAULT_LIMIT);
+    if !(1..=MAX_LIMIT).contains(&limit) {
+        return Err(AppError::bad_request("request.invalidQuery"));
+    }
+    let bundle = photos::bundle(
+        &state.pool,
+        &device,
+        limit,
+        q.since,
+        q.memory.unwrap_or(false),
+    )
+    .await?;
+    Ok(AxumJson(bundle))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/frame/photos/{id}/image",
+    params(("id" = Uuid, Path, description = "자산 ID")),
+    responses(
+        (status = 200, description = "`preview.webp` (Range, 조건부 요청 지원)", content_type = "image/webp", body = BinaryBody),
+        (status = 206, description = "Range 응답", content_type = "image/webp", body = BinaryBody),
+        (status = 304, description = "조건부 요청, 변경 없음"),
+        (status = 400, description = "ID 형식 오류", body = ErrorBody),
+        (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
+        (status = 404, description = "범위 밖, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)", body = ErrorBody),
+    )
+)]
+async fn frame_photo_image(
+    State(state): State<AppState>,
+    device: FrameDevice,
+    Path(id): Path<Uuid>,
+    req: Request,
+) -> AppResult<Response> {
+    if !photos::is_visible(&state.pool, &device, id).await? {
+        return Err(AppError::NotFound("asset.notFound"));
+    }
+    let path = storage::derivative_dir(&state.config.data_dir, id).join("preview.webp");
+    serve(path, req, None, None, true).await
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/frames",
+    responses(
+        (status = 200, description = "승인된 액자. 만든 순", body = FramesResponse),
+        (status = 401, description = "인증 필요", body = ErrorBody),
+        (status = 403, description = "owner 아님", body = ErrorBody),
+    )
+)]
+async fn list_frames(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> AppResult<AxumJson<FramesResponse>> {
+    current.require(Role::Owner)?;
+    Ok(AxumJson(FramesResponse {
+        frames: queries::list(&state.pool).await?,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/frames",
+    request_body = ApproveFrameRequest,
+    responses(
+        (status = 201, description = "승인된 액자. 기본 설정, 코드는 비워짐", body = Frame),
+        (status = 400, description = "이름 오류 (`frame.nameInvalid`)", body = ErrorBody),
+        (status = 401, description = "인증 필요", body = ErrorBody),
+        (status = 403, description = "owner 아님 또는 CSRF 헤더 누락", body = ErrorBody),
+        (status = 404, description = "코드 없음, 만료, 이미 사용됨 (`frame.codeNotFound`)", body = ErrorBody),
+    )
+)]
+async fn approve_frame(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(req): Json<ApproveFrameRequest>,
+) -> AppResult<(StatusCode, AxumJson<Frame>)> {
+    current.require(Role::Owner)?;
+    let name = normalize_name(&req.name)?;
+    let frame = queries::approve(&state.pool, req.code.trim(), name, current.user.id).await?;
+    Ok((StatusCode::CREATED, AxumJson(frame)))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/frames/{id}",
+    params(("id" = Uuid, Path, description = "액자 ID")),
+    request_body = UpdateFrameRequest,
+    responses(
+        (status = 200, description = "수정된 액자", body = Frame),
+        (status = 400, description = "이름 오류 (`frame.nameInvalid`), 설정 오류 (`frame.settingsInvalid`)", body = ErrorBody),
+        (status = 401, description = "인증 필요", body = ErrorBody),
+        (status = 403, description = "owner 아님 또는 CSRF 헤더 누락", body = ErrorBody),
+        (status = 404, description = "액자 없음 (`frame.notFound`)", body = ErrorBody),
+    )
+)]
+async fn update_frame(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateFrameRequest>,
+) -> AppResult<AxumJson<Frame>> {
+    current.require(Role::Owner)?;
+    let name = req.name.as_deref().map(normalize_name).transpose()?;
+    let settings = req
+        .settings
+        .as_ref()
+        .map(FrameSettings::validate)
+        .transpose()?;
+    let frame = queries::update(&state.pool, id, name, settings.as_ref()).await?;
+    Ok(AxumJson(frame))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/frames/{id}",
+    params(("id" = Uuid, Path, description = "액자 ID")),
+    responses(
+        (status = 204, description = "삭제. 그 액자의 연결은 즉시 끊김"),
+        (status = 401, description = "인증 필요", body = ErrorBody),
+        (status = 403, description = "owner 아님 또는 CSRF 헤더 누락", body = ErrorBody),
+        (status = 404, description = "액자 없음 (`frame.notFound`)", body = ErrorBody),
+    )
+)]
+async fn delete_frame(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    current.require(Role::Owner)?;
+    queries::delete(&state.pool, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

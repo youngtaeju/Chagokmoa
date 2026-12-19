@@ -16,6 +16,7 @@ type RowPath =
   | '/settings/appearance'
   | '/settings/trash'
   | '/settings/general'
+  | '/settings/frames'
   | '/settings/media'
   | '/settings/backup'
   | '/settings/mail'
@@ -108,6 +109,7 @@ export function SettingsPage() {
       {hasRole(user, 'owner') && (
         <Group title={t('me.system')}>
           <NavRow to="/settings/general" label={t('me.general')} />
+          <NavRow to="/settings/frames" label={t('me.frames')} />
           <NavRow to="/settings/media" label={t('me.media')} />
           <NavRow to="/settings/backup" label={t('me.backup')} />
           <NavRow to="/settings/mail" label={t('me.mail')} />

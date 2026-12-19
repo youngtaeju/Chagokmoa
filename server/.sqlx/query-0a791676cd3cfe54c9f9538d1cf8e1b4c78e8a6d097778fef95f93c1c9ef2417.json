@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO babies (id, name, birth_date) VALUES ($1, $2, '2024-03-01')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a791676cd3cfe54c9f9538d1cf8e1b4c78e8a6d097778fef95f93c1c9ef2417"
+}

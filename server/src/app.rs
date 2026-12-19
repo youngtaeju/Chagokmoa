@@ -6,8 +6,8 @@ use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::{
-    albums, assets, auth, babies, backup, comments, days, error::AppError, growth, invites, mail,
-    media, memories, milestones, notifications, oidc, openapi::ApiDoc, password_resets, push,
+    albums, assets, auth, babies, backup, comments, days, error::AppError, frames, growth, invites,
+    mail, media, memories, milestones, notifications, oidc, openapi::ApiDoc, password_resets, push,
     reactions, routes, security, settings, state::AppState, stories, update, uploads, users, web,
 };
 
@@ -23,6 +23,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(backup::routes::router())
         .merge(comments::routes::router())
         .merge(days::routes::router())
+        .merge(frames::routes::router())
         .merge(growth::routes::router())
         .merge(invites::routes::router())
         .merge(mail::routes::router())

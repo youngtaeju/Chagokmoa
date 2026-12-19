@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pairing_code AS \"code!\", pairing_expires_at AS \"expires_at!\"\n           FROM frames\n           WHERE token_hash = $1 AND approved_at IS NULL AND pairing_expires_at > now()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "expires_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "944d494103c3704b8eb30b937b90867bb6a61194324d0dc8d307be33ae6540c8"
+}

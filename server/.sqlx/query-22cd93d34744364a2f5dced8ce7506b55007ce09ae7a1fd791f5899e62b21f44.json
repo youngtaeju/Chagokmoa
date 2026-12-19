@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM frames WHERE id = $1 AND approved_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22cd93d34744364a2f5dced8ce7506b55007ce09ae7a1fd791f5899e62b21f44"
+}

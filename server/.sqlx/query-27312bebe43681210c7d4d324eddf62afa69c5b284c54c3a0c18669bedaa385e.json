@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET width = 800, height = 600, dominant_color = '#112233',\n                caption = '첫 나들이' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "27312bebe43681210c7d4d324eddf62afa69c5b284c54c3a0c18669bedaa385e"
+}

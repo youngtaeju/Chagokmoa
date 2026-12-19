@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE frames\n         SET approved_at = now(), approved_by = $2, name = $3,\n             pairing_code = NULL, pairing_expires_at = NULL, last_seen_at = now()\n         WHERE pairing_code = $1 AND approved_at IS NULL AND pairing_expires_at > now()\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4f4dd4e6d18f40389b391ba9f1bab27db3b3520021a6de63db4dba61e77499d3"
+}

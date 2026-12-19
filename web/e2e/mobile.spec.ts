@@ -122,6 +122,20 @@ test('screens_fit_width', async ({ ownerPage: page }) => {
   ).toBeVisible()
   await expect(page.getByRole('button', { name: '다시 만들기' })).toBeVisible()
   await expectNoHorizontalOverflow(page)
+
+  // desktop frame_starts_offline 이 연결해 둔 긴 이름 액자. 재시도로 남은 액자가 더 있어도 무방.
+  await page.goto('/settings/frames')
+  await expect(
+    page.getByRole('heading', { level: 1, name: '디지털 액자' }),
+  ).toBeVisible()
+  await expect(
+    page
+      .getByRole('main')
+      .getByRole('listitem')
+      .filter({ hasText: '긴이름액자'.repeat(10) })
+      .first(),
+  ).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 })
 
 // 그날 화면 날짜 띠. 다른 기록 날 칸을 눌러 이동.
