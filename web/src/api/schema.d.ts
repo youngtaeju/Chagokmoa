@@ -804,6 +804,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/frame/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["frame_photos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/frame/photos/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["frame_photo_image"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/frame/state": {
         parameters: {
             query?: never;
@@ -1942,6 +1974,43 @@ export interface components {
             last_seen_at: string;
             name: string;
             settings: components["schemas"]["FrameSettings"];
+        };
+        FrameBaby: {
+            /** Format: date */
+            birth_date: string;
+            name: string;
+        };
+        /** @description 추억으로 고른 사진의 표시. `n` 은 `kind` 단위 경과 수. */
+        FrameMemory: {
+            kind: components["schemas"]["MemoryKind"];
+            /** Format: int32 */
+            n: number;
+        };
+        FramePhoto: {
+            /** @description 태그된 아기. 정렬 순서대로. */
+            babies: components["schemas"]["FrameBaby"][];
+            caption: string | null;
+            dominant_color: string | null;
+            /** Format: int32 */
+            height: number | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date
+             * @description 인스턴스 시간대 기준 촬영 날짜.
+             */
+            local_date: string;
+            memory: null | components["schemas"]["FrameMemory"];
+            /** Format: int32 */
+            width: number | null;
+        };
+        FramePhotos: {
+            items: components["schemas"]["FramePhoto"][];
+            /**
+             * Format: date-time
+             * @description 다음 요청의 `since`. 이 시각 이후 올라온 사진이 새 사진.
+             */
+            newest_at: string;
         };
         /** @enum {string} */
         FrameScope: "all" | "babies" | "album";
@@ -6247,6 +6316,117 @@ export interface operations {
             };
             /** @description 이미 연결된 액자 (`frame.alreadyConnected`) 또는 대기 중인 액자가 너무 많음 (`frame.tooManyPending`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    frame_photos: {
+        parameters: {
+            query?: {
+                /** @description 1~50, 기본 30. */
+                limit?: number;
+                /** @description 지난 응답의 `newest_at`. 이후 올라온 사진을 앞에 최대 20장. */
+                since?: string;
+                /** @description `true` 면 오늘과 같은 날의 과거 사진을 최대 10장 포함. 기본 `false`. */
+                memory?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사진 묶음. 새 사진, 추억, 무작위 순. 중복 없음 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FramePhotos"];
+                };
+            };
+            /** @description 쿼리 오류 (`request.invalidQuery`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 승인된 액자 아님 (`frame.notConnected`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    frame_photo_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 자산 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `preview.webp` (Range, 조건부 요청 지원) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description Range 응답 */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description 조건부 요청, 변경 없음 */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ID 형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 승인된 액자 아님 (`frame.notConnected`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 범위 밖, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

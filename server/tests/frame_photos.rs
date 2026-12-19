@@ -1,0 +1,818 @@
+mod common;
+
+use std::{collections::HashSet, path::PathBuf};
+
+use axum::http::{StatusCode, header};
+use axum_test::{TestResponse, TestServer};
+use chagokmoa::{app::build_router, jobs::worker, settings, users::Role};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, SecondsFormat, Utc};
+use common::{
+    AssetSeed, MediaApp, XRW, XRW_VALUE, assert_error, insert_asset, media_app, upload_bytes,
+};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+struct Fx {
+    app: MediaApp,
+    device: TestServer,
+    frame_id: String,
+}
+
+fn at(s: &str) -> DateTime<Utc> {
+    s.parse().unwrap()
+}
+
+/// 승인까지 끝낸 액자(기본 설정 전체 범위). 시간대는 UTC 고정.
+async fn fx(pool: &PgPool) -> Fx {
+    let app = media_app(pool, Role::Owner).await;
+    settings::queries::set(pool, "timezone", json!("UTC"))
+        .await
+        .unwrap();
+    let device = TestServer::builder()
+        .save_cookies()
+        .build(build_router(app.state.clone()))
+        .unwrap();
+    let pairing: Value = device.post("/api/frame/pairing").await.json();
+    let res = app
+        .server
+        .post("/api/frames")
+        .add_header(XRW, XRW_VALUE)
+        .json(&json!({ "code": pairing["code"], "name": "거실" }))
+        .await;
+    res.assert_status(StatusCode::CREATED);
+    let frame_id = res.json::<Value>()["id"].as_str().unwrap().to_string();
+    Fx {
+        app,
+        device,
+        frame_id,
+    }
+}
+
+impl Fx {
+    async fn scope(&self, scope: &str, baby_ids: &[Uuid], album_id: Option<Uuid>) {
+        let res = self
+            .app
+            .server
+            .patch(&format!("/api/frames/{}", self.frame_id))
+            .add_header(XRW, XRW_VALUE)
+            .json(&json!({ "settings": {
+                "scope": scope,
+                "baby_ids": baby_ids,
+                "album_id": album_id,
+                "interval_seconds": 30,
+                "night_enabled": false,
+                "night_start": "22:00",
+                "night_end": "07:00",
+                "show_info": true,
+            }}))
+            .await;
+        res.assert_status_ok();
+    }
+
+    async fn photos(&self, query: &str) -> Value {
+        let res = self.device.get(&format!("/api/frame/photos{query}")).await;
+        res.assert_status_ok();
+        res.json()
+    }
+
+    fn user(&self) -> Uuid {
+        self.app.user.id
+    }
+
+    async fn photo(&self) -> Uuid {
+        self.photo_with(|_| {}).await
+    }
+
+    async fn photo_with(&self, edit: impl FnOnce(&mut AssetSeed)) -> Uuid {
+        let mut s = AssetSeed::photo(self.user());
+        s.derivatives = json!({ "preview": { "formats": ["webp"] } });
+        edit(&mut s);
+        insert_asset(&self.app.state.pool, s).await
+    }
+
+    async fn baby(&self, name: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO babies (id, name, birth_date) VALUES ($1, $2, '2024-03-01')",
+            id,
+            name
+        )
+        .execute(&self.app.state.pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn tag(&self, asset: Uuid, baby: Uuid) {
+        sqlx::query!(
+            "INSERT INTO asset_babies (asset_id, baby_id, tagged_by) VALUES ($1, $2, $3)",
+            asset,
+            baby,
+            self.user()
+        )
+        .execute(&self.app.state.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn album(&self, assets: &[Uuid]) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO albums (id, name, created_by) VALUES ($1, 'a', $2)",
+            id,
+            self.user()
+        )
+        .execute(&self.app.state.pool)
+        .await
+        .unwrap();
+        for asset in assets {
+            sqlx::query!(
+                "INSERT INTO album_assets (album_id, asset_id, added_by) VALUES ($1, $2, $3)",
+                id,
+                asset,
+                self.user()
+            )
+            .execute(&self.app.state.pool)
+            .await
+            .unwrap();
+        }
+        id
+    }
+
+    async fn image(&self, id: Uuid) -> TestResponse {
+        self.device
+            .get(&format!("/api/frame/photos/{id}/image"))
+            .await
+    }
+}
+
+fn ids(body: &Value) -> Vec<String> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn id_set(body: &Value) -> HashSet<String> {
+    ids(body).into_iter().collect()
+}
+
+fn strs(set: &[Uuid]) -> HashSet<String> {
+    set.iter().map(|u| u.to_string()).collect()
+}
+
+#[sqlx::test]
+async fn only_ready_photos(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let ok = fx.photo().await;
+    fx.photo_with(|s| s.kind = "video").await;
+    fx.photo_with(|s| s.status = "processing").await;
+    fx.photo_with(|s| s.status = "failed").await;
+    fx.photo_with(|s| s.deleted_at = Some(Utc::now())).await;
+    fx.photo_with(|s| s.derivatives = json!({})).await;
+    fx.photo_with(|s| s.derivatives = json!({ "preview": { "formats": ["avif"] } }))
+        .await;
+    assert_eq!(ids(&fx.photos("").await), vec![ok.to_string()]);
+}
+
+#[sqlx::test]
+async fn scope_filters(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let (a, b) = (fx.baby("a").await, fx.baby("b").await);
+    let only_a = fx.photo().await;
+    let only_b = fx.photo().await;
+    let both = fx.photo().await;
+    let none = fx.photo().await;
+    fx.tag(only_a, a).await;
+    fx.tag(only_b, b).await;
+    fx.tag(both, a).await;
+    fx.tag(both, b).await;
+    let album = fx.album(&[none, only_a]).await;
+
+    assert_eq!(
+        id_set(&fx.photos("").await),
+        strs(&[only_a, only_b, both, none])
+    );
+    fx.scope("babies", &[a], None).await;
+    assert_eq!(id_set(&fx.photos("").await), strs(&[only_a, both]));
+    fx.scope("babies", &[a, b], None).await;
+    assert_eq!(id_set(&fx.photos("").await), strs(&[only_a, only_b, both]));
+    fx.scope("album", &[], Some(album)).await;
+    assert_eq!(id_set(&fx.photos("").await), strs(&[none, only_a]));
+    assert_eq!(fx.image(only_b).await.status_code(), StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn deleted_target_shows_nothing(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let a = fx.baby("a").await;
+    let p = fx.photo().await;
+    fx.photo().await;
+    fx.tag(p, a).await;
+    let album = fx.album(&[p]).await;
+
+    fx.scope("album", &[], Some(album)).await;
+    assert_eq!(fx.photos("").await["items"].as_array().unwrap().len(), 1);
+    sqlx::query!("DELETE FROM albums WHERE id = $1", album)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(fx.photos("").await["items"].as_array().unwrap().is_empty());
+    assert_error(&fx.image(p).await, StatusCode::NOT_FOUND, "asset.notFound");
+
+    fx.scope("babies", &[a], None).await;
+    assert_eq!(fx.photos("").await["items"].as_array().unwrap().len(), 1);
+    sqlx::query!("DELETE FROM babies WHERE id = $1", a)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(fx.photos("").await["items"].as_array().unwrap().is_empty());
+    assert_error(&fx.image(p).await, StatusCode::NOT_FOUND, "asset.notFound");
+}
+
+#[sqlx::test]
+async fn new_photos_first(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let base = at("2026-03-01T10:00:00.000001Z");
+    let mut old = vec![];
+    for _ in 0..4 {
+        old.push(
+            fx.photo_with(|s| s.created_at = base - Duration::days(1))
+                .await,
+        );
+    }
+    let mut new = vec![];
+    for i in 1..=3 {
+        new.push(
+            fx.photo_with(|s| s.created_at = base + Duration::microseconds(i * 1_000_123))
+                .await,
+        );
+    }
+    let q = format!(
+        "?since={}",
+        base.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+    );
+    let body = fx.photos(&q).await;
+    let got = ids(&body);
+    assert_eq!(
+        &got[..3],
+        &new.iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
+    );
+    assert_eq!(got.len(), 7);
+    let newest: DateTime<Utc> = body["newest_at"].as_str().unwrap().parse().unwrap();
+    assert_eq!(newest, base + Duration::microseconds(3_000_369));
+
+    // 되돌려 받은 값으로 다시 부르면 새 사진 없음, 기준 유지
+    let again = fx
+        .photos(&format!("?since={}", body["newest_at"].as_str().unwrap()))
+        .await;
+    assert_eq!(again["newest_at"], body["newest_at"]);
+    assert_eq!(ids(&again).len(), 7);
+}
+
+#[sqlx::test]
+async fn new_photos_capped_at_twenty(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let base = at("2026-03-01T10:00:00Z");
+    let mut new = vec![];
+    for i in 1..=25 {
+        new.push(
+            fx.photo_with(|s| s.created_at = base + Duration::seconds(i))
+                .await,
+        );
+    }
+    let body = fx
+        .photos(&format!(
+            "?since={}&limit=50",
+            base.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+        ))
+        .await;
+    let got = ids(&body);
+    assert_eq!(
+        &got[..20],
+        &new[..20].iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
+    );
+    let newest: DateTime<Utc> = body["newest_at"].as_str().unwrap().parse().unwrap();
+    assert_eq!(newest, base + Duration::seconds(20));
+    // 다음 호출이 나머지 5장을 이어서 줌
+    let next = fx
+        .photos(&format!(
+            "?since={}&limit=50",
+            body["newest_at"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(
+        &ids(&next)[..5],
+        &new[20..].iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
+    );
+}
+
+#[sqlx::test]
+async fn late_processing_not_skipped(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let a_at = at("2026-03-01T10:00:00Z");
+    let b_at = at("2026-03-01T10:01:00Z");
+    let a = fx
+        .photo_with(|s| {
+            s.created_at = a_at;
+            s.status = "processing";
+            s.derivatives = json!({});
+        })
+        .await;
+    let b = fx.photo_with(|s| s.created_at = b_at).await;
+
+    // since 없는 첫 요청도 처리 중 사진 직전
+    let first = fx.photos("").await;
+    let first_at: DateTime<Utc> = first["newest_at"].as_str().unwrap().parse().unwrap();
+    assert_eq!(first_at, a_at - Duration::microseconds(1));
+
+    let since = at("2026-03-01T09:59:00Z");
+    let body = fx
+        .photos(&format!(
+            "?since={}",
+            since.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+        ))
+        .await;
+    assert_eq!(
+        body["newest_at"]
+            .as_str()
+            .unwrap()
+            .parse::<DateTime<Utc>>()
+            .unwrap(),
+        since
+    );
+    assert_eq!(ids(&body), vec![b.to_string()]);
+
+    sqlx::query!(
+        "UPDATE assets SET status = 'ready', derivatives = $2 WHERE id = $1",
+        a,
+        json!({ "preview": { "formats": ["webp"] } })
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let body = fx
+        .photos(&format!(
+            "?since={}",
+            since.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+        ))
+        .await;
+    assert_eq!(&ids(&body)[..2], &[a.to_string(), b.to_string()]);
+    let newest: DateTime<Utc> = body["newest_at"].as_str().unwrap().parse().unwrap();
+    assert_eq!(newest, b_at);
+}
+
+/// 오늘과 일이 같은 과거 날짜 중 `after` 년보다 먼 첫 년 단위 날(2월 29일 대비).
+fn memory_day(today: NaiveDate, after: i32) -> (NaiveDate, i32) {
+    (after + 1..=16)
+        .find_map(|y| {
+            NaiveDate::from_ymd_opt(today.year() - y, today.month(), today.day()).map(|d| (d, y))
+        })
+        .unwrap()
+}
+
+/// 오늘과 일이 같은 11개월 이내 가장 가까운 날(29~31일 대비).
+fn month_day(today: NaiveDate) -> (NaiveDate, i32) {
+    (1..=11)
+        .find_map(|m| {
+            let total = today.year() * 12 + today.month0() as i32 - m;
+            NaiveDate::from_ymd_opt(
+                total.div_euclid(12),
+                total.rem_euclid(12) as u32 + 1,
+                today.day(),
+            )
+            .map(|d| (d, m))
+        })
+        .unwrap()
+}
+
+fn morning(day: NaiveDate) -> DateTime<Utc> {
+    day.and_hms_opt(8, 0, 0).unwrap().and_utc()
+}
+
+async fn db_today(pool: &PgPool) -> NaiveDate {
+    sqlx::query_scalar!(r#"SELECT (now() AT TIME ZONE 'UTC')::date AS "d!""#)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// 시나리오는 시드와 요청 뒤 오늘이 그대로면 단정까지 마치고 `true`.
+/// 자정을 넘겨 오늘이 바뀌었으면 시드를 지우고 새 오늘로 처음부터 다시.
+async fn on_stable_day<'a, F, Fut>(fx: &'a Fx, scenario: F)
+where
+    F: Fn(&'a Fx, NaiveDate) -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let pool = &fx.app.state.pool;
+    for _ in 0..3 {
+        if scenario(fx, db_today(pool).await).await {
+            return;
+        }
+        sqlx::query!("DELETE FROM stories")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query!("DELETE FROM assets")
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    panic!("날짜가 계속 바뀜");
+}
+
+/// 요청 뒤에도 오늘이 같은지.
+async fn same_day(fx: &Fx, today: NaiveDate) -> bool {
+    db_today(&fx.app.state.pool).await == today
+}
+
+fn memory_of(body: &Value, id: Uuid) -> Value {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id.to_string())
+        .unwrap()["memory"]
+        .clone()
+}
+
+#[sqlx::test]
+async fn memory_photos(pool: PgPool) {
+    let fx = fx(&pool).await;
+    on_stable_day(&fx, |fx, today| async move {
+        // 더 가까운 해에는 이야기만 있고 사진은 그 다음 해에 있음. 이야기는 후보가 아님.
+        let (story_day, nearer) = memory_day(today, 0);
+        let (day, years) = memory_day(today, nearer);
+        let m1 = fx.photo_with(|s| s.taken_at = morning(day)).await;
+        let m2 = fx
+            .photo_with(|s| s.taken_at = morning(day) + Duration::hours(1))
+            .await;
+        sqlx::query!(
+            "INSERT INTO stories (id, author_id, entry_date, body) VALUES ($1, $2, $3, 's')",
+            Uuid::now_v7(),
+            fx.user(),
+            story_day
+        )
+        .execute(&fx.app.state.pool)
+        .await
+        .unwrap();
+        for i in 0..3 {
+            fx.photo_with(|s| s.taken_at = Utc::now() - Duration::days(100 + i))
+                .await;
+        }
+
+        let body = fx.photos("?memory=true&limit=10").await;
+        let plain = fx.photos("?limit=10").await;
+        if !same_day(fx, today).await {
+            return false;
+        }
+        let items = body["items"].as_array().unwrap();
+        assert_eq!(items[0]["id"], m1.to_string());
+        assert_eq!(items[1]["id"], m2.to_string());
+        for i in &items[..2] {
+            assert_eq!(i["memory"], json!({ "kind": "years", "n": years }));
+        }
+        assert!(items[2..].iter().all(|i| i["memory"].is_null()));
+        assert!(
+            plain["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|i| i["memory"].is_null())
+        );
+        true
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn memory_nearest_year(pool: PgPool) {
+    let fx = fx(&pool).await;
+    on_stable_day(&fx, |fx, today| async move {
+        let (near, ny) = memory_day(today, 0);
+        let (far, _) = memory_day(today, ny);
+        let p = fx.photo_with(|s| s.taken_at = morning(near)).await;
+        fx.photo_with(|s| s.taken_at = morning(far)).await;
+        let body = fx.photos("?memory=true").await;
+        if !same_day(fx, today).await {
+            return false;
+        }
+        assert_eq!(ids(&body)[0], p.to_string());
+        assert_eq!(memory_of(&body, p), json!({ "kind": "years", "n": ny }));
+        // 2월 29일이 아니면 가장 가까운 해는 1년 전
+        if NaiveDate::from_ymd_opt(today.year() - 1, today.month(), today.day()).is_some() {
+            assert_eq!(ny, 1);
+        }
+        true
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn memory_months_when_no_year_match(pool: PgPool) {
+    let fx = fx(&pool).await;
+    on_stable_day(&fx, |fx, today| async move {
+        let (day, m) = month_day(today);
+        let p = fx.photo_with(|s| s.taken_at = morning(day)).await;
+        fx.photo().await;
+        let body = fx.photos("?memory=true").await;
+        if !same_day(fx, today).await {
+            return false;
+        }
+        assert_eq!(ids(&body)[0], p.to_string());
+        assert_eq!(memory_of(&body, p), json!({ "kind": "months", "n": m }));
+        true
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn memory_year_beats_nearer_month(pool: PgPool) {
+    let fx = fx(&pool).await;
+    on_stable_day(&fx, |fx, today| async move {
+        let (month_date, _) = month_day(today);
+        let (year_date, y) = memory_day(today, 0);
+        fx.photo_with(|s| s.taken_at = morning(month_date)).await;
+        let p = fx.photo_with(|s| s.taken_at = morning(year_date)).await;
+        let body = fx.photos("?memory=true").await;
+        if !same_day(fx, today).await {
+            return false;
+        }
+        assert_eq!(ids(&body)[0], p.to_string());
+        assert_eq!(memory_of(&body, p), json!({ "kind": "years", "n": y }));
+        true
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn memory_ignores_ineligible_photos(pool: PgPool) {
+    let fx = fx(&pool).await;
+    on_stable_day(&fx, |fx, today| async move {
+        // 가까운 해는 휴지통과 처리 중 사진뿐이라 후보가 아니고, 먼 해의 보이는 사진이 뽑힘.
+        let (near, ny) = memory_day(today, 0);
+        let (far, fy) = memory_day(today, ny);
+        fx.photo_with(|s| {
+            s.taken_at = morning(near);
+            s.deleted_at = Some(Utc::now());
+        })
+        .await;
+        fx.photo_with(|s| {
+            s.taken_at = morning(near);
+            s.status = "processing";
+            s.derivatives = json!({});
+        })
+        .await;
+        let visible = fx.photo_with(|s| s.taken_at = morning(far)).await;
+        let body = fx.photos("?memory=true").await;
+        if !same_day(fx, today).await {
+            return false;
+        }
+        assert_eq!(ids(&body)[0], visible.to_string());
+        assert_eq!(
+            memory_of(&body, visible),
+            json!({ "kind": "years", "n": fy })
+        );
+        assert_eq!(
+            body["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| !i["memory"].is_null())
+                .count(),
+            1
+        );
+        true
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn recent_photos_are_preferred_share(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let recent = fx.photo().await;
+    for _ in 0..20 {
+        fx.photo_with(|s| s.taken_at = at("2020-01-02T00:00:00Z"))
+            .await;
+    }
+    // 6장 중 3분의 1(2장)이 최근 몫인데 최근은 1장뿐이라 그 1장은 반드시 포함
+    let body = fx.photos("?limit=6").await;
+    assert_eq!(ids(&body).len(), 6);
+    assert!(id_set(&body).contains(&recent.to_string()));
+}
+
+#[sqlx::test]
+async fn no_duplicates_and_limit(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let base = at("2026-03-01T10:00:00Z");
+    for i in 0..60 {
+        fx.photo_with(|s| s.created_at = base + Duration::seconds(i))
+            .await;
+    }
+    let (day, _) = memory_day(db_today(&pool).await, 0);
+    for _ in 0..3 {
+        fx.photo_with(|s| s.taken_at = day.and_hms_opt(9, 0, 0).unwrap().and_utc())
+            .await;
+    }
+    for q in [
+        "",
+        "?limit=30&memory=true",
+        "?limit=50&memory=true&since=2026-03-01T10:00:20Z",
+    ] {
+        let body = fx.photos(q).await;
+        let got = ids(&body);
+        assert_eq!(
+            got.len(),
+            if q.contains("limit=50") { 50 } else { 30 },
+            "{q}"
+        );
+        assert_eq!(got.iter().collect::<HashSet<_>>().len(), got.len(), "{q}");
+    }
+    let one = fx.photos("?limit=1").await;
+    assert_eq!(ids(&one).len(), 1);
+}
+
+#[sqlx::test]
+async fn few_photos_all_returned(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let mut all = vec![];
+    for _ in 0..5 {
+        all.push(fx.photo().await);
+    }
+    let body = fx.photos("?memory=true").await;
+    assert_eq!(ids(&body).len(), 5);
+    assert_eq!(id_set(&body), strs(&all));
+}
+
+#[sqlx::test]
+async fn invalid_query_rejected(pool: PgPool) {
+    let fx = fx(&pool).await;
+    for q in [
+        "?limit=0",
+        "?limit=51",
+        "?limit=x",
+        "?since=yesterday",
+        "?memory=maybe",
+    ] {
+        let res = fx.device.get(&format!("/api/frame/photos{q}")).await;
+        assert_error(&res, StatusCode::BAD_REQUEST, "request.invalidQuery");
+    }
+}
+
+#[sqlx::test]
+async fn photo_fields(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let a = fx.baby("민준").await;
+    let p = fx
+        .photo_with(|s| s.taken_at = at("2026-03-01T23:30:00Z"))
+        .await;
+    fx.tag(p, a).await;
+    sqlx::query!(
+        "UPDATE assets SET width = 800, height = 600, dominant_color = '#112233',
+                caption = '첫 나들이' WHERE id = $1",
+        p
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let body = fx.photos("").await;
+    let item = &body["items"][0];
+    assert_eq!(item["local_date"], "2026-03-01");
+    assert_eq!(item["width"], 800);
+    assert_eq!(item["height"], 600);
+    assert_eq!(item["dominant_color"], "#112233");
+    assert_eq!(item["caption"], "첫 나들이");
+    assert_eq!(
+        item["babies"],
+        json!([{ "name": "민준", "birth_date": "2024-03-01" }])
+    );
+}
+
+#[sqlx::test]
+async fn no_private_fields(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let baby = fx.baby("민준").await;
+    let p = fx.photo().await;
+    fx.tag(p, baby).await;
+    let res = fx.device.get("/api/frame/photos").await;
+    res.assert_status_ok();
+    let body: Value = res.json();
+    let keys = |v: &Value| -> Vec<String> {
+        let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+        k.sort();
+        k
+    };
+    assert_eq!(keys(&body), ["items", "newest_at"]);
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        keys(&items[0]),
+        [
+            "babies",
+            "caption",
+            "dominant_color",
+            "height",
+            "id",
+            "local_date",
+            "memory",
+            "width"
+        ]
+    );
+    assert_eq!(keys(&items[0]["babies"][0]), ["birth_date", "name"]);
+}
+
+#[sqlx::test]
+async fn pending_frame_rejected(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let p = fx.photo().await;
+    let pending = TestServer::builder()
+        .save_cookies()
+        .build(build_router(fx.app.state.clone()))
+        .unwrap();
+    pending
+        .post("/api/frame/pairing")
+        .await
+        .assert_status(StatusCode::CREATED);
+    for url in [
+        "/api/frame/photos".to_string(),
+        format!("/api/frame/photos/{p}/image"),
+    ] {
+        assert_error(
+            &pending.get(&url).await,
+            StatusCode::UNAUTHORIZED,
+            "frame.notConnected",
+        );
+    }
+    // 사용자 세션은 액자 자격이 아님
+    assert_error(
+        &fx.app.server.get("/api/frame/photos").await,
+        StatusCode::UNAUTHORIZED,
+        "frame.notConnected",
+    );
+    // 액자 쿠키는 사용자 API 자격이 아님
+    for url in [
+        "/api/assets".to_string(),
+        format!("/api/assets/{p}/original"),
+    ] {
+        fx.device
+            .get(&url)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+    }
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name),
+    )
+    .unwrap()
+}
+
+async fn ingest_processed(app: &MediaApp) -> Uuid {
+    let upload = upload_bytes(app, &fixture("plain.png"), "a.png").await;
+    let res = app
+        .server
+        .post(&format!("/api/uploads/{upload}/finalize"))
+        .add_header(XRW, XRW_VALUE)
+        .json(&json!({}))
+        .await;
+    res.assert_status(StatusCode::CREATED);
+    let id = res.json::<Value>()["id"].as_str().unwrap().parse().unwrap();
+    while worker::run_next(&app.state).await.unwrap() {}
+    id
+}
+
+#[sqlx::test]
+async fn image_served(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let id = ingest_processed(&fx.app).await;
+    let res = fx.image(id).await;
+    res.assert_status_ok();
+    assert_eq!(res.header(header::CONTENT_TYPE), "image/webp");
+    assert_eq!(res.header(header::CACHE_CONTROL), "private, max-age=86400");
+    assert_eq!(&res.as_bytes()[..4], b"RIFF");
+
+    assert!(id_set(&fx.photos("").await).contains(&id.to_string()));
+
+    // 휴지통과 범위 밖은 404
+    let other = fx.baby("x").await;
+    fx.scope("babies", &[other], None).await;
+    assert_error(&fx.image(id).await, StatusCode::NOT_FOUND, "asset.notFound");
+    fx.scope("all", &[], None).await;
+    fx.image(id).await.assert_status_ok();
+    sqlx::query!("UPDATE assets SET deleted_at = now() WHERE id = $1", id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_error(&fx.image(id).await, StatusCode::NOT_FOUND, "asset.notFound");
+    assert_error(
+        &fx.image(Uuid::now_v7()).await,
+        StatusCode::NOT_FOUND,
+        "asset.notFound",
+    );
+}

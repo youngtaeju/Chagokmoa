@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::error::{AppError, AppResult};
 
 pub mod device;
+pub mod photos;
 pub mod queries;
 pub mod routes;
 

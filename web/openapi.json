@@ -3984,6 +3984,146 @@
         }
       }
     },
+    "/api/frame/photos": {
+      "get": {
+        "operationId": "frame_photos",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1~50, 기본 30.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "지난 응답의 `newest_at`. 이후 올라온 사진을 앞에 최대 20장.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "memory",
+            "in": "query",
+            "description": "`true` 면 오늘과 같은 날의 과거 사진을 최대 10장 포함. 기본 `false`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "사진 묶음. 새 사진, 추억, 무작위 순. 중복 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramePhotos"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "쿼리 오류 (`request.invalidQuery`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "승인된 액자 아님 (`frame.notConnected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frame/photos/{id}/image": {
+      "get": {
+        "operationId": "frame_photo_image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "자산 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`preview.webp` (Range, 조건부 요청 지원)",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Range 응답",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "조건부 요청, 변경 없음"
+          },
+          "400": {
+            "description": "ID 형식 오류",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "승인된 액자 아님 (`frame.notConnected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "범위 밖, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/frame/state": {
       "get": {
         "operationId": "frame_state",
@@ -8944,6 +9084,127 @@
           },
           "settings": {
             "$ref": "#/components/schemas/FrameSettings"
+          }
+        }
+      },
+      "FrameBaby": {
+        "type": "object",
+        "required": [
+          "name",
+          "birth_date"
+        ],
+        "properties": {
+          "birth_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "FrameMemory": {
+        "type": "object",
+        "description": "추억으로 고른 사진의 표시. `n` 은 `kind` 단위 경과 수.",
+        "required": [
+          "kind",
+          "n"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MemoryKind"
+          },
+          "n": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "FramePhoto": {
+        "type": "object",
+        "required": [
+          "id",
+          "local_date",
+          "width",
+          "height",
+          "dominant_color",
+          "caption",
+          "babies",
+          "memory"
+        ],
+        "properties": {
+          "babies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FrameBaby"
+            },
+            "description": "태그된 아기. 정렬 순서대로."
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dominant_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "local_date": {
+            "type": "string",
+            "format": "date",
+            "description": "인스턴스 시간대 기준 촬영 날짜."
+          },
+          "memory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FrameMemory",
+                "description": "추억으로 고른 사진만."
+              }
+            ]
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "FramePhotos": {
+        "type": "object",
+        "required": [
+          "items",
+          "newest_at"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FramePhoto"
+            }
+          },
+          "newest_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "다음 요청의 `since`. 이 시각 이후 올라온 사진이 새 사진."
           }
         }
       },

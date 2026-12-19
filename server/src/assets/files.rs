@@ -60,7 +60,7 @@ fn has_format(derivatives: &serde_json::Value, variant: &str, format: &str) -> b
 }
 
 /// `ServeFile` 위임 후 헤더 보정. 없는 파일은 표준 404.
-async fn serve(
+pub(crate) async fn serve(
     path: PathBuf,
     req: Request,
     content_type: Option<&str>,

@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id, (a.taken_at AT TIME ZONE $1)::date AS \"local_date!\",\n                  a.width, a.height, a.dominant_color, a.caption,\n                  ARRAY(SELECT b.name FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                        WHERE ab.asset_id = a.id\n                        ORDER BY b.sort_order, b.created_at, b.id) AS \"baby_names!\",\n                  ARRAY(SELECT b.birth_date FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                        WHERE ab.asset_id = a.id\n                        ORDER BY b.sort_order, b.created_at, b.id) AS \"baby_births!\",\n                  NULL::int AS \"months_ago?\"\n           FROM assets a\n           WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL\n             AND a.derivatives->'preview'->'formats' ? 'webp'\n             AND ($2::text = 'all'\n                  OR ($2 = 'babies' AND EXISTS (\n                        SELECT 1 FROM asset_babies ab\n                        WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))\n                  OR ($2 = 'album' AND EXISTS (\n                        SELECT 1 FROM album_assets aa\n                        WHERE aa.asset_id = a.id AND aa.album_id = $4)))\n             AND a.id <> ALL($5::uuid[])\n             AND ($6::date IS NULL OR (a.taken_at AT TIME ZONE $1)::date >= $6)\n           ORDER BY random()\n           LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "local_date!",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 2,
+        "name": "width",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "height",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "dominant_color",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "caption",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "baby_names!",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 7,
+        "name": "baby_births!",
+        "type_info": "DateArray"
+      },
+      {
+        "ordinal": 8,
+        "name": "months_ago?",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "UuidArray",
+        "Uuid",
+        "UuidArray",
+        "Date",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "66df1b77e241cdb6d78cfea975b9edf8085f2f82d7f1cef057ee1494ee3b86cf"
+}

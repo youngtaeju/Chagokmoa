@@ -1,16 +1,30 @@
-use axum::{Json as AxumJson, extract::State, http::StatusCode};
+use axum::{
+    Json as AxumJson,
+    extract::{Request, State},
+    http::StatusCode,
+    response::Response,
+};
 use axum_extra::extract::CookieJar;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-use super::{Frame, FrameSettings, device, normalize_name, queries};
+use super::{
+    Frame, FrameSettings,
+    device::{self, FrameDevice},
+    normalize_name,
+    photos::{self, DEFAULT_LIMIT, FramePhotos, MAX_LIMIT},
+    queries,
+};
 use crate::{
+    assets::files::serve,
     auth::{extract::CurrentUser, token},
-    error::{AppResult, ErrorBody},
-    request::{Json, Path},
+    error::{AppError, AppResult, ErrorBody},
+    media::storage,
+    openapi::BinaryBody,
+    request::{Json, Path, Query},
     settings,
     state::AppState,
     users::Role,
@@ -20,6 +34,8 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(start_pairing))
         .routes(routes!(frame_state))
+        .routes(routes!(frame_photos))
+        .routes(routes!(frame_photo_image))
         .routes(routes!(list_frames, approve_frame))
         .routes(routes!(update_frame, delete_frame))
 }
@@ -138,6 +154,73 @@ async fn frame_state(
     }
     let (code, expires_at) = pending.ok_or_else(device::not_connected)?;
     Ok((jar, AxumJson(FrameState::Pending { code, expires_at })))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct PhotosQuery {
+    /// 1~50, 기본 30.
+    limit: Option<i64>,
+    /// 지난 응답의 `newest_at`. 이후 올라온 사진을 앞에 최대 20장.
+    since: Option<DateTime<Utc>>,
+    /// `true` 면 오늘과 같은 날의 과거 사진을 최대 10장 포함. 기본 `false`.
+    memory: Option<bool>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/frame/photos",
+    params(PhotosQuery),
+    responses(
+        (status = 200, description = "사진 묶음. 새 사진, 추억, 무작위 순. 중복 없음", body = FramePhotos),
+        (status = 400, description = "쿼리 오류 (`request.invalidQuery`)", body = ErrorBody),
+        (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
+    )
+)]
+async fn frame_photos(
+    State(state): State<AppState>,
+    device: FrameDevice,
+    Query(q): Query<PhotosQuery>,
+) -> AppResult<AxumJson<FramePhotos>> {
+    let limit = q.limit.unwrap_or(DEFAULT_LIMIT);
+    if !(1..=MAX_LIMIT).contains(&limit) {
+        return Err(AppError::bad_request("request.invalidQuery"));
+    }
+    let bundle = photos::bundle(
+        &state.pool,
+        &device,
+        limit,
+        q.since,
+        q.memory.unwrap_or(false),
+    )
+    .await?;
+    Ok(AxumJson(bundle))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/frame/photos/{id}/image",
+    params(("id" = Uuid, Path, description = "자산 ID")),
+    responses(
+        (status = 200, description = "`preview.webp` (Range, 조건부 요청 지원)", content_type = "image/webp", body = BinaryBody),
+        (status = 206, description = "Range 응답", content_type = "image/webp", body = BinaryBody),
+        (status = 304, description = "조건부 요청, 변경 없음"),
+        (status = 400, description = "ID 형식 오류", body = ErrorBody),
+        (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
+        (status = 404, description = "범위 밖, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)", body = ErrorBody),
+    )
+)]
+async fn frame_photo_image(
+    State(state): State<AppState>,
+    device: FrameDevice,
+    Path(id): Path<Uuid>,
+    req: Request,
+) -> AppResult<Response> {
+    if !photos::is_visible(&state.pool, &device, id).await? {
+        return Err(AppError::NotFound("asset.notFound"));
+    }
+    let path = storage::derivative_dir(&state.config.data_dir, id).join("preview.webp");
+    serve(path, req, None, None, true).await
 }
 
 #[utoipa::path(
