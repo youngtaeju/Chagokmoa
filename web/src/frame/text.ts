@@ -5,6 +5,11 @@ type FrameStrings = {
   date: (year: number, month: number, day: number) => string
   age: (age: Age) => string
   memory: (kind: 'years' | 'months', n: number) => string
+  connecting: string
+  waitingLine: string
+  pairingTitle: string
+  pairingGuide: string
+  noPhotos: string
 }
 
 const MONTHS_EN = [
@@ -38,6 +43,12 @@ const ko: FrameStrings = {
   },
   memory: (kind, n) =>
     `${String(n)}${kind === 'years' ? '년' : '개월'} 전 오늘`,
+  connecting: '연결 중',
+  waitingLine: '연결을 기다리는 액자가 많아요\n잠시 뒤 다시 시도할게요',
+  pairingTitle: '액자 연결',
+  pairingGuide:
+    '휴대폰에서 차곡모아를 열고\n설정 → 디지털 액자에서\n이 번호를 입력하세요',
+  noPhotos: '아직 보여 드릴 사진이 없어요',
 }
 
 function plural(n: number, unit: string): string {
@@ -60,6 +71,12 @@ const en: FrameStrings = {
   },
   memory: (kind, n) =>
     `${plural(n, kind === 'years' ? 'year' : 'month')} ago today`,
+  connecting: 'Connecting',
+  waitingLine: 'Too many frames are waiting to connect\nTrying again soon',
+  pairingTitle: 'Connect this frame',
+  pairingGuide:
+    'Open Chagokmoa on your phone,\ngo to Settings → Digital frame\nand enter this code',
+  noPhotos: 'No photos to show yet',
 }
 
 export function frameText(locale: string): FrameStrings {
@@ -71,6 +88,15 @@ export type InfoLines = {
   people: string
   caption: string
   memory: string
+}
+
+// 추억 사진의 "N년 전 오늘" 이 today(YYYY-MM-DD)에도 맞는지.
+export function isMemoryToday(photo: FramePhoto, today: string): boolean {
+  if (!photo.memory) return false
+  const [y = 0, m = 0, d = 0] = photo.local_date.split('-').map(Number)
+  const [ty = 0, tm = 0, td = 0] = today.split('-').map(Number)
+  const months = photo.memory.n * (photo.memory.kind === 'years' ? 12 : 1)
+  return d === td && (ty - y) * 12 + (tm - m) === months
 }
 
 // 없는 값은 빈 문자열. 날짜는 local_date 문자열만으로 계산(기기 시간대 무관).

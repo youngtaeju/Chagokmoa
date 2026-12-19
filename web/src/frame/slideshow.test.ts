@@ -1,0 +1,685 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FramePhoto, FrameSettings } from '@/api/types'
+import { json, mockFetch } from '@/test/fetch'
+import {
+  flush,
+  framePhoto,
+  frameSettings,
+  mockDecode,
+  notConnected,
+  photoList,
+  shownIds,
+  watchTimers,
+} from '@/test/frame'
+import { ServerClock } from './clock'
+import { Slideshow } from './slideshow'
+import { FrameStore } from './store'
+
+type Batch = { items: FramePhoto[]; newest_at?: string }
+
+const seconds = (n: number) => vi.advanceTimersByTimeAsync(n * 1000)
+const NEWEST = '2026-12-19T02:00:00.123456Z'
+
+describe('Slideshow', () => {
+  let clock: ServerClock
+  let decode: ReturnType<typeof mockDecode>
+  let requests: URLSearchParams[]
+  let respond: (q: URLSearchParams) => Response | Promise<Response>
+  let show: Slideshow
+  let timers: ReturnType<typeof watchTimers>
+  let onNotConnected: ReturnType<typeof vi.fn<() => void>>
+
+  const batch = (b: Batch) => json(200, { newest_at: NEWEST, ...b })
+  const text = (sel: string) =>
+    show.el.querySelector(`.layer.top .cell:not([hidden]) ${sel}`)?.textContent
+  const notice = () => show.el.querySelector<HTMLElement>('.notice')
+
+  async function start(over: Partial<FrameSettings> = {}) {
+    show = new Slideshow({
+      clock,
+      store: new FrameStore(),
+      settings: frameSettings(over),
+      locale: 'ko',
+      previewUntil: 0,
+      onNotConnected,
+    })
+    document.body.replaceChildren(show.el)
+    show.start()
+    await flush()
+  }
+
+  // 오른쪽, 왼쪽 탭. 전환이 끝난 뒤.
+  async function tap(side: 'left' | 'right') {
+    await seconds(1)
+    show.el.dispatchEvent(
+      new MouseEvent('click', {
+        clientX: side === 'right' ? window.innerWidth - 10 : 10,
+      }),
+    )
+    await flush()
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    timers = watchTimers()
+    localStorage.clear()
+    window.innerWidth = 1280
+    window.innerHeight = 800
+    clock = new ServerClock()
+    clock.sync('2026-12-19T03:00:00Z', 540)
+    decode = mockDecode()
+    requests = []
+    respond = () => batch({ items: photoList('a', 30) })
+    onNotConnected = vi.fn<() => void>()
+    mockFetch({
+      'GET /api/frame/photos': (req) => {
+        const q = new URL(req.url).searchParams
+        requests.push(q)
+        return respond(q)
+      },
+    })
+  })
+
+  afterEach(() => {
+    show.stop()
+    timers.restore()
+    const left = vi.getTimerCount()
+    vi.useRealTimers()
+    expect(left).toBe(0)
+    // 모든 상황에서 쉼 없는 반복 금지
+    expect(timers.delays.filter((ms) => !(ms >= 1000))).toEqual([])
+  })
+
+  describe('turning', () => {
+    it('interval_counts_from_visible_and_layers_are_reused', async () => {
+      await start()
+      expect(shownIds(show.el)).toEqual(['a1'])
+      await seconds(29)
+      expect(shownIds(show.el)).toEqual(['a1'])
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['a2'])
+      const nodes = show.el.querySelectorAll('*').length
+      await seconds(30 * 50)
+      expect(show.el.querySelectorAll('.layer')).toHaveLength(2)
+      expect(show.el.querySelectorAll('img')).toHaveLength(4)
+      expect(show.el.querySelectorAll('*')).toHaveLength(nodes)
+    })
+
+    it('keeps_current_photo_until_next_is_decoded_without_stacking', async () => {
+      await start()
+      let done: () => void = () => undefined
+      decode.set(() => new Promise((r) => (done = r)))
+      await seconds(45)
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(decode.calls).toHaveLength(2)
+      decode.set(() => Promise.resolve())
+      done()
+      await flush()
+      expect(shownIds(show.el)).toEqual(['a2'])
+      await seconds(29)
+      expect(shownIds(show.el)).toEqual(['a2'])
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['a3'])
+    })
+
+    it('skips_photo_that_fails_to_decode', async () => {
+      decode.set((src) =>
+        src.includes('/a2/') ? Promise.reject(new Error()) : Promise.resolve(),
+      )
+      await start()
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['a3'])
+    })
+
+    it('gives_up_on_photo_that_never_finishes_loading', async () => {
+      decode.set((src) =>
+        src.includes('/a2/') ? new Promise(() => undefined) : Promise.resolve(),
+      )
+      await start()
+      await seconds(60)
+      expect(shownIds(show.el)).toEqual(['a3'])
+    })
+
+    it('pairs_portraits_and_shows_survivor_when_one_fails', async () => {
+      const items = ['p1', 'p2', 'p3', 'p4'].map((id) =>
+        framePhoto(id, { width: 300, height: 400 }),
+      )
+      respond = () => batch({ items })
+      decode.set((src) =>
+        src.includes('/p3/') ? Promise.reject(new Error()) : Promise.resolve(),
+      )
+      await start()
+      expect(shownIds(show.el)).toEqual(['p1', 'p2'])
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['p4'])
+    })
+
+    it('keeps_screen_and_queue_when_nothing_else_was_shown', async () => {
+      await start()
+      decode.set(() => Promise.reject(new Error()))
+      respond = () => json(503, {})
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(decode.calls).toHaveLength(6)
+      await seconds(4)
+      expect(decode.calls).toHaveLength(6)
+      // 이후 확인은 간격을 늘리며 한 장씩
+      await seconds(1)
+      expect(decode.calls).toHaveLength(7)
+      await seconds(9)
+      expect(decode.calls).toHaveLength(7)
+      await seconds(1)
+      expect(decode.calls).toHaveLength(8)
+
+      // 실패한 사진은 순서만 맨 뒤로
+      decode.set(() => Promise.resolve())
+      await seconds(20)
+      const seen: string[] = []
+      for (let i = 0; i < 29; i++) {
+        seen.push(...shownIds(show.el))
+        await seconds(30)
+      }
+      const ids = photoList('a', 30).map((p) => p.id)
+      expect(seen).toEqual([...ids.slice(8), ...ids.slice(1, 8)])
+    })
+
+    it('dead_photos_give_way_to_a_fresh_batch', async () => {
+      await start()
+      decode.set((src) =>
+        src.includes('/b') ? Promise.resolve() : Promise.reject(new Error()),
+      )
+      respond = () => batch({ items: photoList('b', 30) })
+      await seconds(35)
+      expect(shownIds(show.el)).toEqual(['b1'])
+    })
+
+    it('photos_deleted_on_server_leave_the_queue', async () => {
+      let n = 0
+      decode.set((src) =>
+        src.includes('/dead') ? Promise.reject(new Error()) : Promise.resolve(),
+      )
+      respond = () =>
+        batch({
+          items:
+            n++ === 0
+              ? [framePhoto('first'), ...photoList('dead', 12)]
+              : photoList(`b${String(n)}-`, 6),
+        })
+      await start()
+      await seconds(3600)
+      for (const { id } of photoList('dead', 12)) {
+        const tries = decode.calls.filter((src) => src.includes(`/${id}/`))
+        expect(tries.length).toBeLessThanOrEqual(2)
+      }
+    })
+
+    it('broken_images_with_working_api_do_not_flood_the_server', async () => {
+      decode.set(() => Promise.reject(new Error()))
+      await start()
+      await seconds(600)
+      // 5, 10, 20, 40 뒤 1분마다
+      expect(requests.length).toBeLessThan(20)
+      expect(decode.calls.length).toBeLessThan(100)
+      decode.set(() => Promise.resolve())
+      await seconds(60)
+      expect(shownIds(show.el)).toHaveLength(1)
+    })
+  })
+
+  describe('outage', () => {
+    // 끊기기 전에 받은 사진만 브라우저 캐시에서 열림.
+    function cut() {
+      const cached = new Set(decode.calls)
+      decode.calls.length = 0
+      requests.length = 0
+      decode.set((src) =>
+        cached.has(src) ? Promise.resolve() : Promise.reject(new Error()),
+      )
+      respond = () => Promise.reject(new TypeError('offline'))
+    }
+    async function watch(slides: number) {
+      const seen: string[] = []
+      for (let i = 0; i < slides; i++) {
+        await seconds(30)
+        seen.push(...shownIds(show.el))
+      }
+      return seen
+    }
+
+    it.each([9, 20, 27, 40])(
+      'after_%i_photos_keeps_cycling_and_recovers',
+      async (count) => {
+        let n = 0
+        respond = () =>
+          batch({ items: photoList(n++ === 0 ? 'a' : `b${String(n)}-`, 30) })
+        await start()
+        await watch(count - 1)
+        const shown = decode.calls.length
+        cut()
+        await watch(60)
+        const late = await watch(12 * 120)
+        expect(new Set(late).size).toBe(shown)
+        // 같은 사진이 이어지지 않음
+        expect(late.filter((id, i) => id === late[i - 1])).toEqual([])
+        expect(notice()?.hidden).toBe(true)
+        // 5분마다
+        expect(requests.length).toBeLessThan(12.5 * 12 + 10)
+        // 새 사진 확인은 1분마다 한 장
+        const probes = decode.calls.filter(
+          (src) => !late.some((id) => src.includes(`/${id}/`)),
+        )
+        expect(probes.length).toBeLessThan(12.5 * 60 + 10)
+
+        // 묶음 재시도(5분)가 막 실패한 직후에 복구
+        const asked = requests.length
+        while (requests.length === asked) await seconds(1)
+        decode.set(() => Promise.resolve())
+        respond = () =>
+          batch({
+            items: photoList('new', 5),
+            newest_at: '2026-12-19T09:00:00Z',
+          })
+        expect(await watch(6)).toContain('new1')
+      },
+    )
+
+    it('loop_of_shown_photos_is_bounded_but_varied', async () => {
+      let n = 0
+      respond = () => batch({ items: photoList(`x${String(n++)}-`, 30) })
+      await start()
+      await watch(200)
+      cut()
+      const seen = new Set(await watch(300))
+      expect(seen.size).toBeGreaterThanOrEqual(30)
+      expect(seen.size).toBeLessThanOrEqual(60)
+    })
+
+    it.each<[string, () => Response | Promise<Response>]>([
+      ['state_only', () => Promise.reject(new TypeError('offline'))],
+      ['photos_api_too', () => batch({ items: photoList('b', 5) })],
+    ])('brief_answer_of_%s_keeps_queued_photos', async (_name, blip) => {
+      await start()
+      cut()
+      await watch(3)
+      const offline = respond
+      let answered = false
+      respond = () => {
+        if (answered) return Promise.reject(new TypeError('offline'))
+        answered = true
+        return blip()
+      }
+      show.update(frameSettings(), 'ko')
+      await watch(20)
+      respond = offline
+      await watch(120)
+      // 이미지만 돌아옴. 큐에 남은 사진이 모두 나오는지
+      decode.set(() => Promise.resolve())
+      const seen = await watch(40)
+      for (const { id } of photoList('a', 30).slice(1)) {
+        expect(seen).toContain(id)
+      }
+    })
+
+    it('queue_emptied_by_deletion_then_outage_backs_off', async () => {
+      const x = framePhoto('x')
+      let n = 0
+      respond = () => {
+        n++
+        if (n > 3) return json(503, {})
+        return batch({ items: n < 3 ? [x, framePhoto('dead')] : [x] })
+      }
+      decode.set((src) =>
+        src.includes('/dead/')
+          ? Promise.reject(new Error())
+          : Promise.resolve(),
+      )
+      await start()
+      while (n <= 3) await seconds(1)
+      // 이제 캐시도 없음. 큐는 비고 보여 줄 다른 사진도 없음
+      decode.set(() => Promise.reject(new Error()))
+      await seconds(120)
+      const armed = timers.delays.length
+      await seconds(600)
+      expect(timers.delays.length - armed).toBeLessThan(40)
+      expect(shownIds(show.el)).toEqual(['x'])
+    })
+
+    it('hanging_photo_request_is_no_proof_of_deletion', async () => {
+      respond = () => batch({ items: photoList('a', 2) })
+      await start({ interval_seconds: 10 })
+      decode.set(() => Promise.reject(new Error()))
+      respond = () => new Promise(() => undefined)
+      await seconds(20)
+      decode.set(() => Promise.resolve())
+      await seconds(20)
+      expect(shownIds(show.el)).toEqual(['a2'])
+    })
+
+    it('scope_change_never_goes_back_to_old_photos', async () => {
+      await start()
+      await watch(10)
+      cut()
+      await watch(5)
+      show.update(frameSettings({ scope: 'album', album_id: 'x' }), 'ko')
+      decode.calls.length = 0
+      await watch(60)
+      expect(decode.calls).toEqual([])
+      decode.set(() => Promise.resolve())
+      respond = () => batch({ items: photoList('c', 30) })
+      await watch(12)
+      expect(decode.calls.length).toBeGreaterThan(0)
+      expect(decode.calls.every((src) => src.includes('/c'))).toBe(true)
+    })
+  })
+
+  describe('tap', () => {
+    it('failed_previous_photo_stays_in_history', async () => {
+      await start()
+      await tap('right')
+      decode.set(() => Promise.reject(new Error()))
+      await tap('left')
+      expect(shownIds(show.el)).toEqual(['a2'])
+      decode.set(() => Promise.resolve())
+      await tap('left')
+      expect(shownIds(show.el)).toEqual(['a1'])
+    })
+
+    it('right_is_next_and_left_is_previous', async () => {
+      await start()
+      await tap('right')
+      await tap('right')
+      expect(shownIds(show.el)).toEqual(['a3'])
+      await tap('left')
+      expect(shownIds(show.el)).toEqual(['a2'])
+      await tap('left')
+      expect(shownIds(show.el)).toEqual(['a1'])
+      await tap('left')
+      expect(shownIds(show.el)).toEqual(['a1'])
+      await tap('right')
+      await tap('right')
+      expect(shownIds(show.el)).toEqual(['a3'])
+      // 탭한 시점부터 다시 간격 계산
+      await seconds(29)
+      expect(shownIds(show.el)).toEqual(['a3'])
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['a4'])
+    })
+
+    it('remembers_twenty_previous_slides', async () => {
+      await start()
+      for (let i = 0; i < 25; i++) await tap('right')
+      for (let i = 0; i < 25; i++) await tap('left')
+      expect(shownIds(show.el)).toEqual(['a6'])
+    })
+  })
+
+  describe('batches', () => {
+    it('requests_next_batch_when_three_slides_remain', async () => {
+      await start()
+      await seconds(30 * 25)
+      expect(requests).toHaveLength(1)
+      await seconds(30)
+      expect(requests).toHaveLength(2)
+    })
+
+    it('sends_exact_since_and_memory_once_a_day', async () => {
+      let n = 0
+      respond = () => batch({ items: photoList(`x${String(n++)}-`, 4) })
+      await start()
+      expect(requests[0]?.has('since')).toBe(false)
+      expect(requests[0]?.get('memory')).toBe('true')
+      expect(requests[0]?.get('limit')).toBe('30')
+      await seconds(60)
+      expect(requests.length).toBeGreaterThan(1)
+      expect(requests[1]?.get('since')).toBe(NEWEST)
+      expect(requests[1]?.has('memory')).toBe(false)
+      // 인스턴스 시간대 자정
+      clock.sync('2026-12-19T15:00:00Z', 540)
+      const before = requests.length
+      await seconds(120)
+      expect(requests[before]?.get('memory')).toBe('true')
+    })
+
+    it('five_minute_interval_uses_small_batches_except_memory', async () => {
+      respond = () => batch({ items: photoList('a', 4) })
+      await start({ interval_seconds: 300 })
+      expect(requests.map((q) => q.get('limit'))).toEqual(['30', '10'])
+    })
+
+    it('new_photos_go_before_remaining_shuffle', async () => {
+      respond = (q) =>
+        q.has('since')
+          ? batch({
+              items: photoList('new', 4),
+              newest_at: '2026-12-19T03:30:00Z',
+            })
+          : batch({ items: photoList('a', 5) })
+      await start()
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['a2'])
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['new1'])
+      expect(localStorage.getItem('cgm-frame-since')).toBe(
+        '2026-12-19T03:30:00Z',
+      )
+    })
+
+    it('batch_without_new_photos_goes_after_remaining', async () => {
+      respond = (q) =>
+        batch({ items: photoList(q.has('since') ? 'b' : 'a', 4) })
+      await start()
+      await seconds(60)
+      expect(shownIds(show.el)).toEqual(['a3'])
+      await seconds(60)
+      expect(shownIds(show.el)).toEqual(['b1'])
+    })
+
+    it('failure_repeats_held_photos_silently_with_growing_delay', async () => {
+      await start({ interval_seconds: 10 })
+      const at: number[] = []
+      respond = () => {
+        at.push(performance.now())
+        return json(503, {})
+      }
+      await seconds(10 * 30)
+      expect(shownIds(show.el)).toEqual(['a1'])
+      await seconds(30 * 60)
+      const gaps = at
+        .slice(1)
+        .map((t, i) => Math.round((t - (at[i] ?? 0)) / 1000))
+      expect(gaps.slice(0, 8)).toEqual([5, 10, 20, 40, 80, 160, 300, 300])
+      expect(notice()?.hidden).toBe(true)
+      expect(shownIds(show.el)).toHaveLength(1)
+      expect(show.el.querySelector('.layer.top .info')?.textContent).toBe(
+        '2026년 12월 19일',
+      )
+    })
+
+    it('rejected_since_is_dropped', async () => {
+      localStorage.setItem('cgm-frame-since', 'garbage')
+      respond = (q) =>
+        q.has('since')
+          ? json(400, { error: 'request.invalidQuery' })
+          : batch({ items: photoList('a', 4) })
+      await start()
+      await seconds(5)
+      expect(shownIds(show.el)).toEqual(['a1'])
+    })
+
+    it('works_when_storage_is_blocked', async () => {
+      const blocked = () => {
+        throw new DOMException('denied', 'SecurityError')
+      }
+      const get = vi
+        .spyOn(Storage.prototype, 'getItem')
+        .mockImplementation(blocked)
+      const set = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(blocked)
+      respond = () => batch({ items: photoList('a', 4) })
+      await start()
+      await seconds(30)
+      expect(requests[1]?.get('since')).toBe(NEWEST)
+      expect(requests[1]?.has('memory')).toBe(false)
+      get.mockRestore()
+      set.mockRestore()
+    })
+
+    it('empty_album_shows_notice_and_asks_every_minute', async () => {
+      respond = () => batch({ items: [] })
+      await start()
+      expect(notice()?.hidden).toBe(false)
+      expect(notice()?.textContent).toBe('아직 보여 드릴 사진이 없어요')
+      await seconds(59)
+      expect(requests).toHaveLength(1)
+      respond = () => batch({ items: photoList('a', 30) })
+      await seconds(1)
+      expect(requests).toHaveLength(2)
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(notice()?.hidden).toBe(true)
+    })
+
+    it('not_connected_asks_for_state_check', async () => {
+      respond = notConnected
+      await start()
+      expect(onNotConnected).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('settings', () => {
+    it('interval_and_info_apply_to_current_photo', async () => {
+      await start()
+      await seconds(8)
+      show.update(
+        frameSettings({ interval_seconds: 10, show_info: false }),
+        'ko',
+      )
+      expect(show.el.classList.contains('no-info')).toBe(true)
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['a1'])
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['a2'])
+      // 이미 지난 간격이면 곧 다음
+      show.update(frameSettings({ interval_seconds: 60 }), 'ko')
+      await seconds(20)
+      show.update(frameSettings({ interval_seconds: 10 }), 'ko')
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['a3'])
+    })
+
+    it('same_settings_do_not_restart_interval', async () => {
+      await start()
+      await seconds(20)
+      show.update(frameSettings(), 'ko')
+      await seconds(10)
+      expect(shownIds(show.el)).toEqual(['a2'])
+    })
+
+    it('scope_change_discards_queue_and_stale_batch', async () => {
+      await start()
+      let late: (r: Response) => void = () => undefined
+      respond = () => new Promise((r) => (late = r))
+      show.update(frameSettings({ scope: 'album', album_id: 'x' }), 'ko')
+      await flush()
+      const stale = late
+      respond = () => batch({ items: photoList('c', 4) })
+      show.update(frameSettings({ scope: 'album', album_id: 'y' }), 'ko')
+      await flush()
+      stale(batch({ items: photoList('b', 4) }))
+      await flush()
+      expect(shownIds(show.el)).toEqual(['c1'])
+      await tap('left')
+      expect(shownIds(show.el)).toEqual(['c1'])
+      await seconds(30 * 6)
+      expect(decode.calls.filter((src) => src.includes('/b'))).toEqual([])
+    })
+  })
+
+  describe('night', () => {
+    it('goes_black_and_stops_requests_then_resumes', async () => {
+      await start({ night_enabled: true })
+      expect(show.el.hidden).toBe(false)
+      clock.sync('2026-12-19T13:00:00Z', 540)
+      show.unreachable()
+      expect(show.el.hidden).toBe(true)
+      const asked = requests.length
+      const decoded = decode.calls.length
+      await seconds(3600)
+      await tap('right')
+      expect(requests).toHaveLength(asked)
+      expect(decode.calls).toHaveLength(decoded)
+      clock.sync('2026-12-19T22:00:00Z', 540)
+      show.unreachable()
+      await flush()
+      expect(show.el.hidden).toBe(false)
+      expect(shownIds(show.el)).toEqual(['a2'])
+    })
+
+    it('starting_at_night_asks_for_nothing', async () => {
+      clock.sync('2026-12-19T14:00:00Z', 540)
+      await start({ night_enabled: true })
+      await seconds(60)
+      expect(show.el.hidden).toBe(true)
+      expect(requests).toHaveLength(0)
+    })
+  })
+
+  describe('info', () => {
+    it('caption_is_plain_text', async () => {
+      const caption = '<img src=x onerror=alert(1)>'
+      respond = () => batch({ items: [framePhoto('a1', { caption })] })
+      await start()
+      expect(text('.caption')).toBe(caption)
+      expect(show.el.querySelectorAll('img')).toHaveLength(4)
+    })
+
+    it('background_accepts_only_hex_colors', async () => {
+      respond = () =>
+        batch({
+          items: [
+            framePhoto('a1', { dominant_color: '#ff8040' }),
+            framePhoto('a2', { dominant_color: 'url(/x)' }),
+          ],
+        })
+      await start()
+      const background = () =>
+        show.el.querySelector<HTMLElement>('.layer.top .cell')?.style
+          .backgroundColor
+      expect(background()).toBe('rgb(64, 32, 16)')
+      await seconds(30)
+      expect(background()).toBe('')
+    })
+
+    it('memory_label_is_gone_once_the_day_changes', async () => {
+      const memory = { kind: 'years', n: 1 } as const
+      const items = ['a1', 'a2'].map((id) =>
+        framePhoto(id, { memory, local_date: '2025-12-19' }),
+      )
+      respond = (q) => (q.has('since') ? json(503, {}) : batch({ items }))
+      await start()
+      expect(text('.memory')).toBe('1년 전 오늘')
+      clock.sync('2026-12-19T15:00:00Z', 540)
+      // 1분마다의 상태 조회
+      show.unreachable()
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(text('.memory')).toBe('')
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['a2'])
+      expect(text('.memory')).toBe('')
+    })
+  })
+
+  it('stop_ignores_late_decode_and_batch', async () => {
+    await start()
+    let done: () => void = () => undefined
+    decode.set(() => new Promise((r) => (done = r)))
+    await seconds(30)
+    show.stop()
+    const html = show.el.innerHTML
+    done()
+    await flush()
+    await seconds(600)
+    expect(show.el.innerHTML).toBe(html)
+    expect(requests).toHaveLength(1)
+  })
+})

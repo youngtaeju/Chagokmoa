@@ -98,8 +98,14 @@ export default defineConfig({
         importScripts: ['push-sw.js'],
         // 앱 셸: 기본 globPatterns(js·css·html) + includeAssets + 매니페스트 아이콘.
         // 글꼴 서브셋(약 90개, 3 MB)은 precache 제외. 쓰는 글자 범위만 cgm-fonts 런타임 캐시.
-        // 액자 페이지 전용 파일(frame.html, assets/frame-*)은 웹앱 precache 제외. 액자는 자체 서비스 워커.
-        globIgnores: ['**/*.woff2', 'frame.html', 'assets/frame-*'],
+        // 액자 페이지 전용 파일(frame.html, frame-sw.js, assets/frame-*)은 웹앱 precache 제외.
+        // 액자는 자체 서비스 워커(public/frame-sw.js).
+        globIgnores: [
+          '**/*.woff2',
+          'frame.html',
+          'frame-sw.js',
+          'assets/frame-*',
+        ],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/s\//, /^\/frame$/],
         // 규칙 없는 요청은 네트워크 그대로. cgm-api, cgm-derivatives 는 로그아웃 시 삭제(auth/session.ts).
