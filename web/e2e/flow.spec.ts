@@ -1424,7 +1424,7 @@ async function connectFrame(owner: Page, code: string, name: string) {
   await expect(owner.getByText('액자를 연결했어요')).toBeVisible()
   // 재시도로 같은 이름이 남아 있을 수 있어 방금 만든 마지막 항목.
   await owner.getByRole('button', { name }).last().click()
-  const night = owner.getByRole('switch', { name: '밤에 화면 끄기' })
+  const night = owner.getByRole('switch', { name: '밤에 사진 끄기' })
   if (await night.isChecked()) await night.click()
   await expect(night).not.toBeChecked()
   await owner.getByRole('button', { name: '저장', exact: true }).click()
@@ -1464,21 +1464,36 @@ test('frame_pair_and_slideshow', async ({
     await frame.reload()
     await expectFramePhoto(frame)
     await expect(frame.locator('.slideshow')).not.toHaveClass(/no-info/)
-    await expect(frame.locator('.info .date:visible').first()).toBeVisible()
+    await expect(frame.locator('.clock-time')).toBeVisible()
+    await expect(frame.locator('.clock-time')).toHaveText(/^\d{2}:\d{2}$/)
 
-    // 정보 표시 끄기.
-    await owner.getByRole('switch', { name: '사진 정보 표시' }).click()
     // 앞선 저장의 알림이 남아 있을 수 있어 응답으로 확인.
-    const saved = owner.waitForResponse(
-      (r) =>
-        r.request().method() === 'PATCH' && r.url().includes('/api/frames/'),
-    )
-    await owner.getByRole('button', { name: '저장', exact: true }).click()
-    expect((await saved).ok()).toBe(true)
-    await frame.reload()
+    const save = async () => {
+      const saved = owner.waitForResponse(
+        (r) =>
+          r.request().method() === 'PATCH' && r.url().includes('/api/frames/'),
+      )
+      await owner.getByRole('button', { name: '저장', exact: true }).click()
+      expect((await saved).ok()).toBe(true)
+      await frame.reload()
+    }
+    const info = owner.getByRole('switch', { name: '화면 정보 표시' })
+
+    await info.click()
+    await save()
     await expectFramePhoto(frame)
     await expect(frame.locator('.slideshow')).toHaveClass(/no-info/)
     await expect(frame.locator('.info:visible')).toHaveCount(0)
+    await expect(frame.locator('.clock')).toBeHidden()
+
+    // 하루 종일 밤. 사진 없이 시계만.
+    await info.click()
+    await owner.getByRole('switch', { name: '밤에 사진 끄기' }).click()
+    await owner.getByLabel('끄는 시각').fill('00:00')
+    await owner.getByLabel('켜는 시각').fill('23:59')
+    await save()
+    await expect(frame.locator('.clock.night .clock-time')).toBeVisible()
+    await expect(frame.locator('.stage')).toBeHidden()
 
     // 연결 끊기 뒤 액자는 코드 화면.
     await owner.getByRole('button', { name: '연결 끊기' }).click()
