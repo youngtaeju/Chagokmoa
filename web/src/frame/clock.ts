@@ -26,6 +26,11 @@ export class ServerClock {
     const d = new Date(this.now() + this.offsetMs)
     return d.getUTCHours() * 60 + d.getUTCMinutes()
   }
+
+  // 시간대 차이는 분 단위라 무관.
+  msToNextMinute(): number {
+    return MINUTE_MS - (this.now() % MINUTE_MS)
+  }
 }
 
 function toMinutes(hhmm: string): number {

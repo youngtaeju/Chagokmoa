@@ -344,8 +344,8 @@ describe('startFrame', () => {
         expect(shownIds(root)).toHaveLength(1)
         expect(root.children).toHaveLength(1)
       }
-      // 상태 조회 1 + 넘김 1 + 받은 사진 없음
-      expect(vi.getTimerCount()).toBe(2)
+      // 상태 조회 1 + 넘김 1 + 시계 1 + 받은 사진 없음
+      expect(vi.getTimerCount()).toBe(3)
     })
   })
 
@@ -362,13 +362,13 @@ describe('startFrame', () => {
       // 서버에 닿지 않아도 액자 시계로 판단
       state = () => json(503, {})
       await seconds(60)
-      expect(root.firstElementChild).toHaveProperty('hidden', true)
+      expect(root.querySelector('.stage')).toHaveProperty('hidden', true)
       const asked = { ...count }
       await seconds(3600)
       expect(count.photos).toBe(asked.photos)
       expect(count.state).toBeGreaterThan(asked.state + 50)
       await seconds(8 * 3600)
-      expect(root.firstElementChild).toHaveProperty('hidden', false)
+      expect(root.querySelector('.stage')).toHaveProperty('hidden', false)
     })
 
     it('reloads_once_when_crossing_night_start', async () => {
@@ -432,7 +432,7 @@ describe('startFrame', () => {
     const noPhotos: Reply = () =>
       json(200, { items: [], newest_at: '2026-12-19T02:00:00Z' })
     const black = () =>
-      root.querySelector<HTMLElement>('.slideshow')?.hidden === true
+      root.querySelector<HTMLElement>('.stage')?.hidden === true
     const notice = () => root.querySelector<HTMLElement>('.notice')
 
     // 실제 서버처럼 흐르는 시각. 기본은 한국 시간 밤 11시, 밤 시간 켬.
@@ -465,15 +465,15 @@ describe('startFrame', () => {
       return server
     }
 
-    // 검은 화면에서 상태 조회 말고는 아무것도 하지 않는지.
+    // 밤 화면에서 상태 조회와 시계 말고는 아무것도 하지 않는지.
     async function expectSilent() {
       expect(black()).toBe(true)
-      expect(vi.getTimerCount()).toBe(1)
+      expect(vi.getTimerCount()).toBe(2)
       const asked = { ...count }
       const decoded = decode.calls.length
       await seconds(3600)
       expect(black()).toBe(true)
-      expect(vi.getTimerCount()).toBe(1)
+      expect(vi.getTimerCount()).toBe(2)
       expect(count.photos).toBe(asked.photos)
       expect(count.state).toBeGreaterThan(asked.state + 40)
       expect(decode.calls).toHaveLength(decoded)
@@ -592,6 +592,7 @@ describe('startFrame', () => {
       expect(black()).toBe(false)
       expect(count.photos).toBe(5)
       await seconds(70)
+      expect(root.querySelector('.clock')).toHaveProperty('hidden', false)
       await expectSilent()
     })
 
@@ -657,8 +658,8 @@ describe('startFrame', () => {
       expect(black()).toBe(false)
       await seconds(80)
       expect(black()).toBe(true)
-      // 상태 조회의 시간 제한 또는 다음 조회까지의 대기 하나만 남음
-      expect(vi.getTimerCount()).toBe(1)
+      // 시계, 그리고 상태 조회의 시간 제한 또는 다음 조회까지의 대기만 남음
+      expect(vi.getTimerCount()).toBe(2)
       const asked = count.photos
       const decoded = decode.calls.length
       await seconds(3600)

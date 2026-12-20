@@ -3,7 +3,13 @@ import { Backoff, getPhotos, imageUrl, NotConnected, Unavailable } from './api'
 import { isNight, type ServerClock } from './clock'
 import { toSlides } from './layout'
 import type { FrameStore } from './store'
-import { frameText, infoLines, isMemoryToday } from './text'
+import {
+  clockLines,
+  frameText,
+  infoLines,
+  isMemoryToday,
+  type Person,
+} from './text'
 
 // frame.css 의 전환 시간과 같은 값.
 const FADE_MS = 800
@@ -60,27 +66,33 @@ function child(parent: HTMLElement, className: string): HTMLElement {
   return el
 }
 
-// 사진 한 칸. 사진이 바뀌어도 노드는 그대로.
+// 이름이 길면 이름만 말줄임. 나이는 별도 요소.
+function personLine({ name, age }: Person): HTMLElement {
+  const line = document.createElement('div')
+  line.className = 'person'
+  child(line, 'name').textContent = name
+  if (age !== '') {
+    line.append(' ')
+    child(line, 'age').textContent = age
+  }
+  return line
+}
+
+// 사진 한 칸. 사진이 바뀌어도 칸은 그대로.
 class Cell {
   private readonly el: HTMLElement
   private readonly img = document.createElement('img')
   private photo: FramePhoto | null = null
-  private readonly lines: Record<
-    'memory' | 'people' | 'date' | 'caption',
-    HTMLElement
-  >
+  private readonly memory: HTMLElement
+  private readonly people: HTMLElement
 
   constructor(layer: HTMLElement) {
     this.el = child(layer, 'cell')
     this.img.alt = ''
     this.el.append(this.img)
     const info = child(this.el, 'info')
-    this.lines = {
-      memory: child(info, 'memory'),
-      people: child(info, 'people'),
-      date: child(info, 'date'),
-      caption: child(info, 'caption'),
-    }
+    this.memory = child(info, 'memory')
+    this.people = child(info, 'people')
   }
 
   // 디코드까지 끝나면 true.
@@ -89,10 +101,8 @@ class Cell {
     this.el.hidden = false
     this.el.style.backgroundColor = backdrop(photo.dominant_color)
     const text = infoLines(photo, locale)
-    for (const key of ['memory', 'people', 'date', 'caption'] as const) {
-      this.lines[key].textContent = text[key]
-      this.lines[key].hidden = text[key] === ''
-    }
+    this.memory.textContent = text.memory
+    this.people.replaceChildren(...text.people.map(personLine))
     this.dropOldMemory(today)
     this.img.src = imageUrl(photo.id)
     return this.img.decode().then(
@@ -104,8 +114,7 @@ class Cell {
   // 날짜가 바뀐 뒤에는 "N년 전 오늘" 이 아님.
   dropOldMemory(today: string): void {
     if (!this.photo || isMemoryToday(this.photo, today)) return
-    this.lines.memory.textContent = ''
-    this.lines.memory.hidden = true
+    this.memory.textContent = ''
   }
 
   // 받던 사진도 중단.
@@ -131,9 +140,15 @@ export class Slideshow {
   private settings: FrameSettings
   private locale: string
 
+  // 밤에 통째로 숨기는 부분. 시계는 바깥.
+  private readonly stage: HTMLElement
   private top: Layer
   private back: Layer
   private readonly notice: HTMLElement
+  private readonly clock: HTMLElement
+  private readonly clockDate: HTMLElement
+  private readonly clockTime: HTMLElement
+  private clockTimer: Timer
 
   // 앞으로 보일 사진. 짝짓기는 꺼낼 때 계산해 화면 방향이 바뀌어도 맞음.
   private queue: FramePhoto[] = []
@@ -171,10 +186,14 @@ export class Slideshow {
     this.settings = opts.settings
     this.locale = opts.locale
     this.el.className = 'slideshow'
-    this.back = new Layer(this.el)
-    this.top = new Layer(this.el)
-    this.notice = child(this.el, 'notice message late')
+    this.stage = child(this.el, 'stage')
+    this.back = new Layer(this.stage)
+    this.top = new Layer(this.stage)
+    this.notice = child(this.stage, 'notice message late')
     this.notice.textContent = frameText(this.locale).connecting
+    this.clock = child(this.el, 'clock')
+    this.clockDate = child(this.clock, 'clock-date')
+    this.clockTime = child(this.clock, 'clock-time')
     this.showInfo()
     this.el.addEventListener('click', (e) => {
       this.onTap(e.clientX >= window.innerWidth / 2)
@@ -182,13 +201,14 @@ export class Slideshow {
   }
 
   start(): void {
-    this.checkNight()
+    this.tick()
     if (!this.night) void this.advance()
   }
 
   // 남은 타이머, 요청, 전환 모두 취소. 다시 쓰지 않음.
   stop(): void {
     this.stopped = true
+    clearTimeout(this.clockTimer)
     this.pause()
   }
 
@@ -209,7 +229,7 @@ export class Slideshow {
     ) {
       this.schedule()
     }
-    this.checkNight()
+    this.tick()
     if (this.offline) {
       this.offline = false
       this.resume()
@@ -220,10 +240,39 @@ export class Slideshow {
   unreachable(): void {
     this.offline = true
     this.checkNight()
+    this.showClock()
   }
 
-  // 시각에 따라 바뀌는 화면. 1분마다 상태 조회 때 호출.
-  // 밤이면 검은 화면, 사진 요청과 전환 중지.
+  // 분이 바뀔 때마다 시계와 밤낮 갱신. 서버 시각을 새로 받으면 다시 맞춤.
+  private tick(): void {
+    this.checkNight()
+    this.showClock()
+    clearTimeout(this.clockTimer)
+    this.clockTimer = setTimeout(
+      () => {
+        this.tick()
+      },
+      Math.max(MIN_DELAY_MS, this.opts.clock.msToNextMinute()),
+    )
+  }
+
+  // 낮에는 안내 문구와 겹치지 않게 사진이 보일 때만.
+  private showClock(): void {
+    const { clock } = this.opts
+    const { date, time } = clockLines(
+      clock.localDate(),
+      clock.localMinutes(),
+      this.locale,
+    )
+    this.clockDate.textContent = date
+    this.clockTime.textContent = time
+    this.clock.classList.toggle('night', this.night)
+    this.clock.hidden =
+      !this.settings.show_info || (!this.night && !this.notice.hidden)
+  }
+
+  // 시각에 따라 바뀌는 화면.
+  // 밤이면 사진 숨김, 사진 요청과 전환 중지.
   private checkNight(): void {
     const today = this.opts.clock.localDate()
     for (const cell of [...this.top.cells, ...this.back.cells]) {
@@ -236,7 +285,7 @@ export class Slideshow {
       isNight(this.opts.clock.localMinutes(), s.night_start, s.night_end)
     if (night === this.night) return
     this.night = night
-    this.el.hidden = night
+    this.stage.hidden = night
     if (night) this.pause()
     else void this.advance()
   }
@@ -429,6 +478,7 @@ export class Slideshow {
     next.el.getBoundingClientRect()
     next.el.className = 'layer top'
     this.notice.hidden = true
+    this.showClock()
 
     this.turn = null
     this.current = shown
@@ -510,6 +560,7 @@ export class Slideshow {
       this.notice.className = 'notice message'
       this.notice.textContent = frameText(this.locale).noPhotos
       this.notice.hidden = false
+      this.showClock()
       this.refillAfter(EMPTY_RETRY_MS)
       return
     }
