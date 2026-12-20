@@ -2,7 +2,7 @@ import type { FramePhoto } from '@/api/types'
 import { type Age, ageAt } from '@/lib/age'
 
 type FrameStrings = {
-  date: (year: number, month: number, day: number) => string
+  date: (month: number, day: number, weekday: number) => string
   age: (age: Age) => string
   memory: (kind: 'years' | 'months', n: number) => string
   connecting: string
@@ -27,8 +27,21 @@ const MONTHS_EN = [
   'Dec',
 ]
 
+const WEEKDAYS_EN = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+]
+
+const WEEKDAYS_KO = '일월화수목금토'
+
 const ko: FrameStrings = {
-  date: (y, m, d) => `${String(y)}년 ${String(m)}월 ${String(d)}일`,
+  date: (m, d, weekday) =>
+    `${String(m)}월 ${String(d)}일 ${WEEKDAYS_KO.charAt(weekday)}요일`,
   age: (age) => {
     switch (age.kind) {
       case 'days':
@@ -56,7 +69,8 @@ function plural(n: number, unit: string): string {
 }
 
 const en: FrameStrings = {
-  date: (y, m, d) => `${MONTHS_EN[m - 1] ?? ''} ${String(d)}, ${String(y)}`,
+  date: (m, d, weekday) =>
+    `${WEEKDAYS_EN[weekday] ?? ''}, ${MONTHS_EN[m - 1] ?? ''} ${String(d)}`,
   age: (age) => {
     switch (age.kind) {
       case 'days':
@@ -83,12 +97,10 @@ export function frameText(locale: string): FrameStrings {
   return locale.startsWith('ko') ? ko : en
 }
 
-export type InfoLines = {
-  date: string
-  people: string
-  caption: string
-  memory: string
-}
+// 생일 전에 찍은 사진이면 age 는 빈 문자열.
+export type Person = { name: string; age: string }
+
+export type InfoLines = { memory: string; people: Person[] }
 
 // 추억 사진의 "N년 전 오늘" 이 today(YYYY-MM-DD)에도 맞는지.
 export function isMemoryToday(photo: FramePhoto, today: string): boolean {
@@ -99,20 +111,32 @@ export function isMemoryToday(photo: FramePhoto, today: string): boolean {
   return d === td && (ty - y) * 12 + (tm - m) === months
 }
 
-// 없는 값은 빈 문자열. 날짜는 local_date 문자열만으로 계산(기기 시간대 무관).
+// 나이는 촬영일 기준.
 export function infoLines(photo: FramePhoto, locale: string): InfoLines {
   const t = frameText(locale)
-  const [y = 0, m = 0, d = 0] = photo.local_date.split('-').map(Number)
-  const people = photo.babies
-    .map((b) => {
-      const age = ageAt(b.birth_date, photo.local_date)
-      return age ? `${b.name} ${t.age(age)}` : b.name
-    })
-    .join(', ')
   return {
-    date: t.date(y, m, d),
-    people,
-    caption: photo.caption ?? '',
     memory: photo.memory ? t.memory(photo.memory.kind, photo.memory.n) : '',
+    people: photo.babies.map((b) => {
+      const age = ageAt(b.birth_date, photo.local_date)
+      return { name: b.name, age: age ? t.age(age) : '' }
+    }),
+  }
+}
+
+// localDate 는 YYYY-MM-DD, minutes 는 자정 이후 분.
+export function clockLines(
+  localDate: string,
+  minutes: number,
+  locale: string,
+): { date: string; time: string } {
+  const day = new Date(localDate)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return {
+    date: frameText(locale).date(
+      day.getUTCMonth() + 1,
+      day.getUTCDate(),
+      day.getUTCDay(),
+    ),
+    time: `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`,
   }
 }

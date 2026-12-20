@@ -33,6 +33,12 @@ describe('Slideshow', () => {
   const text = (sel: string) =>
     show.el.querySelector(`.layer.top .cell:not([hidden]) ${sel}`)?.textContent
   const notice = () => show.el.querySelector<HTMLElement>('.notice')
+  const stageHidden = () => show.el.querySelector<HTMLElement>('.stage')?.hidden
+  const clockEl = () => show.el.querySelector<HTMLElement>('.clock')
+  const clockText = () => [
+    clockEl()?.querySelector('.clock-date')?.textContent,
+    clockEl()?.querySelector('.clock-time')?.textContent,
+  ]
 
   async function start(over: Partial<FrameSettings> = {}) {
     show = new Slideshow({
@@ -490,9 +496,7 @@ describe('Slideshow', () => {
       expect(gaps.slice(0, 8)).toEqual([5, 10, 20, 40, 80, 160, 300, 300])
       expect(notice()?.hidden).toBe(true)
       expect(shownIds(show.el)).toHaveLength(1)
-      expect(show.el.querySelector('.layer.top .info')?.textContent).toBe(
-        '2026년 12월 19일',
-      )
+      expect(show.el.querySelector('.layer.top .info')?.textContent).toBe('')
     })
 
     it('rejected_since_is_dropped', async () => {
@@ -598,10 +602,10 @@ describe('Slideshow', () => {
   describe('night', () => {
     it('goes_black_and_stops_requests_then_resumes', async () => {
       await start({ night_enabled: true })
-      expect(show.el.hidden).toBe(false)
+      expect(stageHidden()).toBe(false)
       clock.sync('2026-12-19T13:00:00Z', 540)
       show.unreachable()
-      expect(show.el.hidden).toBe(true)
+      expect(stageHidden()).toBe(true)
       const asked = requests.length
       const decoded = decode.calls.length
       await seconds(3600)
@@ -611,7 +615,7 @@ describe('Slideshow', () => {
       clock.sync('2026-12-19T22:00:00Z', 540)
       show.unreachable()
       await flush()
-      expect(show.el.hidden).toBe(false)
+      expect(stageHidden()).toBe(false)
       expect(shownIds(show.el)).toEqual(['a2'])
     })
 
@@ -619,18 +623,51 @@ describe('Slideshow', () => {
       clock.sync('2026-12-19T14:00:00Z', 540)
       await start({ night_enabled: true })
       await seconds(60)
-      expect(show.el.hidden).toBe(true)
+      expect(stageHidden()).toBe(true)
       expect(requests).toHaveLength(0)
     })
   })
 
   describe('info', () => {
-    it('caption_is_plain_text', async () => {
-      const caption = '<img src=x onerror=alert(1)>'
-      respond = () => batch({ items: [framePhoto('a1', { caption })] })
+    it('names_are_plain_text', async () => {
+      const name = '<img src=x onerror=alert(1)>'
+      const babies = [{ name, birth_date: '2026-05-19' }]
+      respond = () => batch({ items: [framePhoto('a1', { babies })] })
       await start()
-      expect(text('.caption')).toBe(caption)
+      expect(text('.people')).toBe(`${name} 7개월`)
       expect(show.el.querySelectorAll('img')).toHaveLength(4)
+    })
+
+    it('each_photo_of_a_pair_has_its_own_names', async () => {
+      const portrait = { width: 300, height: 400 }
+      const harin = { name: '하린', birth_date: '2025-10-19' }
+      const haon = { name: '하온', birth_date: '2023-01-19' }
+      respond = () =>
+        batch({
+          items: [
+            framePhoto('p1', { ...portrait, babies: [harin, haon] }),
+            framePhoto('p2', {
+              ...portrait,
+              babies: [harin],
+              local_date: '2026-05-19',
+            }),
+          ],
+        })
+      await start()
+      const names = [...show.el.querySelectorAll('.layer.top .cell')].map(
+        (cell) =>
+          [...cell.querySelectorAll('.person')].map((p) => p.textContent),
+      )
+      expect(names).toEqual([
+        ['하린 1살 2개월', '하온 3살 11개월'],
+        ['하린 7개월'],
+      ])
+    })
+
+    it('photo_date_and_caption_are_not_shown', async () => {
+      respond = () => batch({ items: [framePhoto('a1', { caption: '설명' })] })
+      await start()
+      expect(text('.info')).toBe('')
     })
 
     it('background_accepts_only_hex_colors', async () => {
@@ -666,6 +703,97 @@ describe('Slideshow', () => {
       await seconds(30)
       expect(shownIds(show.el)).toEqual(['a2'])
       expect(text('.memory')).toBe('')
+    })
+  })
+
+  describe('clock', () => {
+    it('appears_with_the_first_photo', async () => {
+      let late: (r: Response) => void = () => undefined
+      respond = () => new Promise((r) => (late = r))
+      await start()
+      expect(clockEl()?.hidden).toBe(true)
+      late(batch({ items: photoList('a', 5) }))
+      await flush()
+      expect(clockEl()?.hidden).toBe(false)
+      expect(clockText()).toEqual(['12월 19일 토요일', '12:00'])
+    })
+
+    it('turns_at_the_minute_and_rolls_over_midnight', async () => {
+      clock.sync('2026-12-19T14:58:40Z', 540)
+      await start()
+      await seconds(19)
+      expect(clockText()).toEqual(['12월 19일 토요일', '23:58'])
+      await seconds(1)
+      expect(clockText()).toEqual(['12월 19일 토요일', '23:59'])
+      await seconds(60)
+      expect(clockText()).toEqual(['12월 20일 일요일', '00:00'])
+    })
+
+    it('follows_server_time_and_language_at_the_next_state', async () => {
+      await start()
+      clock.sync('2026-12-19T04:30:58Z', 540)
+      show.update(frameSettings(), 'en')
+      expect(clockText()).toEqual(['Saturday, Dec 19', '13:30'])
+      await seconds(2)
+      expect(clockText()).toEqual(['Saturday, Dec 19', '13:31'])
+    })
+
+    it('stands_alone_at_night', async () => {
+      clock.sync('2026-12-19T14:00:00Z', 540)
+      await start({ night_enabled: true })
+      expect(stageHidden()).toBe(true)
+      expect(clockEl()?.hidden).toBe(false)
+      expect(clockEl()?.classList.contains('night')).toBe(true)
+      await seconds(60)
+      expect(clockText()).toEqual(['12월 19일 토요일', '23:01'])
+      clock.sync('2026-12-19T22:00:00Z', 540)
+      show.unreachable()
+      await flush()
+      expect(clockEl()?.classList.contains('night')).toBe(false)
+      expect(clockEl()?.hidden).toBe(false)
+    })
+
+    it('night_begins_and_ends_with_the_clock_without_a_state_check', async () => {
+      clock.sync('2026-12-19T12:59:30Z', 540)
+      await start({ night_enabled: true })
+      await seconds(29)
+      expect(stageHidden()).toBe(false)
+      await seconds(1)
+      expect(clockText()[1]).toBe('22:00')
+      expect(stageHidden()).toBe(true)
+      await seconds(9 * 3600)
+      expect(clockText()[1]).toBe('07:00')
+      expect(stageHidden()).toBe(false)
+    })
+
+    it('memory_label_leaves_when_the_date_turns', async () => {
+      const memory = { kind: 'years', n: 1 } as const
+      const a1 = framePhoto('a1', { memory, local_date: '2025-12-19' })
+      respond = () => batch({ items: [a1] })
+      clock.sync('2026-12-19T14:59:40Z', 540)
+      await start()
+      expect(text('.memory')).toBe('1년 전 오늘')
+      await seconds(20)
+      expect(clockText()[0]).toBe('12월 20일 일요일')
+      expect(text('.memory')).toBe('')
+    })
+
+    it('hidden_with_info_turned_off_day_and_night', async () => {
+      await start({ show_info: false, night_enabled: true })
+      expect(clockEl()?.hidden).toBe(true)
+      clock.sync('2026-12-19T14:00:00Z', 540)
+      show.unreachable()
+      expect(stageHidden()).toBe(true)
+      expect(clockEl()?.hidden).toBe(true)
+      show.update(frameSettings({ night_enabled: true }), 'ko')
+      expect(clockEl()?.hidden).toBe(false)
+    })
+
+    it('gives_way_to_the_no_photos_notice', async () => {
+      respond = () => batch({ items: [] })
+      await start()
+      expect(notice()?.hidden).toBe(false)
+      expect(clockEl()?.hidden).toBe(true)
     })
   })
 

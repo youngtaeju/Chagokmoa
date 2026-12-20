@@ -47,4 +47,13 @@ describe('ServerClock', () => {
     expect(clock.localMinutes()).toBe(0)
     expect(clock.now()).toBe(Date.parse('2026-12-19T15:00:01Z'))
   })
+
+  it('knows_when_the_minute_turns', () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1000)
+    const clock = new ServerClock()
+    clock.sync('2026-12-19T14:59:48.500Z', 330)
+    expect(clock.msToNextMinute()).toBe(11_500)
+    clock.sync('2026-12-19T15:00:00Z', 330)
+    expect(clock.msToNextMinute()).toBe(60_000)
+  })
 })

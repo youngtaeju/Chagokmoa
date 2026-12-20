@@ -190,7 +190,7 @@ class FrameApp {
     const now =
       Date.parse(this.clock.localDate()) / 60_000 + this.clock.localMinutes()
     const before = this.seenAt
-    // 새로 고치면 밤에는 바로 검은 화면. 연결 직후 5분 뒤로 미룸.
+    // 새로 고치면 밤에는 바로 시계 화면. 연결 직후 5분 뒤로 미룸.
     if (before !== null && performance.now() < this.previewUntil) return
     this.seenAt = now
     if (before === null) return

@@ -76,6 +76,11 @@ body {
   touch-action: manipulation;
 }
 
+.stage {
+  position: absolute;
+  inset: 0;
+}
+
 .layer {
   position: absolute;
   inset: 0;
@@ -120,23 +125,33 @@ body {
   object-fit: contain;
 }
 
+/* 아래쪽 어두운 띠는 시계와 이름 공용이라 이름이 없어도 같은 높이. */
 .info {
   position: absolute;
   right: 0;
   bottom: 0;
   left: 0;
-  padding: 2.5em 0.8em 0.6em;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  min-height: 4.6em;
+  /* 왼쪽은 시계 자리. */
+  padding: 2em 0.825em 0.6em 7em;
   background: linear-gradient(
     transparent,
-    rgba(0, 0, 0, 0.6) 40%,
-    rgba(0, 0, 0, 0.8)
+    rgba(0, 0, 0, 0.45) 50%,
+    rgba(0, 0, 0, 0.7)
   );
+  text-shadow: 0 0 0.3em rgba(0, 0, 0, 0.55);
 }
 
-.info > div {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* 나란한 두 장의 오른쪽 사진은 시계와 안 겹침. */
+@media (orientation: landscape) {
+  .cell:not([hidden]) ~ .cell .info {
+    padding-left: 0.825em;
+  }
 }
 
 .no-info .info {
@@ -145,10 +160,66 @@ body {
 
 .memory {
   color: #ffd58a;
+  font-size: 0.65em;
   font-weight: 600;
 }
 
 .people {
-  font-size: 1.15em;
+  max-width: 100%;
+  font-size: 0.75em;
+}
+
+.person {
+  display: flex;
+  gap: 0.35em;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.name {
+  overflow: hidden;
   font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+.age {
+  flex: none;
+}
+
+.clock {
+  position: absolute;
+  bottom: 0.6em;
+  left: 0.825em;
+  z-index: 2;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 0.3em rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+.clock-date {
+  font-size: 0.65em;
+}
+
+.clock-time {
+  font-size: 1.9em;
+  font-weight: 300;
+  line-height: 1.1;
+}
+
+/* 어두운 방에서 눈부시지 않은 밝기. */
+.clock.night {
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #8a8a8a;
+}
+
+.night .clock-date {
+  font-size: 1em;
+}
+
+.night .clock-time {
+  font-size: 4.5em;
 }
