@@ -51,6 +51,23 @@
 - Find photos by date on the calendar, and revisit memories from a year or a few months ago today.
 - Gather photos into albums by theme. Albums by month of age are created automatically.
 
+### Digital photo frame
+
+- Show photos as a slideshow on a spare tablet or a digital photo frame with a web browser ([setup guide, in Korean](docs/operations.md#디지털-액자)).
+- The frame shows the date and time with your child's name and age in each photo, and at night it dims to just the date and time.
+- For each frame, choose which photos to show: all photos, selected children, or one album.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/en/frame-day.webp" alt="Frame screen. A walk photo overlaid with today's date and time, the child's name, and their age in the photo"></td>
+    <td width="50%"><img src="docs/assets/screenshots/en/frame-night.webp" alt="Frame screen at night. The date and time centered on a black background"></td>
+  </tr>
+  <tr>
+    <td align="center">Day: date and time, with the child's name and age in the photo</td>
+    <td align="center">Night: just the date and time, dimmed</td>
+  </tr>
+</table>
+
 ### Operations
 
 - Runs on a home server or NAS with a Docker image and PostgreSQL.
