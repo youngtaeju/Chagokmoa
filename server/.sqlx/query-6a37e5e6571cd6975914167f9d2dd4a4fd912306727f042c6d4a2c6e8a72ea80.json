@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT (t AT TIME ZONE $1)::date AS \"day!\"\n           FROM UNNEST($2::timestamptz[]) AS u(t)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day!",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6a37e5e6571cd6975914167f9d2dd4a4fd912306727f042c6d4a2c6e8a72ea80"
+}

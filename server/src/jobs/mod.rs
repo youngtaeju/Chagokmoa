@@ -25,6 +25,12 @@ pub enum Job {
     SendResetMail {
         user_id: Uuid,
     },
+    /// 기존 사진의 특징값 채워 넣기(`preview.webp` 기준) 뒤 그 날짜 다시 묶기.
+    ComputeSignature {
+        asset_id: Uuid,
+    },
+    /// 특징값 있는 모든 사진의 장면 다시 묶기. 시간대 변경 등.
+    RegroupScenes,
 }
 
 #[derive(Deserialize)]
@@ -50,17 +56,20 @@ impl Job {
             Job::RegenerateDerivatives { .. } => "regenerate_derivatives",
             Job::SendPush { .. } => "send_push",
             Job::SendResetMail { .. } => "send_reset_mail",
+            Job::ComputeSignature { .. } => "compute_signature",
+            Job::RegroupScenes => "regroup_scenes",
         }
     }
 
     /// `jobs.payload` 값.
     pub fn payload(&self) -> Value {
         match self {
-            Job::ProcessAsset { asset_id } | Job::RegenerateDerivatives { asset_id } => {
-                json!({ "asset_id": asset_id })
-            }
+            Job::ProcessAsset { asset_id }
+            | Job::RegenerateDerivatives { asset_id }
+            | Job::ComputeSignature { asset_id } => json!({ "asset_id": asset_id }),
             Job::SendPush { notification_id } => json!({ "notification_id": notification_id }),
             Job::SendResetMail { user_id } => json!({ "user_id": user_id }),
+            Job::RegroupScenes => json!({}),
         }
     }
 
@@ -88,6 +97,13 @@ impl Job {
                 let p: UserPayload = serde_json::from_value(payload)?;
                 Ok(Job::SendResetMail { user_id: p.user_id })
             }
+            "compute_signature" => {
+                let p: AssetPayload = serde_json::from_value(payload)?;
+                Ok(Job::ComputeSignature {
+                    asset_id: p.asset_id,
+                })
+            }
+            "regroup_scenes" => Ok(Job::RegroupScenes),
             other => anyhow::bail!("unknown job kind: {other}"),
         }
     }
@@ -175,14 +191,14 @@ pub struct ClaimedJob {
 }
 
 /// 실행 시각이 된 `kinds` 종류의 `queued` 작업 1개를 `running` 으로. 동시 워커끼리 행 잠금 건너뜀.
-/// 재생성 작업은 다른 종류보다 뒤(대량 재생성 중에도 새 업로드 먼저).
+/// 새 업로드 처리가 다른 종류보다 먼저(대량 재생성, 특징값 채워 넣기 중에도).
 /// 해석 불가 작업은 `failed` 로 돌리고 에러.
 pub async fn claim(pool: &PgPool, kinds: &[&str]) -> AppResult<Option<ClaimedJob>> {
     let Some(row) = sqlx::query!(
         "UPDATE jobs SET status = 'running', locked_at = now(), attempts = attempts + 1
          WHERE id = (SELECT id FROM jobs
                      WHERE status = 'queued' AND run_after <= now() AND kind = ANY($1)
-                     ORDER BY (kind = 'regenerate_derivatives'), run_after LIMIT 1 FOR UPDATE SKIP LOCKED)
+                     ORDER BY (kind <> 'process_asset'), run_after LIMIT 1 FOR UPDATE SKIP LOCKED)
          RETURNING id, kind, payload, attempts",
         kinds as &[&str]
     )
@@ -266,5 +282,19 @@ mod tests {
         assert_eq!(reset.kind(), "send_reset_mail");
         assert_eq!(Job::parse(reset.kind(), reset.payload()).unwrap(), reset);
         assert!(Job::parse("send_reset_mail", json!({})).is_err());
+
+        let sig = Job::ComputeSignature {
+            asset_id: Uuid::now_v7(),
+        };
+        assert_eq!(sig.kind(), "compute_signature");
+        assert_eq!(Job::parse(sig.kind(), sig.payload()).unwrap(), sig);
+        assert!(Job::parse("compute_signature", json!({})).is_err());
+
+        assert_eq!(Job::RegroupScenes.kind(), "regroup_scenes");
+        assert_eq!(Job::RegroupScenes.payload(), json!({}));
+        assert_eq!(
+            Job::parse("regroup_scenes", json!({})).unwrap(),
+            Job::RegroupScenes
+        );
     }
 }

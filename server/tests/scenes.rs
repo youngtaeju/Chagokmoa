@@ -3,7 +3,7 @@ mod common;
 use std::path::PathBuf;
 
 use chagokmoa::{
-    jobs::worker,
+    jobs::{self, Job, worker},
     media::{
         regen,
         signature::{self, SIG_LEN},
@@ -16,6 +16,7 @@ use common::{AssetSeed, MediaApp, XRW, XRW_VALUE, insert_asset, media_app, uploa
 use image::{Rgb, RgbImage};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 const RED: [u8; 3] = [200, 40, 40];
@@ -242,15 +243,21 @@ async fn large_day_finishes(pool: PgPool) {
         .await
         .unwrap();
 
-    let missing = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!" FROM assets WHERE id = ANY($1) AND scene_id IS NULL"#,
-        &ids
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(missing, 0);
     assert_eq!(scenes::MAX_DAY, 300);
+    // 촬영 순 300장 조각마다 따로 묶음. 같은 색이어도 조각이 다르면 다른 장면, 대표는 조각 안 최소 id
+    let mut expected = HashMap::new();
+    for (i, id) in ids.iter().enumerate() {
+        let key = (i / scenes::MAX_DAY, i % 4);
+        let min = expected.entry(key).or_insert(*id);
+        *min = (*min).min(*id);
+    }
+    for (i, id) in ids.iter().enumerate() {
+        let key = (i / scenes::MAX_DAY, i % 4);
+        assert_eq!(scene(&pool, *id).await, Some(expected[&key]), "photo {i}");
+    }
+    for color in 0..4 {
+        assert_ne!(expected[&(0, color)], expected[&(1, color)]);
+    }
 }
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -325,4 +332,269 @@ async fn regen_restores_signature_and_scene(pool: PgPool) {
     for id in [a, b] {
         assert_eq!(scene(&pool, id).await, Some(min));
     }
+}
+
+async fn drain(app: &MediaApp) {
+    while worker::run_next(&app.state).await.unwrap() {}
+}
+
+async fn job_kinds(pool: &PgPool) -> Vec<(String, String)> {
+    sqlx::query!("SELECT kind, status::text AS \"status!\" FROM jobs ORDER BY kind, status")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|r| (r.kind, r.status))
+        .collect()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn enqueue_missing_targets_ready_photos_without_signature(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    let bare = [
+        insert_asset(&pool, AssetSeed::photo(app.user.id)).await,
+        insert_asset(&pool, AssetSeed::photo(app.user.id)).await,
+    ];
+    photo(&app, "2025-03-01T09:00:00Z", RED).await;
+    insert_asset(
+        &pool,
+        AssetSeed {
+            kind: "video",
+            ..AssetSeed::photo(app.user.id)
+        },
+    )
+    .await;
+    insert_asset(
+        &pool,
+        AssetSeed {
+            status: "processing",
+            ..AssetSeed::photo(app.user.id)
+        },
+    )
+    .await;
+
+    assert_eq!(scenes::enqueue_missing(&pool).await.unwrap(), 2);
+    let mut targets: Vec<Uuid> = sqlx::query_scalar!(
+        r#"SELECT (payload ->> 'asset_id')::uuid AS "id!" FROM jobs
+           WHERE kind = 'compute_signature' AND status = 'queued'"#
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    targets.sort();
+    let mut want = bare.to_vec();
+    want.sort();
+    assert_eq!(targets, want);
+
+    assert_eq!(scenes::enqueue_missing(&pool).await.unwrap(), 0);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn compute_signature_job_fills_and_groups(pool: PgPool) {
+    let app = media_app(&pool, Role::Guardian).await;
+    let jpeg = fixture("orient6.jpg");
+    let mut other = jpeg.clone();
+    other.extend_from_slice(b"chagokmoa");
+    let a = ingest(&app, &jpeg, "a.jpg").await;
+    let b = ingest(&app, &other, "b.jpg").await;
+    drain(&app).await;
+    sqlx::query!(
+        "UPDATE assets SET visual_sig = NULL, scene_id = NULL WHERE id = ANY($1)",
+        &[a, b][..]
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(scenes::enqueue_missing(&pool).await.unwrap(), 2);
+    drain(&app).await;
+
+    let rows = sqlx::query!(
+        "SELECT visual_sig, scene_id FROM assets WHERE id = ANY($1)",
+        &[a, b][..]
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    for r in rows {
+        assert_eq!(r.visual_sig.map(|s| s.len()), Some(SIG_LEN));
+        assert_eq!(r.scene_id, Some(a.min(b)));
+    }
+    assert!(job_kinds(&pool).await.is_empty());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn compute_signature_job_without_preview_fails_quietly(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    let bare = insert_asset(&pool, AssetSeed::photo(app.user.id)).await;
+    assert_eq!(scenes::enqueue_missing(&pool).await.unwrap(), 1);
+    jobs::enqueue(&pool, &Job::RegroupScenes).await.unwrap();
+
+    assert!(worker::run_next(&app.state).await.unwrap());
+    assert!(worker::run_next(&app.state).await.unwrap());
+    assert!(!worker::run_next(&app.state).await.unwrap());
+
+    assert_eq!(
+        job_kinds(&pool).await,
+        [("compute_signature".to_string(), "failed".to_string())]
+    );
+    let row = sqlx::query!(
+        r#"SELECT status::text AS "status!", processing_error, visual_sig FROM assets WHERE id = $1"#,
+        bare
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(row.status, "ready");
+    assert_eq!(row.processing_error, None);
+    assert_eq!(row.visual_sig, None);
+
+    // 실패 행은 다음 채워 넣기가 대체
+    assert_eq!(scenes::enqueue_missing(&pool).await.unwrap(), 1);
+    assert_eq!(
+        job_kinds(&pool).await,
+        [("compute_signature".to_string(), "queued".to_string())]
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn new_uploads_run_before_backfill(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    let bare = insert_asset(&pool, AssetSeed::photo(app.user.id)).await;
+    scenes::enqueue_missing(&pool).await.unwrap();
+    jobs::enqueue(&pool, &Job::RegroupScenes).await.unwrap();
+    let upload = insert_asset(
+        &pool,
+        AssetSeed {
+            status: "processing",
+            ..AssetSeed::photo(app.user.id)
+        },
+    )
+    .await;
+    jobs::enqueue(&pool, &Job::ProcessAsset { asset_id: upload })
+        .await
+        .unwrap();
+
+    let kinds = [
+        "process_asset",
+        "regenerate_derivatives",
+        "compute_signature",
+        "regroup_scenes",
+    ];
+    let first = jobs::claim(&pool, &kinds).await.unwrap().unwrap();
+    assert_eq!(first.job, Job::ProcessAsset { asset_id: upload });
+    let second = jobs::claim(&pool, &kinds).await.unwrap().unwrap();
+    assert_eq!(second.job, Job::ComputeSignature { asset_id: bare });
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn editing_taken_at_regroups_both_days(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    set_tz(&pool, "UTC").await;
+    let ids = [
+        photo(&app, "2025-03-01T09:00:00Z", RED).await,
+        photo(&app, "2025-03-01T09:01:00Z", RED).await,
+        photo(&app, "2025-03-01T09:02:00Z", RED).await,
+    ];
+    scenes::regroup_day(&pool, "UTC", day("2025-03-01"))
+        .await
+        .unwrap();
+    assert_eq!(scene(&pool, ids[2]).await, Some(ids[0]));
+
+    app.server
+        .patch(&format!("/api/assets/{}", ids[0]))
+        .add_header(XRW, XRW_VALUE)
+        .json(&json!({ "taken_at": "2025-03-05T09:00:00Z" }))
+        .await
+        .assert_status_ok();
+
+    assert_eq!(scene(&pool, ids[0]).await, Some(ids[0]));
+    let rest = ids[1].min(ids[2]);
+    assert_eq!(scene(&pool, ids[1]).await, Some(rest));
+    assert_eq!(scene(&pool, ids[2]).await, Some(rest));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn timezone_change_regroups(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    set_tz(&pool, "UTC").await;
+    let before = photo(&app, "2025-03-01T14:50:00Z", RED).await;
+    let after = photo(&app, "2025-03-01T15:10:00Z", RED).await;
+    scenes::regroup_day(&pool, "UTC", day("2025-03-01"))
+        .await
+        .unwrap();
+    let min = before.min(after);
+    assert_eq!(scene(&pool, before).await, Some(min));
+    assert_eq!(scene(&pool, after).await, Some(min));
+
+    // 같은 값 저장은 작업 없음
+    app.server
+        .patch("/api/settings")
+        .add_header(XRW, XRW_VALUE)
+        .json(&json!({ "timezone": "UTC" }))
+        .await
+        .assert_status_ok();
+    assert!(job_kinds(&pool).await.is_empty());
+
+    app.server
+        .patch("/api/settings")
+        .add_header(XRW, XRW_VALUE)
+        .json(&json!({ "timezone": "Asia/Seoul" }))
+        .await
+        .assert_status_ok();
+    drain(&app).await;
+
+    assert_eq!(scene(&pool, before).await, Some(before));
+    assert_eq!(scene(&pool, after).await, Some(after));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn startup_repairs_ungrouped_photos(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    set_tz(&pool, "UTC").await;
+    let a = photo(&app, "2025-03-01T09:00:00Z", RED).await;
+    let b = photo(&app, "2025-03-01T09:01:00Z", RED).await;
+    scenes::regroup_day(&pool, "UTC", day("2025-03-01"))
+        .await
+        .unwrap();
+    assert!(!scenes::repair_ungrouped(&pool).await.unwrap());
+
+    // 처리 뒤 묶기 실패로 특징값만 있고 장면 없는 상태
+    sqlx::query!(
+        "UPDATE assets SET scene_id = NULL WHERE id = ANY($1)",
+        &[a, b][..]
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(scenes::repair_ungrouped(&pool).await.unwrap());
+    // 이미 대기 중이면 다시 넣지 않음
+    assert!(!scenes::repair_ungrouped(&pool).await.unwrap());
+    assert_eq!(
+        job_kinds(&pool).await,
+        [("regroup_scenes".to_string(), "queued".to_string())]
+    );
+
+    drain(&app).await;
+    let min = a.min(b);
+    assert_eq!(scene(&pool, a).await, Some(min));
+    assert_eq!(scene(&pool, b).await, Some(min));
+    assert!(!scenes::repair_ungrouped(&pool).await.unwrap());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn regroup_all_clears_scene_without_signature(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    set_tz(&pool, "UTC").await;
+    let a = photo(&app, "2025-03-01T09:00:00Z", RED).await;
+    let b = photo(&app, "2025-03-02T09:00:00Z", BLUE).await;
+    let stale = photo(&app, "2025-03-02T09:01:00Z", BLUE).await;
+    scenes::regroup_all(&pool).await.unwrap();
+    assert_eq!(scene(&pool, a).await, Some(a));
+    assert_eq!(scene(&pool, stale).await, Some(b.min(stale)));
+
+    set_sig(&pool, stale, None).await;
+    scenes::regroup_all(&pool).await.unwrap();
+    assert_eq!(scene(&pool, stale).await, None);
+    assert_eq!(scene(&pool, b).await, Some(b));
 }

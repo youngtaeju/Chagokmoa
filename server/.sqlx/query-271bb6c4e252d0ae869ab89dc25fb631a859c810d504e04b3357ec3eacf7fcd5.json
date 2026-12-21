@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (payload ->> 'asset_id')::uuid AS \"id!\" FROM jobs\n           WHERE kind = 'compute_signature' AND status = 'queued'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "271bb6c4e252d0ae869ab89dc25fb631a859c810d504e04b3357ec3eacf7fcd5"
+}

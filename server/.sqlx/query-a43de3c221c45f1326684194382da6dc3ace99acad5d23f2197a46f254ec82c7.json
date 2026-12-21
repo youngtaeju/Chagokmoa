@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM assets\n                          WHERE kind = 'photo' AND status = 'ready'\n                            AND visual_sig IS NOT NULL AND scene_id IS NULL)\n              AND NOT EXISTS (SELECT 1 FROM jobs\n                              WHERE kind = 'regroup_scenes' AND status IN ('queued', 'running'))\n           AS \"needed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "needed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a43de3c221c45f1326684194382da6dc3ace99acad5d23f2197a46f254ec82c7"
+}

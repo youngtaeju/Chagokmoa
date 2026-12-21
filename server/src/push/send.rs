@@ -196,7 +196,10 @@ async fn run_next(state: &AppState) -> AppResult<bool> {
         }
         Job::SendResetMail { user_id } => catch_panic(mail::reset_job::run(state, user_id)).await,
         // `claim` 종류 필터로 도달 불가. 방어용.
-        Job::ProcessAsset { .. } | Job::RegenerateDerivatives { .. } => {
+        Job::ProcessAsset { .. }
+        | Job::RegenerateDerivatives { .. }
+        | Job::ComputeSignature { .. }
+        | Job::RegroupScenes => {
             jobs::fail(&state.pool, id, "unexpected job kind").await?;
             return Ok(true);
         }

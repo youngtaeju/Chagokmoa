@@ -289,6 +289,20 @@ pub async fn months(
     Ok(rows)
 }
 
+/// 사진의 촬영 시각. 이어지는 갱신까지 행 잠금. 사진이 아니거나 없으면 `None`.
+pub async fn photo_taken_at(
+    exec: impl PgExecutor<'_>,
+    id: Uuid,
+) -> AppResult<Option<DateTime<Utc>>> {
+    let taken_at = sqlx::query_scalar!(
+        "SELECT taken_at FROM assets WHERE id = $1 AND kind = 'photo' FOR UPDATE",
+        id
+    )
+    .fetch_optional(exec)
+    .await?;
+    Ok(taken_at)
+}
+
 /// 캡션과 촬영 시각 갱신. `caption` 이 `Some` 이면 덮어씀(내부 `None` 은 비움).
 /// `taken_at` 지정 시 출처 `manual`. 행이 있었으면 `true`.
 pub async fn update_meta(
