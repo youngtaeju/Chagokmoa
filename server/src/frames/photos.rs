@@ -1,9 +1,11 @@
 //! 액자 사진 묶음. 묶음과 이미지가 같은 노출 조건을 씀.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use rand::seq::SliceRandom;
+use rand::{Rng, seq::SliceRandom};
 use serde::Serialize;
-use sqlx::{PgConnection, PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -35,6 +37,8 @@ pub struct FrameMemory {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FramePhoto {
     pub id: Uuid,
+    /// 장면 ID. 같은 날 비슷한 사진끼리 같은 값. 한 묶음에 같은 장면은 한 장.
+    pub scene: Uuid,
     /// 인스턴스 시간대 기준 촬영 날짜.
     pub local_date: NaiveDate,
     #[schema(required = true)]
@@ -45,6 +49,9 @@ pub struct FramePhoto {
     pub dominant_color: Option<String>,
     #[schema(required = true)]
     pub caption: Option<String>,
+    /// 여백 채우기용 흐린 미리보기. 없으면 `null`.
+    #[schema(required = true)]
+    pub blurhash: Option<String>,
     /// 태그된 아기. 정렬 순서대로.
     pub babies: Vec<FrameBaby>,
     /// 추억으로 고른 사진만.
@@ -82,11 +89,13 @@ impl<'a> From<&'a FrameDevice> for Scope<'a> {
 
 struct Row {
     id: Uuid,
+    scene: Uuid,
     local_date: NaiveDate,
     width: Option<i32>,
     height: Option<i32>,
     dominant_color: Option<String>,
     caption: Option<String>,
+    blurhash: Option<String>,
     baby_names: Vec<String>,
     baby_births: Vec<NaiveDate>,
     months_ago: Option<i32>,
@@ -109,11 +118,13 @@ impl From<Row> for FramePhoto {
         });
         FramePhoto {
             id: r.id,
+            scene: r.scene,
             local_date: r.local_date,
             width: r.width,
             height: r.height,
             dominant_color: r.dominant_color,
             caption: r.caption,
+            blurhash: r.blurhash,
             babies: r
                 .baby_names
                 .into_iter()
@@ -156,7 +167,8 @@ pub async fn is_visible(
     Ok(found)
 }
 
-/// 한 번의 스냅숏에서 새 사진, 추억, 섞기 순으로 채운 묶음.
+/// 새 사진, 추억, 바퀴 순으로 채운 묶음. 한 묶음에 같은 장면은 한 장.
+/// 같은 액자의 요청이 겹쳐 바퀴 저장이 직렬화 실패하면 한 번 다시. 또 실패하면 저장 없이 결과만.
 pub async fn bundle(
     pool: &PgPool,
     device: &FrameDevice,
@@ -164,40 +176,286 @@ pub async fn bundle(
     since: Option<DateTime<Utc>>,
     memory: bool,
 ) -> AppResult<FramePhotos> {
+    match pick(pool, device, limit, since, memory).await? {
+        Picked::Saved(b) => Ok(b),
+        Picked::Conflict(_) => match pick(pool, device, limit, since, memory).await? {
+            Picked::Saved(b) | Picked::Conflict(b) => Ok(b),
+        },
+    }
+}
+
+enum Picked {
+    Saved(FramePhotos),
+    /// 바퀴 저장 못 함.
+    Conflict(FramePhotos),
+}
+
+/// 바퀴 하나(최근 또는 전체). 장면 순서는 `md5(seed || scene)`, 커서는 마지막으로 지나간 키.
+#[derive(Default)]
+struct Lap {
+    seed: Option<Uuid>,
+    cursor: Option<String>,
+}
+
+/// 한 스냅숏에서 묶음을 채우고 바퀴 상태 저장.
+async fn pick(
+    pool: &PgPool,
+    device: &FrameDevice,
+    limit: i64,
+    since: Option<DateTime<Utc>>,
+    memory: bool,
+) -> AppResult<Picked> {
     let mut tx = pool
-        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ")
         .await?;
     let tz = settings::queries::load(&mut *tx).await?.timezone;
     let s = Scope::from(device);
     let today = sqlx::query_scalar!(r#"SELECT (now() AT TIME ZONE $1)::date AS "today!""#, tz)
         .fetch_one(&mut *tx)
         .await?;
+    let (mut recent_lap, mut all_lap) = load_laps(&mut tx, device.id).await?;
 
     let (fresh, newest_at) = new_photos(&mut tx, &tz, &s, since, limit.min(MAX_NEW)).await?;
-    let mut chosen: Vec<Uuid> = fresh.iter().map(|p| p.id).collect();
+    // 사진 ID 가 아니라 장면 ID.
+    let mut chosen: Vec<Uuid> = fresh.iter().map(|p| p.scene).collect();
     let mut items = fresh;
 
     let room = limit - items.len() as i64;
     if memory && room > 0 {
         let found = memory_photos(&mut tx, &tz, &s, today, &chosen, room.min(MAX_MEMORY)).await?;
-        chosen.extend(found.iter().map(|p| p.id));
+        chosen.extend(found.iter().map(|p| p.scene));
         items.extend(found);
     }
 
     let room = limit - items.len() as i64;
-    let recent_want = (room + 2) / 3;
-    let mut shuffled = random_photos(&mut tx, &tz, &s, &chosen, Some(today), recent_want).await?;
-    chosen.extend(shuffled.iter().map(|p| p.id));
-    let rest = room - shuffled.len() as i64;
-    shuffled.extend(random_photos(&mut tx, &tz, &s, &chosen, None, rest).await?);
+    let recent_from = today - Duration::days(RECENT_DAYS);
+    let mut scenes = take_lap(
+        &mut tx,
+        &tz,
+        &s,
+        Some(recent_from),
+        &mut recent_lap,
+        &mut chosen,
+        (room + 2) / 3,
+    )
+    .await?;
+    let rest = room - scenes.len() as i64;
+    scenes.extend(take_lap(&mut tx, &tz, &s, None, &mut all_lap, &mut chosen, rest).await?);
+    let mut shuffled = scene_photos(&mut tx, &tz, &s, &scenes).await?;
     shuffled.shuffle(&mut rand::rng());
     items.extend(shuffled);
-    tx.commit().await?;
+    let bundle = FramePhotos { items, newest_at };
 
-    Ok(FramePhotos { items, newest_at })
+    match save_laps(tx, device.id, &recent_lap, &all_lap).await {
+        Ok(()) => Ok(Picked::Saved(bundle)),
+        Err(e) if is_serialization_failure(&e) => Ok(Picked::Conflict(bundle)),
+        Err(e) => Err(e.into()),
+    }
 }
 
-/// `since` 이후 올라온 사진(오름차순)과 다음 기준 시각.
+/// (최근, 전체) 바퀴. 액자 행이 사라졌으면 빈 바퀴.
+async fn load_laps(conn: &mut PgConnection, frame: Uuid) -> AppResult<(Lap, Lap)> {
+    let row = sqlx::query!(
+        "SELECT recent_seed, recent_cursor, all_seed, all_cursor FROM frames WHERE id = $1",
+        frame,
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map_or_else(Default::default, |r| {
+        (
+            Lap {
+                seed: r.recent_seed,
+                cursor: r.recent_cursor,
+            },
+            Lap {
+                seed: r.all_seed,
+                cursor: r.all_cursor,
+            },
+        )
+    }))
+}
+
+async fn save_laps(
+    mut tx: Transaction<'_, Postgres>,
+    frame: Uuid,
+    recent: &Lap,
+    all: &Lap,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE frames
+         SET recent_seed = $2, recent_cursor = $3, all_seed = $4, all_cursor = $5
+         WHERE id = $1",
+        frame,
+        recent.seed,
+        recent.cursor,
+        all.seed,
+        all.cursor,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
+
+/// REPEATABLE READ 에서 스냅숏 뒤 커밋된 행을 고치려 할 때.
+fn is_serialization_failure(e: &sqlx::Error) -> bool {
+    matches!(e, sqlx::Error::Database(d) if d.code().as_deref() == Some("40001"))
+}
+
+/// 바퀴에서 `chosen` 에 없는 장면을 차례로 최대 `want` 개. 가져간 장면은 `chosen` 에 추가.
+/// 끝에 닿으면 새 씨앗으로 한 번만 넘어감. `chosen` 의 장면은 건너뛰되 커서는 지나감.
+async fn take_lap(
+    conn: &mut PgConnection,
+    tz: &str,
+    s: &Scope<'_>,
+    recent_from: Option<NaiveDate>,
+    lap: &mut Lap,
+    chosen: &mut Vec<Uuid>,
+    want: i64,
+) -> AppResult<Vec<Uuid>> {
+    let mut taken = vec![];
+    if want <= 0 {
+        return Ok(taken);
+    }
+    // 처음 쓰는 바퀴는 이미 새 바퀴.
+    let mut turned = lap.seed.is_none();
+    loop {
+        let seed = match lap.seed {
+            Some(seed) => seed,
+            None => {
+                let seed = sqlx::query_scalar!(r#"SELECT gen_random_uuid() AS "seed!""#)
+                    .fetch_one(&mut *conn)
+                    .await?;
+                lap.seed = Some(seed);
+                lap.cursor = None;
+                seed
+            }
+        };
+        // 건너뛸 장면은 `chosen` 안에서만 나옴. 이만큼 읽고도 모자라면 바퀴 끝.
+        let read = want - taken.len() as i64 + chosen.len() as i64;
+        let rows = sqlx::query!(
+            r#"SELECT scene AS "scene!", key AS "key!"
+               FROM (
+                   SELECT d.scene, md5($6::uuid::text || d.scene::text) COLLATE "C" AS key
+                   FROM (
+                       SELECT DISTINCT COALESCE(a.scene_id, a.id) AS scene
+                       FROM assets a
+                       WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                         AND a.derivatives->'preview'->'formats' ? 'webp'
+                         AND ($2::text = 'all'
+                              OR ($2 = 'babies' AND EXISTS (
+                                    SELECT 1 FROM asset_babies ab
+                                    WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))
+                              OR ($2 = 'album' AND EXISTS (
+                                    SELECT 1 FROM album_assets aa
+                                    WHERE aa.asset_id = a.id AND aa.album_id = $4)))
+                         AND ($5::date IS NULL OR (a.taken_at AT TIME ZONE $1)::date >= $5)
+                   ) d
+               ) k
+               WHERE $7::text IS NULL OR key > $7
+               ORDER BY key
+               LIMIT $8"#,
+            tz,
+            s.kind,
+            s.babies,
+            s.album,
+            recent_from,
+            seed,
+            lap.cursor,
+            read,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        for r in rows {
+            if taken.len() as i64 == want {
+                break;
+            }
+            lap.cursor = Some(r.key);
+            if !chosen.contains(&r.scene) {
+                chosen.push(r.scene);
+                taken.push(r.scene);
+            }
+        }
+        if taken.len() as i64 == want || turned {
+            return Ok(taken);
+        }
+        lap.seed = None;
+        turned = true;
+    }
+}
+
+/// 장면마다 노출 가능한 사진 무작위 한 장. 대표 사진이 숨겨져도 나머지에서 고름.
+async fn scene_photos(
+    conn: &mut PgConnection,
+    tz: &str,
+    s: &Scope<'_>,
+    scenes: &[Uuid],
+) -> AppResult<Vec<FramePhoto>> {
+    if scenes.is_empty() {
+        return Ok(vec![]);
+    }
+    let rows = sqlx::query_as!(
+        Row,
+        r#"WITH pick AS (
+               SELECT DISTINCT ON (COALESCE(a.scene_id, a.id)) a.id
+               FROM assets a
+               WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                 AND a.derivatives->'preview'->'formats' ? 'webp'
+                 AND ($2::text = 'all'
+                      OR ($2 = 'babies' AND EXISTS (
+                            SELECT 1 FROM asset_babies ab
+                            WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))
+                      OR ($2 = 'album' AND EXISTS (
+                            SELECT 1 FROM album_assets aa
+                            WHERE aa.asset_id = a.id AND aa.album_id = $4)))
+                 AND (a.scene_id = ANY($5::uuid[]) OR (a.scene_id IS NULL AND a.id = ANY($5)))
+               ORDER BY COALESCE(a.scene_id, a.id), random()
+           )
+           SELECT a.id, COALESCE(a.scene_id, a.id) AS "scene!",
+                  (a.taken_at AT TIME ZONE $1)::date AS "local_date!",
+                  a.width, a.height, a.dominant_color, a.caption, a.blurhash,
+                  ARRAY(SELECT b.name FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id
+                        WHERE ab.asset_id = a.id
+                        ORDER BY b.sort_order, b.created_at, b.id) AS "baby_names!",
+                  ARRAY(SELECT b.birth_date FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id
+                        WHERE ab.asset_id = a.id
+                        ORDER BY b.sort_order, b.created_at, b.id) AS "baby_births!",
+                  NULL::int AS "months_ago?"
+           FROM pick JOIN assets a ON a.id = pick.id"#,
+        tz,
+        s.kind,
+        s.babies,
+        s.album,
+        scenes,
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(FramePhoto::from).collect())
+}
+
+/// 장면마다 무작위 한 장. 순서는 장면이 처음 나온 순.
+fn one_per_scene(photos: Vec<FramePhoto>) -> Vec<FramePhoto> {
+    let mut index: HashMap<Uuid, usize> = HashMap::new();
+    let mut groups: Vec<Vec<FramePhoto>> = vec![];
+    for p in photos {
+        match index.get(&p.scene) {
+            Some(&i) => groups[i].push(p),
+            None => {
+                index.insert(p.scene, groups.len());
+                groups.push(vec![p]);
+            }
+        }
+    }
+    let mut rng = rand::rng();
+    groups
+        .into_iter()
+        .map(|mut g| {
+            let i = rng.random_range(0..g.len());
+            g.swap_remove(i)
+        })
+        .collect()
+}
+
+/// `since` 이후 올라온 사진(장면마다 한 장, 올린 순)과 다음 기준 시각.
 /// 범위 안에 처리 중인 사진이 있으면 그보다 앞선 것만. 늦게 끝난 사진이 건너뛰어지지 않게.
 async fn new_photos(
     conn: &mut PgConnection,
@@ -236,8 +494,9 @@ async fn new_photos(
     };
 
     let rows = sqlx::query!(
-        r#"SELECT a.id, (a.taken_at AT TIME ZONE $1)::date AS "local_date!",
-                  a.width, a.height, a.dominant_color, a.caption, a.created_at,
+        r#"SELECT a.id, COALESCE(a.scene_id, a.id) AS "scene!",
+                  (a.taken_at AT TIME ZONE $1)::date AS "local_date!",
+                  a.width, a.height, a.dominant_color, a.caption, a.blurhash, a.created_at,
                   ARRAY(SELECT b.name FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id
                         WHERE ab.asset_id = a.id
                         ORDER BY b.sort_order, b.created_at, b.id) AS "baby_names!",
@@ -275,21 +534,24 @@ async fn new_photos(
         .map(|r| {
             FramePhoto::from(Row {
                 id: r.id,
+                scene: r.scene,
                 local_date: r.local_date,
                 width: r.width,
                 height: r.height,
                 dominant_color: r.dominant_color,
                 caption: r.caption,
+                blurhash: r.blurhash,
                 baby_names: r.baby_names,
                 baby_births: r.baby_births,
                 months_ago: None,
             })
         })
         .collect();
-    Ok((items, newest))
+    Ok((one_per_scene(items), newest))
 }
 
-/// 추억 날짜의 사진(촬영 순). 날짜 규칙은 `memories::pick` 과 같고 후보는 노출 가능한 사진의 날짜만.
+/// 추억 날짜의 사진(장면마다 무작위 한 장, 촬영 순). `exclude` 는 장면 ID.
+/// 날짜 규칙은 `memories::pick` 과 같고 후보는 노출 가능한 사진의 날짜만.
 async fn memory_photos(
     conn: &mut PgConnection,
     tz: &str,
@@ -301,7 +563,8 @@ async fn memory_photos(
     let rows = sqlx::query_as!(
         Row,
         r#"WITH e AS (
-               SELECT a.id, a.taken_at, a.width, a.height, a.dominant_color, a.caption,
+               SELECT a.id, COALESCE(a.scene_id, a.id) AS scene, a.taken_at, a.width, a.height,
+                      a.dominant_color, a.caption, a.blurhash,
                       (a.taken_at AT TIME ZONE $1)::date AS local_date
                FROM assets a
                WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
@@ -328,19 +591,24 @@ async fn memory_photos(
                WHERE months_ago % 12 = 0 OR months_ago <= 11
                ORDER BY (months_ago % 12 = 0) DESC, months_ago ASC
                LIMIT 1
+           ),
+           pick AS (
+               SELECT DISTINCT ON (e.scene) e.*, best.months_ago
+               FROM e JOIN best ON best.date = e.local_date
+               WHERE e.scene <> ALL($6::uuid[])
+               ORDER BY e.scene, random()
            )
-           SELECT e.id, e.local_date AS "local_date!", e.width, e.height, e.dominant_color,
-                  e.caption,
+           SELECT p.id, p.scene AS "scene!", p.local_date AS "local_date!", p.width, p.height,
+                  p.dominant_color, p.caption, p.blurhash,
                   ARRAY(SELECT b.name FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id
-                        WHERE ab.asset_id = e.id
+                        WHERE ab.asset_id = p.id
                         ORDER BY b.sort_order, b.created_at, b.id) AS "baby_names!",
                   ARRAY(SELECT b.birth_date FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id
-                        WHERE ab.asset_id = e.id
+                        WHERE ab.asset_id = p.id
                         ORDER BY b.sort_order, b.created_at, b.id) AS "baby_births!",
-                  best.months_ago AS "months_ago?"
-           FROM e JOIN best ON best.date = e.local_date
-           WHERE e.id <> ALL($6::uuid[])
-           ORDER BY e.taken_at, e.id
+                  p.months_ago AS "months_ago?"
+           FROM pick p
+           ORDER BY p.taken_at, p.id
            LIMIT $7"#,
         tz,
         s.kind,
@@ -349,57 +617,6 @@ async fn memory_photos(
         today,
         exclude,
         cap,
-    )
-    .fetch_all(conn)
-    .await?;
-    Ok(rows.into_iter().map(FramePhoto::from).collect())
-}
-
-/// `exclude` 를 뺀 무작위 `want` 장. `recent_today` 가 있으면 최근 60일 촬영분 중에서만.
-async fn random_photos(
-    conn: &mut PgConnection,
-    tz: &str,
-    s: &Scope<'_>,
-    exclude: &[Uuid],
-    recent_today: Option<NaiveDate>,
-    want: i64,
-) -> AppResult<Vec<FramePhoto>> {
-    if want <= 0 {
-        return Ok(vec![]);
-    }
-    let recent_from = recent_today.map(|d| d - Duration::days(RECENT_DAYS));
-    let rows = sqlx::query_as!(
-        Row,
-        r#"SELECT a.id, (a.taken_at AT TIME ZONE $1)::date AS "local_date!",
-                  a.width, a.height, a.dominant_color, a.caption,
-                  ARRAY(SELECT b.name FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id
-                        WHERE ab.asset_id = a.id
-                        ORDER BY b.sort_order, b.created_at, b.id) AS "baby_names!",
-                  ARRAY(SELECT b.birth_date FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id
-                        WHERE ab.asset_id = a.id
-                        ORDER BY b.sort_order, b.created_at, b.id) AS "baby_births!",
-                  NULL::int AS "months_ago?"
-           FROM assets a
-           WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
-             AND a.derivatives->'preview'->'formats' ? 'webp'
-             AND ($2::text = 'all'
-                  OR ($2 = 'babies' AND EXISTS (
-                        SELECT 1 FROM asset_babies ab
-                        WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))
-                  OR ($2 = 'album' AND EXISTS (
-                        SELECT 1 FROM album_assets aa
-                        WHERE aa.asset_id = a.id AND aa.album_id = $4)))
-             AND a.id <> ALL($5::uuid[])
-             AND ($6::date IS NULL OR (a.taken_at AT TIME ZONE $1)::date >= $6)
-           ORDER BY random()
-           LIMIT $7"#,
-        tz,
-        s.kind,
-        s.babies,
-        s.album,
-        exclude,
-        recent_from,
-        want,
     )
     .fetch_all(conn)
     .await?;

@@ -17,6 +17,8 @@ function photo(
     dominant_color: null,
     local_date: '2026-12-19',
     memory: memory ? { kind: 'years', n: 1 } : null,
+    scene: id,
+    blurhash: null,
   }
 }
 const land = (id: string, memory = false) => photo(id, 400, 300, memory)

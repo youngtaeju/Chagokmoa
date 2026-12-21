@@ -12,6 +12,8 @@ function photo(over: Partial<FramePhoto> = {}): FramePhoto {
     dominant_color: null,
     local_date: '2026-12-19',
     memory: null,
+    scene: 'x',
+    blurhash: null,
     ...over,
   }
 }

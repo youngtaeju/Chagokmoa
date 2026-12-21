@@ -51,6 +51,16 @@ async fn fx(pool: &PgPool) -> Fx {
 
 impl Fx {
     async fn scope(&self, scope: &str, baby_ids: &[Uuid], album_id: Option<Uuid>) {
+        self.settings(scope, baby_ids, album_id, 30).await;
+    }
+
+    async fn settings(
+        &self,
+        scope: &str,
+        baby_ids: &[Uuid],
+        album_id: Option<Uuid>,
+        interval: i32,
+    ) {
         let res = self
             .app
             .server
@@ -60,7 +70,7 @@ impl Fx {
                 "scope": scope,
                 "baby_ids": baby_ids,
                 "album_id": album_id,
-                "interval_seconds": 30,
+                "interval_seconds": interval,
                 "night_enabled": false,
                 "night_start": "22:00",
                 "night_end": "07:00",
@@ -140,11 +150,71 @@ impl Fx {
         id
     }
 
+    /// 같은 촬영 시각 사진 `n` 장을 한 장면으로. (장면 ID, 사진 ID) 반환.
+    async fn scene_of(&self, n: usize, taken_at: DateTime<Utc>) -> (Uuid, Vec<Uuid>) {
+        let mut members = vec![];
+        for _ in 0..n {
+            members.push(self.photo_with(|s| s.taken_at = taken_at).await);
+        }
+        (set_scene(&self.app.state.pool, &members).await, members)
+    }
+
+    async fn laps(&self) -> Laps {
+        let id: Uuid = self.frame_id.parse().unwrap();
+        sqlx::query_as!(
+            Laps,
+            "SELECT recent_seed, recent_cursor, all_seed, all_cursor FROM frames WHERE id = $1",
+            id
+        )
+        .fetch_one(&self.app.state.pool)
+        .await
+        .unwrap()
+    }
+
     async fn image(&self, id: Uuid) -> TestResponse {
         self.device
             .get(&format!("/api/frame/photos/{id}/image"))
             .await
     }
+}
+
+#[derive(Debug, PartialEq)]
+struct Laps {
+    recent_seed: Option<Uuid>,
+    recent_cursor: Option<String>,
+    all_seed: Option<Uuid>,
+    all_cursor: Option<String>,
+}
+
+/// 장면 직접 지정. 대표는 가장 작은 ID.
+async fn set_scene(pool: &PgPool, members: &[Uuid]) -> Uuid {
+    let scene = *members.iter().min().unwrap();
+    sqlx::query!(
+        "UPDATE assets SET scene_id = $1 WHERE id = ANY($2)",
+        scene,
+        members
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    scene
+}
+
+fn scenes(body: &Value) -> Vec<String> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["scene"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// 한 묶음 안 장면 중복 없음. 장면 집합 반환.
+fn unique_scenes(body: &Value) -> HashSet<String> {
+    let all = scenes(body);
+    let set: HashSet<String> = all.iter().cloned().collect();
+    assert_eq!(set.len(), all.len(), "장면 중복: {all:?}");
+    set
 }
 
 fn ids(body: &Value) -> Vec<String> {
@@ -630,6 +700,7 @@ async fn no_duplicates_and_limit(pool: PgPool) {
             "{q}"
         );
         assert_eq!(got.iter().collect::<HashSet<_>>().len(), got.len(), "{q}");
+        unique_scenes(&body);
     }
     let one = fx.photos("?limit=1").await;
     assert_eq!(ids(&one).len(), 1);
@@ -645,6 +716,327 @@ async fn few_photos_all_returned(pool: PgPool) {
     let body = fx.photos("?memory=true").await;
     assert_eq!(ids(&body).len(), 5);
     assert_eq!(id_set(&body), strs(&all));
+}
+
+#[sqlx::test]
+async fn one_photo_per_scene_in_a_bundle(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let (a, a_members) = fx.scene_of(5, Utc::now()).await;
+    let (b, b_members) = fx.scene_of(3, at("2020-01-02T09:00:00Z")).await;
+    let l1 = fx.photo().await;
+    let l2 = fx
+        .photo_with(|s| s.taken_at = at("2021-05-05T09:00:00Z"))
+        .await;
+    let body = fx.photos("?limit=30").await;
+    assert_eq!(ids(&body).len(), 4);
+    assert_eq!(unique_scenes(&body), strs(&[a, b, l1, l2]));
+    for item in body["items"].as_array().unwrap() {
+        let id: Uuid = item["id"].as_str().unwrap().parse().unwrap();
+        let scene = item["scene"].as_str().unwrap();
+        let members = if scene == a.to_string() {
+            &a_members
+        } else if scene == b.to_string() {
+            &b_members
+        } else {
+            &vec![id]
+        };
+        assert!(members.contains(&id), "{id} 는 장면 {scene} 소속 아님");
+    }
+}
+
+#[sqlx::test]
+async fn photos_without_scene_stand_alone(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let mut all = vec![];
+    for _ in 0..6 {
+        all.push(fx.photo().await);
+    }
+    let body = fx.photos("").await;
+    assert_eq!(id_set(&body), strs(&all));
+    for item in body["items"].as_array().unwrap() {
+        assert_eq!(item["scene"], item["id"]);
+    }
+}
+
+#[sqlx::test]
+async fn scene_survives_hidden_representative(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let (scene, members) = fx.scene_of(3, Utc::now()).await;
+    sqlx::query!("UPDATE assets SET deleted_at = now() WHERE id = $1", scene)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let body = fx.photos("").await;
+    let got = ids(&body);
+    assert_eq!(got.len(), 1);
+    assert_ne!(got[0], scene.to_string());
+    assert!(strs(&members).contains(&got[0]));
+    assert_eq!(body["items"][0]["scene"], scene.to_string());
+
+    // 대표는 다른 아기만 태그, 나머지는 대상 아기 태그
+    let (target, other) = (fx.baby("a").await, fx.baby("b").await);
+    let (scene, members) = fx.scene_of(3, at("2020-01-02T09:00:00Z")).await;
+    fx.tag(scene, other).await;
+    for m in members.iter().filter(|m| **m != scene) {
+        fx.tag(*m, target).await;
+    }
+    fx.scope("babies", &[target], None).await;
+    let body = fx.photos("").await;
+    let got = ids(&body);
+    assert_eq!(got.len(), 1);
+    assert_ne!(got[0], scene.to_string());
+    assert!(strs(&members).contains(&got[0]));
+    assert_eq!(body["items"][0]["scene"], scene.to_string());
+}
+
+#[sqlx::test]
+async fn few_scenes_no_duplicates(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let (scene, members) = fx.scene_of(4, Utc::now()).await;
+    for _ in 0..5 {
+        let body = fx.photos("?memory=true").await;
+        let got = ids(&body);
+        assert_eq!(got.len(), 1);
+        assert!(strs(&members).contains(&got[0]));
+        assert_eq!(body["items"][0]["scene"], scene.to_string());
+    }
+}
+
+#[sqlx::test]
+async fn full_lap_before_repeat(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let mut all = vec![];
+    for i in 0..25 {
+        let day = at("2020-01-01T09:00:00Z") + Duration::days(i);
+        all.push(fx.scene_of(i as usize % 3 + 1, day).await.0);
+    }
+    let mut got = vec![];
+    for _ in 0..3 {
+        let body = fx.photos("?limit=10").await;
+        assert_eq!(ids(&body).len(), 10);
+        got.push(unique_scenes(&body));
+    }
+    // 세 번째 응답은 앞 바퀴의 남은 5개와 새 바퀴 5개
+    assert!(got[0].is_disjoint(&got[1]));
+    let seen: HashSet<String> = got[0].union(&got[1]).cloned().collect();
+    let rest: HashSet<String> = strs(&all).difference(&seen).cloned().collect();
+    assert_eq!(rest.len(), 5);
+    assert!(rest.is_subset(&got[2]));
+}
+
+#[sqlx::test]
+async fn new_lap_uses_new_order(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let mut all = vec![];
+    for i in 0..12 {
+        let day = at("2020-01-01T09:00:00Z") + Duration::days(i);
+        all.push(fx.scene_of(2, day).await.0);
+    }
+    let first = fx.photos("?limit=12").await;
+    let first_seed = fx.laps().await.all_seed;
+    let second = fx.photos("?limit=12").await;
+    let second_seed = fx.laps().await.all_seed;
+    assert_eq!(unique_scenes(&first), strs(&all));
+    assert_eq!(unique_scenes(&second), strs(&all));
+    assert!(first_seed.is_some());
+    assert_ne!(first_seed, second_seed);
+}
+
+#[sqlx::test]
+async fn recent_share_is_a_third(pool: PgPool) {
+    let fx = fx(&pool).await;
+    for _ in 0..40 {
+        fx.photo().await;
+    }
+    for i in 0..40 {
+        fx.photo_with(|s| s.taken_at = at("2020-01-01T09:00:00Z") + Duration::days(i))
+            .await;
+    }
+    let recent_from = db_today(&pool).await - Duration::days(60);
+    let body = fx.photos("?limit=30").await;
+    assert_eq!(ids(&body).len(), 30);
+    unique_scenes(&body);
+    let recent = body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| {
+            i["local_date"]
+                .as_str()
+                .unwrap()
+                .parse::<NaiveDate>()
+                .unwrap()
+                >= recent_from
+        })
+        .count();
+    assert!(recent >= 10, "최근 {recent}");
+    let laps = fx.laps().await;
+    assert!(laps.recent_seed.is_some() && laps.recent_cursor.is_some());
+    assert!(laps.all_seed.is_some() && laps.all_cursor.is_some());
+}
+
+#[sqlx::test]
+async fn new_photos_one_per_scene(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let base = at("2026-03-01T10:00:00Z");
+    let mut made = vec![];
+    for i in 1..=8 {
+        made.push(
+            fx.photo_with(|s| s.created_at = base + Duration::seconds(i))
+                .await,
+        );
+    }
+    // 3번째와 6번째만 혼자
+    let (lone1, lone2) = (made[2], made[5]);
+    let members: Vec<Uuid> = made
+        .iter()
+        .copied()
+        .filter(|m| *m != lone1 && *m != lone2)
+        .collect();
+    let scene = set_scene(&pool, &members).await;
+    let body = fx
+        .photos(&format!(
+            "?since={}",
+            base.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+        ))
+        .await;
+    let got = ids(&body);
+    assert_eq!(got.len(), 3);
+    assert!(strs(&members).contains(&got[0]));
+    assert_eq!(body["items"][0]["scene"], scene.to_string());
+    assert_eq!(got[1], lone1.to_string());
+    assert_eq!(got[2], lone2.to_string());
+    let newest: DateTime<Utc> = body["newest_at"].as_str().unwrap().parse().unwrap();
+    assert_eq!(newest, base + Duration::seconds(8));
+}
+
+#[sqlx::test]
+async fn memory_one_per_scene(pool: PgPool) {
+    let fx = fx(&pool).await;
+    on_stable_day(&fx, |fx, today| async move {
+        let (day, years) = memory_day(today, 0);
+        let (scene, members) = fx.scene_of(4, morning(day)).await;
+        let lone = fx
+            .photo_with(|s| s.taken_at = morning(day) + Duration::hours(2))
+            .await;
+        for i in 0..2 {
+            fx.photo_with(|s| s.taken_at = Utc::now() - Duration::days(100 + i))
+                .await;
+        }
+        let body = fx.photos("?memory=true").await;
+        if !same_day(fx, today).await {
+            return false;
+        }
+        unique_scenes(&body);
+        let memory: Vec<&Value> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| !i["memory"].is_null())
+            .collect();
+        assert_eq!(memory.len(), 2);
+        assert_eq!(memory[0]["scene"], scene.to_string());
+        assert!(strs(&members).contains(memory[0]["id"].as_str().unwrap()));
+        assert_eq!(memory[1]["id"], lone.to_string());
+        for m in memory {
+            assert_eq!(m["memory"], json!({ "kind": "years", "n": years }));
+        }
+        true
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn scope_change_restarts_laps(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let baby = fx.baby("a").await;
+    fx.photo().await;
+    fx.photos("").await;
+    let before = fx.laps().await;
+    assert!(before.recent_seed.is_some() && before.recent_cursor.is_some());
+    assert!(before.all_seed.is_some() && before.all_cursor.is_some());
+
+    // 간격만 바꾸면 유지
+    fx.settings("all", &[], None, 60).await;
+    assert_eq!(fx.laps().await, before);
+
+    fx.settings("babies", &[baby], None, 60).await;
+    assert_eq!(
+        fx.laps().await,
+        Laps {
+            recent_seed: None,
+            recent_cursor: None,
+            all_seed: None,
+            all_cursor: None,
+        }
+    );
+}
+
+#[sqlx::test]
+async fn photo_fields_include_scene_and_blurhash(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let with_hash = fx.photo().await;
+    let without = fx.photo().await;
+    sqlx::query!(
+        "UPDATE assets SET blurhash = 'LEHV6nWB2yk8pyo0adR*.7kCMdnj' WHERE id = $1",
+        with_hash
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let body = fx.photos("").await;
+    let item = |id: Uuid| {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id.to_string())
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(item(with_hash)["scene"], with_hash.to_string());
+    assert_eq!(item(with_hash)["blurhash"], "LEHV6nWB2yk8pyo0adR*.7kCMdnj");
+    assert_eq!(item(without)["scene"], without.to_string());
+    assert!(item(without)["blurhash"].is_null());
+}
+
+#[sqlx::test]
+async fn concurrent_lap_update_retried(pool: PgPool) {
+    let fx = fx(&pool).await;
+    fx.photo().await;
+    let frame: Uuid = fx.frame_id.parse().unwrap();
+    // 다른 트랜잭션이 액자 행을 먼저 고쳐 둔 상태
+    let mut other = pool.begin().await.unwrap();
+    sqlx::query!("UPDATE frames SET all_cursor = 'x' WHERE id = $1", frame)
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let release = async {
+        // 묶음 조회가 행 잠금을 기다리면 커밋. 조회 쪽 저장은 직렬화 실패
+        for _ in 0..500 {
+            let waiting = sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                       SELECT 1 FROM pg_stat_activity
+                       WHERE datname = current_database() AND wait_event_type = 'Lock'
+                   ) AS "w!""#
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting {
+                other.commit().await.unwrap();
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("묶음 조회가 잠금을 기다리지 않음");
+    };
+    let (body, ()) = tokio::join!(fx.photos(""), release);
+    assert_eq!(ids(&body).len(), 1);
+    // 다시 시도한 쪽 저장
+    let laps = fx.laps().await;
+    assert!(laps.all_seed.is_some());
+    assert_ne!(laps.all_cursor.as_deref(), Some("x"));
 }
 
 #[sqlx::test]
@@ -712,12 +1104,14 @@ async fn no_private_fields(pool: PgPool) {
         keys(&items[0]),
         [
             "babies",
+            "blurhash",
             "caption",
             "dominant_color",
             "height",
             "id",
             "local_date",
             "memory",
+            "scene",
             "width"
         ]
     );

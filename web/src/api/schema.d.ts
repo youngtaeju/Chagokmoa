@@ -1989,6 +1989,8 @@ export interface components {
         FramePhoto: {
             /** @description 태그된 아기. 정렬 순서대로. */
             babies: components["schemas"]["FrameBaby"][];
+            /** @description 여백 채우기용 흐린 미리보기. 없으면 `null`. */
+            blurhash: string | null;
             caption: string | null;
             dominant_color: string | null;
             /** Format: int32 */
@@ -2001,6 +2003,11 @@ export interface components {
              */
             local_date: string;
             memory: null | components["schemas"]["FrameMemory"];
+            /**
+             * Format: uuid
+             * @description 장면 ID. 같은 날 비슷한 사진끼리 같은 값. 한 묶음에 같은 장면은 한 장.
+             */
+            scene: string;
             /** Format: int32 */
             width: number | null;
         };
@@ -6341,7 +6348,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 사진 묶음. 새 사진, 추억, 무작위 순. 중복 없음 */
+            /** @description 사진 묶음. 새 사진, 추억, 바퀴(최근 60일, 전체) 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6627,7 +6634,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 수정된 액자 */
+            /** @description 수정된 액자. 보여 줄 사진 범위가 바뀌면 사진 바퀴를 처음부터 */
             200: {
                 headers: {
                     [name: string]: unknown;

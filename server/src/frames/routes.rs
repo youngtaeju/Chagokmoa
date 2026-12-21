@@ -172,7 +172,7 @@ struct PhotosQuery {
     path = "/api/frame/photos",
     params(PhotosQuery),
     responses(
-        (status = 200, description = "사진 묶음. 새 사진, 추억, 무작위 순. 중복 없음", body = FramePhotos),
+        (status = 200, description = "사진 묶음. 새 사진, 추억, 바퀴(최근 60일, 전체) 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음", body = FramePhotos),
         (status = 400, description = "쿼리 오류 (`request.invalidQuery`)", body = ErrorBody),
         (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
     )
@@ -271,7 +271,7 @@ async fn approve_frame(
     params(("id" = Uuid, Path, description = "액자 ID")),
     request_body = UpdateFrameRequest,
     responses(
-        (status = 200, description = "수정된 액자", body = Frame),
+        (status = 200, description = "수정된 액자. 보여 줄 사진 범위가 바뀌면 사진 바퀴를 처음부터", body = Frame),
         (status = 400, description = "이름 오류 (`frame.nameInvalid`), 설정 오류 (`frame.settingsInvalid`)", body = ErrorBody),
         (status = 401, description = "인증 필요", body = ErrorBody),
         (status = 403, description = "owner 아님 또는 CSRF 헤더 누락", body = ErrorBody),

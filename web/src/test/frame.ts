@@ -15,6 +15,8 @@ export function framePhoto(
     dominant_color: null,
     local_date: '2026-12-19',
     memory: null,
+    scene: id,
+    blurhash: null,
     ...over,
   }
 }

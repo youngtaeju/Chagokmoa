@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH e AS (\n               SELECT a.id, COALESCE(a.scene_id, a.id) AS scene, a.taken_at, a.width, a.height,\n                      a.dominant_color, a.caption, a.blurhash,\n                      (a.taken_at AT TIME ZONE $1)::date AS local_date\n               FROM assets a\n               WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL\n                 AND a.derivatives->'preview'->'formats' ? 'webp'\n                 AND ($2::text = 'all'\n                      OR ($2 = 'babies' AND EXISTS (\n                            SELECT 1 FROM asset_babies ab\n                            WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))\n                      OR ($2 = 'album' AND EXISTS (\n                            SELECT 1 FROM album_assets aa\n                            WHERE aa.asset_id = a.id AND aa.album_id = $4)))\n           ),\n           c AS (\n               SELECT DISTINCT e.local_date AS date,\n                      ((date_part('year', $5::date) - date_part('year', e.local_date)) * 12\n                       + date_part('month', $5::date) - date_part('month', e.local_date))::int\n                        AS months_ago\n               FROM e\n               WHERE e.local_date < $5::date\n                 AND date_part('day', e.local_date) = date_part('day', $5::date)\n           ),\n           best AS (\n               SELECT date, months_ago FROM c\n               WHERE months_ago % 12 = 0 OR months_ago <= 11\n               ORDER BY (months_ago % 12 = 0) DESC, months_ago ASC\n               LIMIT 1\n           ),\n           pick AS (\n               SELECT DISTINCT ON (e.scene) e.*, best.months_ago\n               FROM e JOIN best ON best.date = e.local_date\n               WHERE e.scene <> ALL($6::uuid[])\n               ORDER BY e.scene, random()\n           )\n           SELECT p.id, p.scene AS \"scene!\", p.local_date AS \"local_date!\", p.width, p.height,\n                  p.dominant_color, p.caption, p.blurhash,\n                  ARRAY(SELECT b.name FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                        WHERE ab.asset_id = p.id\n                        ORDER BY b.sort_order, b.created_at, b.id) AS \"baby_names!\",\n                  ARRAY(SELECT b.birth_date FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                        WHERE ab.asset_id = p.id\n                        ORDER BY b.sort_order, b.created_at, b.id) AS \"baby_births!\",\n                  p.months_ago AS \"months_ago?\"\n           FROM pick p\n           ORDER BY p.taken_at, p.id\n           LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "scene!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "local_date!",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "width",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "height",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "dominant_color",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "caption",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "blurhash",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "baby_names!",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 9,
+        "name": "baby_births!",
+        "type_info": "DateArray"
+      },
+      {
+        "ordinal": 10,
+        "name": "months_ago?",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "UuidArray",
+        "Uuid",
+        "Date",
+        "UuidArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1218070fc7c7857f80de30ce72da17eefa84feab8e1dbad711cc6e8146d175c0"
+}

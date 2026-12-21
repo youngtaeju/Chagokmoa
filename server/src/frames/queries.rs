@@ -233,6 +233,7 @@ pub async fn approve(pool: &PgPool, code: &str, name: &str, approved_by: Uuid) -
 }
 
 /// 이름 변경과 설정 전체 교체. 아기나 앨범이 없으면 400 `frame.settingsInvalid`.
+/// 범위(`scope`, `baby_ids`, `album_id`)가 바뀌면 사진 바퀴를 처음부터.
 pub async fn update(
     pool: &PgPool,
     id: Uuid,
@@ -240,8 +241,12 @@ pub async fn update(
     settings: Option<&ValidSettings>,
 ) -> AppResult<Frame> {
     let mut tx = pool.begin().await?;
-    sqlx::query_scalar!(
-        "SELECT id FROM frames WHERE id = $1 AND approved_at IS NOT NULL FOR UPDATE",
+    let current = sqlx::query!(
+        r#"SELECT f.scope AS "scope: FrameScope", f.album_id,
+                  ARRAY(SELECT baby_id FROM frame_babies WHERE frame_id = f.id) AS "baby_ids!"
+           FROM frames f
+           WHERE f.id = $1 AND f.approved_at IS NOT NULL
+           FOR UPDATE"#,
         id,
     )
     .fetch_optional(&mut *tx)
@@ -267,6 +272,22 @@ pub async fn update(
         };
         if babies != s.baby_ids.len() || !album_ok {
             return Err(AppError::bad_request("frame.settingsInvalid"));
+        }
+        let mut current_babies = current.baby_ids;
+        current_babies.sort();
+        // `s.baby_ids` 는 검증에서 정렬, 중복 제거.
+        if current.scope != s.scope
+            || current.album_id != s.album_id
+            || current_babies != s.baby_ids
+        {
+            sqlx::query!(
+                "UPDATE frames
+                 SET recent_seed = NULL, recent_cursor = NULL, all_seed = NULL, all_cursor = NULL
+                 WHERE id = $1",
+                id,
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         sqlx::query!(
             "UPDATE frames

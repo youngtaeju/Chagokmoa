@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET blurhash = 'LEHV6nWB2yk8pyo0adR*.7kCMdnj' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0627b1434219c1b1ef6b28903ad41a29995a10c72255eacad96691de3585647e"
+}

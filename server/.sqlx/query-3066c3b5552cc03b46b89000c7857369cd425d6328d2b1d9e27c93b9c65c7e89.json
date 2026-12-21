@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT recent_seed, recent_cursor, all_seed, all_cursor FROM frames WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "recent_seed",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "recent_cursor",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "all_seed",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "all_cursor",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "3066c3b5552cc03b46b89000c7857369cd425d6328d2b1d9e27c93b9c65c7e89"
+}
