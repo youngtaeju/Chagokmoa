@@ -23,7 +23,10 @@ use libheif_rs::{
 use moxcms::{ColorProfile, Layout, TransformOptions};
 use serde::{Deserialize, Serialize};
 
-use super::sniff::MediaType;
+use super::{
+    signature::{self, Signature},
+    sniff::MediaType,
+};
 
 /// 디코드 허용 최대 픽셀 수(200 MP 급 + 여유). 초과는 디코드 전 실패.
 pub const MAX_IMAGE_PIXELS: u64 = 210_000_000;
@@ -66,6 +69,8 @@ pub struct Rendered {
     pub blurhash: String,
     /// `#rrggbb`.
     pub dominant_color: String,
+    /// preview 이미지 기준 특징값.
+    pub signature: Signature,
 }
 
 /// 회전·ICC→sRGB 적용 후 RGB8. 알파는 흰 배경에 합성.
@@ -247,6 +252,7 @@ pub fn render(img: &RgbImage, out_dir: &Path, avif: bool) -> anyhow::Result<Rend
         height: img.height(),
         blurhash: blurhash(&thumb)?,
         dominant_color: dominant_color(&thumb),
+        signature: signature::compute(&preview),
     })
 }
 

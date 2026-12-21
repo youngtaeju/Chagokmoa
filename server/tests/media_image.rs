@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use chagokmoa::media::{
     exif::{ExifTime, read_meta},
     image::{decode, render},
+    signature,
     sniff::MediaType,
 };
 use chrono::{NaiveDate, TimeZone, Utc};
@@ -165,6 +166,16 @@ fn blurhash_and_dominant() {
     let r = render(&img, dir.path(), false).unwrap();
     assert_eq!(r.dominant_color, "#c82828");
     assert!(!r.blurhash.is_empty());
+}
+
+#[test]
+fn render_returns_signature() {
+    let dir = TempDir::new().unwrap();
+    // 긴 변 1600 이하라 preview 가 입력 그대로
+    let img = gradient(800, 600);
+    let r = render(&img, dir.path(), false).unwrap();
+    assert_eq!(r.signature.len(), signature::SIG_LEN);
+    assert_eq!(r.signature, signature::compute(&img));
 }
 
 fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {

@@ -28,6 +28,7 @@ pub mod reactions;
 pub mod records;
 pub mod request;
 pub mod routes;
+pub mod scenes;
 pub mod security;
 pub mod settings;
 pub mod shutdown;
