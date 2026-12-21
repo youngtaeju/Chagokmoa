@@ -15,6 +15,8 @@ export function framePhoto(
     dominant_color: null,
     local_date: '2026-12-19',
     memory: null,
+    scene: id,
+    blurhash: null,
     ...over,
   }
 }
@@ -37,6 +39,7 @@ export function frameSettings(
     night_start: '22:00',
     scope: 'all',
     show_info: true,
+    blur_fill: true,
     ...over,
   }
 }

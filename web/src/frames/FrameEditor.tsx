@@ -53,6 +53,7 @@ function sameSettings(a: FrameSettings, b: FrameSettings): boolean {
     a.night_start === b.night_start &&
     a.night_end === b.night_end &&
     a.show_info === b.show_info &&
+    a.blur_fill === b.blur_fill &&
     a.baby_ids.length === b.baby_ids.length &&
     a.baby_ids.every((id) => b.baby_ids.includes(id))
   )
@@ -75,6 +76,8 @@ export function FrameEditor({ frame }: { frame: Frame }) {
   const nightId = useId()
   const infoId = useId()
   const infoHintId = useId()
+  const blurId = useId()
+  const blurHintId = useId()
   const [name, setName] = useState(frame.name)
   const [draft, setDraft] = useState(frame.settings)
   const [confirming, setConfirming] = useState(false)
@@ -303,6 +306,24 @@ export function FrameEditor({ frame }: { frame: Frame }) {
           checked={draft.show_info}
           onCheckedChange={(on) => {
             update({ show_info: on })
+          }}
+        />
+      </div>
+      <div className="flex min-h-11 items-center gap-3">
+        <div className="grid flex-1 gap-0.5">
+          <span id={blurId} className="text-sm font-medium">
+            {t('frames.blurFill')}
+          </span>
+          <span id={blurHintId} className="text-xs text-muted-foreground">
+            {t('frames.blurFillHint')}
+          </span>
+        </div>
+        <Switch
+          aria-labelledby={blurId}
+          aria-describedby={blurHintId}
+          checked={draft.blur_fill}
+          onCheckedChange={(on) => {
+            update({ blur_fill: on })
           }}
         />
       </div>

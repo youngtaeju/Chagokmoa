@@ -18,7 +18,7 @@ use crate::{
     auth::extract::CurrentUser,
     error::{AppError, AppResult, ErrorBody},
     request::Json,
-    settings,
+    scenes, settings,
     state::AppState,
     users::Role,
 };
@@ -155,10 +155,14 @@ pub async fn run(state: &AppState, asset_id: Uuid) -> anyhow::Result<()> {
     // 파일에서 나오는 값만 갱신. 촬영일, 위치, 캡션 등 메타데이터와 사용자 편집은 그대로.
     let derivatives: Value =
         serde_json::to_value(&p.rendered.derivatives).context("serialize derivatives")?;
-    let res = sqlx::query!(
-        "UPDATE assets SET width = $2, height = $3, duration_ms = $4,
-             blurhash = $5, dominant_color = $6, derivatives = $7
-         WHERE id = $1 AND status = 'ready'",
+    // 반환은 특징값 변경 여부. 행이 없으면(삭제 또는 ready 아님) `None`.
+    let sig_changed = sqlx::query_scalar!(
+        r#"WITH old AS (SELECT visual_sig FROM assets WHERE id = $1 FOR UPDATE)
+           UPDATE assets a SET width = $2, height = $3, duration_ms = $4,
+               blurhash = $5, dominant_color = $6, derivatives = $7, visual_sig = $8
+           FROM old
+           WHERE a.id = $1 AND a.status = 'ready'
+           RETURNING old.visual_sig IS DISTINCT FROM a.visual_sig AS "changed!""#,
         asset_id,
         i32::try_from(p.width).context("width")?,
         i32::try_from(p.height).context("height")?,
@@ -166,15 +170,26 @@ pub async fn run(state: &AppState, asset_id: Uuid) -> anyhow::Result<()> {
         p.rendered.blurhash,
         p.rendered.dominant_color,
         derivatives,
+        &p.rendered.signature[..],
     )
-    .execute(&state.pool)
+    .fetch_optional(&state.pool)
     .await?;
-    if res.rows_affected() == 0
-        && crate::assets::queries::source(&state.pool, asset_id)
-            .await?
-            .is_none()
-    {
-        process::remove_orphan_derivatives(state, asset_id).await;
+    match sig_changed {
+        None => {
+            if crate::assets::queries::source(&state.pool, asset_id)
+                .await?
+                .is_none()
+            {
+                process::remove_orphan_derivatives(state, asset_id).await;
+            }
+        }
+        // 전체 재생성 때 날짜마다 반복 계산 방지. 특징값이 바뀐 사진만 다시 묶음.
+        Some(true) if src.kind == AssetKind::Photo => {
+            if let Err(err) = scenes::regroup_asset_day(&state.pool, asset_id).await {
+                tracing::warn!(%err, %asset_id, "scene regroup failed");
+            }
+        }
+        Some(_) => {}
     }
     Ok(())
 }

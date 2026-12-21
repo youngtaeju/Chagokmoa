@@ -13,6 +13,7 @@ use crate::{
     },
     error::{AppError, AppResult, ErrorBody},
     request::Json,
+    scenes,
     state::AppState,
     users::Role,
 };
@@ -113,6 +114,11 @@ async fn patch_settings(
     }
 
     let mut tx = state.pool.begin().await?;
+    let old_timezone = if updates.iter().any(|(key, _)| *key == "timezone") {
+        Some(queries::load(&mut *tx).await?.timezone)
+    } else {
+        None
+    };
     for (key, value) in updates {
         queries::set(&mut *tx, key, value).await?;
     }
@@ -120,7 +126,15 @@ async fn patch_settings(
         queries::remove(&mut *tx, "primary_baby_id").await?;
     }
     let settings = queries::load(&mut *tx).await?;
+    // 촬영 날짜 기준이 바뀌므로 장면 전체 다시 묶기.
+    let regroup = match old_timezone {
+        Some(old) if old != settings.timezone => scenes::enqueue_regroup(&mut *tx).await?,
+        _ => false,
+    };
     tx.commit().await?;
+    if regroup {
+        state.jobs_wake.notify_one();
+    }
     match req.update_check {
         Some(true) => state.update_wake.notify_one(),
         Some(false) => {

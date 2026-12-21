@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM frames WHERE id = $1 AND approved_at IS NOT NULL FOR UPDATE",
+  "query": "SELECT scene_id FROM assets WHERE id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "scene_id",
         "type_info": "Uuid"
       }
     ],
@@ -15,8 +15,8 @@
       ]
     },
     "nullable": [
-      false
+      true
     ]
   },
-  "hash": "10ee20b47e5b9e804c41cbcbe1f13f92fc6ac98d2d526478c83bf4ae5bd2708a"
+  "hash": "dfc76eaeafb3c995e868dfae7f14e9dec892ac7e6c3cbc21e09cb57b77126be8"
 }

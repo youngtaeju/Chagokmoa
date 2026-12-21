@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE frames SET all_cursor = 'x' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dbe0fe0cd52f7bbf33bf63ef39dfe9ff0dd45faf220c75b0f47bd974e303c5e2"
+}

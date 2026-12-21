@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     assets::{self, AssetKind, TakenAtSource},
-    settings,
+    scenes, settings,
     state::AppState,
 };
 
@@ -66,6 +66,13 @@ pub async fn process_asset(state: &AppState, asset_id: Uuid) -> anyhow::Result<(
     let processed = render(src.kind, original, ty, dir, settings.derivatives_avif).await?;
     if !mark_ready(state, asset_id, processed, &settings.timezone).await? {
         remove_orphan_derivatives(state, asset_id).await;
+        return Ok(());
+    }
+    // ready 직후 묶어 묶이기 전 상태로 액자에 나가는 틈 축소. 실패해도 처리는 성공.
+    if src.kind == AssetKind::Photo
+        && let Err(err) = scenes::regroup_asset_day(&state.pool, asset_id).await
+    {
+        tracing::warn!(%err, %asset_id, "scene regroup failed");
     }
     Ok(())
 }
@@ -209,7 +216,7 @@ async fn mark_ready(
         r#"UPDATE assets SET
              status = 'ready', processing_error = NULL,
              width = $2, height = $3, duration_ms = $4,
-             blurhash = $5, dominant_color = $6, derivatives = $7,
+             blurhash = $5, dominant_color = $6, derivatives = $7, visual_sig = $16,
              gps_lat = $8, gps_lon = $9, camera_make = $10, camera_model = $11,
              taken_at = CASE
                WHEN taken_at_source IN ('import', 'manual') THEN taken_at
@@ -233,6 +240,7 @@ async fn mark_ready(
         naive,
         timezone,
         source as Option<TakenAtSource>,
+        &p.rendered.signature[..],
     )
     .execute(&state.pool)
     .await?;

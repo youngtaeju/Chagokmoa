@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT (taken_at AT TIME ZONE $1)::date AS \"day!\" FROM assets\n           WHERE kind = 'photo' AND status = 'ready' AND visual_sig IS NOT NULL\n           ORDER BY 1 DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day!",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0d5b7a411b5f6acd32aba467b038f388948636190e8ce8151a177a023f2c4d34"
+}

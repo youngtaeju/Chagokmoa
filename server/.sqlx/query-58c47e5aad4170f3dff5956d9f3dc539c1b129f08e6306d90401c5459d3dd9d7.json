@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET visual_sig = $2\n         WHERE id = $1 AND kind = 'photo' AND status = 'ready'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "58c47e5aad4170f3dff5956d9f3dc539c1b129f08e6306d90401c5459d3dd9d7"
+}

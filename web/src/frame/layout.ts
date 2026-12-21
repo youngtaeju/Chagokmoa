@@ -12,7 +12,12 @@ function orientation(p: FramePhoto): Orientation {
   return null
 }
 
-// 화면과 다른 방향 사진을 같은 방향의 다음 사진과 짝. 추억은 추억끼리만. 입력 불변.
+// 장면을 모르면(옛 서버 응답) 다른 장면으로 취급.
+function sameScene(a: { scene?: string }, b: { scene?: string }): boolean {
+  return a.scene !== undefined && a.scene === b.scene
+}
+
+// 화면과 다른 방향 사진을 같은 방향의 다음 사진과 짝. 추억은 추억끼리만, 같은 장면끼리는 안 함. 입력 불변.
 export function toSlides(photos: FramePhoto[], landscape: boolean): Slide[] {
   const pairable: Orientation = landscape ? 'portrait' : 'landscape'
   const used = new Set<number>()
@@ -26,7 +31,8 @@ export function toSlides(photos: FramePhoto[], landscape: boolean): Slide[] {
           other &&
           !used.has(j) &&
           orientation(other) === pairable &&
-          (other.memory !== null) === (photo.memory !== null)
+          (other.memory !== null) === (photo.memory !== null) &&
+          !sameScene(photo, other)
         ) {
           used.add(j)
           slides.push([photo, other])

@@ -1,6 +1,8 @@
+import { decode } from 'blurhash'
 import type { FramePhoto, FramePhotos, FrameSettings } from '@/api/types'
 import { Backoff, getPhotos, imageUrl, NotConnected, Unavailable } from './api'
 import { isNight, type ServerClock } from './clock'
+import { fitFor } from './fit'
 import { toSlides } from './layout'
 import type { FrameStore } from './store'
 import {
@@ -28,6 +30,8 @@ const BATCH = 30
 // 5분 간격에서 30장이면 새 사진이 2시간 넘게 안 나옴.
 const SLOW_INTERVAL_S = 300
 const SLOW_BATCH = 10
+// 흐린 여백 캔버스 한 변. CSS 로 칸 전체에 늘림.
+const BLUR_SIZE = 32
 
 type Timer = ReturnType<typeof setTimeout> | undefined
 
@@ -81,13 +85,24 @@ function personLine({ name, age }: Person): HTMLElement {
 // 사진 한 칸. 사진이 바뀌어도 칸은 그대로.
 class Cell {
   private readonly el: HTMLElement
+  private readonly backdrop = document.createElement('canvas')
+  private readonly shade: HTMLElement
   private readonly img = document.createElement('img')
   private photo: FramePhoto | null = null
+  // 캔버스에 그려 둔 blurhash. 크기만 바뀔 때 다시 풀지 않게.
+  private drawn: string | null = null
   private readonly memory: HTMLElement
   private readonly people: HTMLElement
 
   constructor(layer: HTMLElement) {
     this.el = child(layer, 'cell')
+    this.backdrop.className = 'backdrop'
+    this.backdrop.width = BLUR_SIZE
+    this.backdrop.height = BLUR_SIZE
+    this.backdrop.hidden = true
+    this.el.append(this.backdrop)
+    this.shade = child(this.el, 'shade')
+    this.shade.hidden = true
     this.img.alt = ''
     this.el.append(this.img)
     const info = child(this.el, 'info')
@@ -109,6 +124,42 @@ class Cell {
       () => true,
       () => false,
     )
+  }
+
+  // 칸의 실제 크기로 채움 방식 결정. 보이는 칸이 정해진 뒤 호출.
+  // 전체 표시면 여백에 흐린 사진, 못 쓰면 칸 배경(대표 색).
+  fit(blurFill: boolean): void {
+    const photo = this.photo
+    if (!photo || this.el.hidden) return
+    const { width, height } = this.el.getBoundingClientRect()
+    // 밤에 숨긴 무대는 크기 0. 다시 보일 때까지 그대로.
+    if (width === 0 || height === 0) return
+    const fit = fitFor(width, height, photo)
+    const { style } = this.img
+    style.setProperty('object-fit', fit.mode)
+    if (fit.mode === 'cover') style.setProperty('object-position', fit.position)
+    else style.removeProperty('object-position')
+    const hash = fit.mode === 'contain' && blurFill ? photo.blurhash : null
+    const blurred = hash ? this.draw(hash) : false
+    this.backdrop.hidden = !blurred
+    this.shade.hidden = !blurred
+  }
+
+  // 잘못된 해시나 캔버스 없음은 false.
+  private draw(hash: string): boolean {
+    if (this.drawn === hash) return true
+    this.drawn = null
+    const ctx = this.backdrop.getContext('2d')
+    if (!ctx) return false
+    try {
+      const image = ctx.createImageData(BLUR_SIZE, BLUR_SIZE)
+      image.data.set(decode(hash, BLUR_SIZE, BLUR_SIZE))
+      ctx.putImageData(image, 0, 0)
+    } catch {
+      return false
+    }
+    this.drawn = hash
+    return true
   }
 
   // 날짜가 바뀐 뒤에는 "N년 전 오늘" 이 아님.
@@ -181,6 +232,12 @@ export class Slideshow {
   private night = false
   private stopped = false
 
+  // 화면 크기(칸 크기)나 흐린 여백 설정이 바뀌면 보이는 사진 다시 맞춤.
+  private readonly refit = (): void => {
+    this.fit(this.top)
+    this.fit(this.back)
+  }
+
   constructor(opts: Options) {
     this.opts = opts
     this.settings = opts.settings
@@ -198,6 +255,7 @@ export class Slideshow {
     this.el.addEventListener('click', (e) => {
       this.onTap(e.clientX >= window.innerWidth / 2)
     })
+    window.addEventListener('resize', this.refit)
   }
 
   start(): void {
@@ -208,6 +266,7 @@ export class Slideshow {
   // 남은 타이머, 요청, 전환 모두 취소. 다시 쓰지 않음.
   stop(): void {
     this.stopped = true
+    window.removeEventListener('resize', this.refit)
     clearTimeout(this.clockTimer)
     this.pause()
   }
@@ -217,6 +276,7 @@ export class Slideshow {
     this.settings = settings
     this.locale = locale
     this.showInfo()
+    if (before.blur_fill !== settings.blur_fill) this.refit()
     if (scopeKey(before) !== scopeKey(settings)) {
       this.pause()
       this.forget()
@@ -286,8 +346,13 @@ export class Slideshow {
     if (night === this.night) return
     this.night = night
     this.stage.hidden = night
-    if (night) this.pause()
-    else void this.advance()
+    if (night) {
+      this.pause()
+      return
+    }
+    // 밤 동안 크기 0 이라 건너뛴 회전, 설정 변경 반영.
+    this.refit()
+    void this.advance()
   }
 
   // 서버에 다시 닿음. 미뤄 둔 묶음 요청과 사진 확인을 기다리지 않고 진행.
@@ -462,10 +527,17 @@ export class Slideshow {
     )
     if (this.turn !== turn) return []
     clearTimeout(this.imageTimer)
-    return slide.filter((_, i) => {
+    const shown = slide.filter((_, i) => {
       if (!done[i]) cells[i]?.clear()
       return done[i]
     })
+    // 실패한 칸이 빠진 뒤의 크기로.
+    this.fit(this.back)
+    return shown
+  }
+
+  private fit(layer: Layer): void {
+    for (const cell of layer.cells) cell.fit(this.settings.blur_fill)
   }
 
   // 뒤층을 투명하게 위로 올린 뒤 서서히 표시. 앞층은 그대로 비쳐 중간에 어두워지지 않음.

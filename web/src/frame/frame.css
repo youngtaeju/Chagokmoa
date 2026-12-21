@@ -81,10 +81,14 @@ body {
   inset: 0;
 }
 
+/* 두 장 사이 얇은 검은 틈. 숨긴 칸은 flex 항목이 아니라 한 장이면 틈 없음.
+   배경은 틈 자리용. 칸처럼 층 전체를 가려 전환 중 아래층이 비치지 않음. */
 .layer {
   position: absolute;
   inset: 0;
   display: flex;
+  gap: 0.6vmin;
+  background: #000;
 }
 
 .layer.enter {
@@ -118,7 +122,22 @@ body {
   }
 }
 
+/* 칸 전체에 늘린 흐린 사진(32x32 캔버스)과 사진을 돋보이게 하는 어두운 막. filter 는 기기 부담이라 안 씀. */
+.backdrop,
+.shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.shade {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+/* 위치 지정해 흐린 층 위, 글자 띠 아래. */
 .cell img {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;

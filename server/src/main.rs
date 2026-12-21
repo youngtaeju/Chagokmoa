@@ -7,7 +7,7 @@ use chagokmoa::{
     config::{self, Config},
     db, jobs, maintenance,
     media::{regen, storage, video},
-    push,
+    push, scenes,
     shutdown::{forced, shutdown_signal},
     state::AppState,
     update,
@@ -121,6 +121,15 @@ async fn main() -> anyhow::Result<()> {
             let requeued = jobs::requeue_running(&state.pool).await?;
             if requeued > 0 {
                 tracing::info!(count = requeued, "requeued interrupted jobs");
+            }
+            // 기존 사진 특징값 채워 넣기와 묶기 실패 복구. 실패해도 서버는 시작.
+            match scenes::enqueue_missing(&state.pool).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!(count, "queued signature backfill"),
+                Err(err) => tracing::warn!(%err, "signature backfill enqueue failed"),
+            }
+            if let Err(err) = scenes::repair_ungrouped(&state.pool).await {
+                tracing::warn!(%err, "scene repair enqueue failed");
             }
             let concurrency = state.config.worker_concurrency;
             let workers = jobs::worker::spawn(state.clone(), concurrency, stop.clone());

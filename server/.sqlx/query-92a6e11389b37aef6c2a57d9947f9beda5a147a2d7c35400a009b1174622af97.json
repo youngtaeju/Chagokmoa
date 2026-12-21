@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                       SELECT 1 FROM pg_stat_activity\n                       WHERE datname = current_database() AND wait_event_type = 'Lock'\n                   ) AS \"w!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "w!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "92a6e11389b37aef6c2a57d9947f9beda5a147a2d7c35400a009b1174622af97"
+}

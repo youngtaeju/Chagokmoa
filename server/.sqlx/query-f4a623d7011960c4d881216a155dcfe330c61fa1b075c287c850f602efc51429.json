@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM assets a\n         WHERE kind = 'photo' AND status = 'ready' AND visual_sig IS NULL\n           AND NOT EXISTS (SELECT 1 FROM jobs j\n                           WHERE j.kind = 'compute_signature'\n                             AND j.status IN ('queued', 'running')\n                             AND j.payload ->> 'asset_id' = a.id::text)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f4a623d7011960c4d881216a155dcfe330c61fa1b075c287c850f602efc51429"
+}

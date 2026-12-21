@@ -12,6 +12,7 @@ use crate::{
     assets,
     error::AppResult,
     media::{process, regen},
+    scenes,
     state::AppState,
 };
 
@@ -28,11 +29,20 @@ const ERROR_MAX_CHARS: usize = 500;
 /// 작업 1개 처리. 큐가 비었으면 `false`.
 /// 작업 자체 실패·패닉은 자산·작업 행에 기록하고 `Ok(true)`. `Err` 는 큐·DB 오류.
 pub async fn run_next(state: &AppState) -> AppResult<bool> {
-    let Some(ClaimedJob { id, job, attempts }) =
-        super::claim(&state.pool, &["process_asset", "regenerate_derivatives"]).await?
+    let Some(ClaimedJob { id, job, attempts }) = super::claim(
+        &state.pool,
+        &[
+            "process_asset",
+            "regenerate_derivatives",
+            "compute_signature",
+            "regroup_scenes",
+        ],
+    )
+    .await?
     else {
         return Ok(false);
     };
+    let kind = job.kind();
     match job {
         Job::ProcessAsset { asset_id } if attempts > MAX_ATTEMPTS => {
             let err = anyhow!("processing interrupted repeatedly (attempts {attempts})");
@@ -47,18 +57,28 @@ pub async fn run_next(state: &AppState) -> AppResult<bool> {
                 Err(err) => record_failure(state, id, asset_id, attempts, &err).await?,
             }
         }
-        Job::RegenerateDerivatives { asset_id } if attempts > MAX_ATTEMPTS => {
-            let err = anyhow!("regeneration interrupted repeatedly (attempts {attempts})");
-            record_regen_failure(state, id, asset_id, &err).await?;
+        // 아래 종류의 실패는 작업 행에만 기록. 자산 상태와 기존 파생물은 그대로.
+        Job::RegenerateDerivatives { asset_id } | Job::ComputeSignature { asset_id }
+            if attempts > MAX_ATTEMPTS =>
+        {
+            let err = anyhow!("{kind} interrupted repeatedly (attempts {attempts})");
+            record_job_failure(state, id, kind, Some(asset_id), &err).await?;
+        }
+        Job::RegroupScenes if attempts > MAX_ATTEMPTS => {
+            let err = anyhow!("{kind} interrupted repeatedly (attempts {attempts})");
+            record_job_failure(state, id, kind, None, &err).await?;
         }
         Job::RegenerateDerivatives { asset_id } => {
-            match catch_panic(regen::run(state, asset_id)).await {
-                Ok(()) => {
-                    super::finish(&state.pool, id).await?;
-                    tracing::debug!(%asset_id, job_id = %id, "regenerate_derivatives job finished");
-                }
-                Err(err) => record_regen_failure(state, id, asset_id, &err).await?,
-            }
+            let run = regen::run(state, asset_id);
+            finish_or_record(state, id, kind, Some(asset_id), run).await?
+        }
+        Job::ComputeSignature { asset_id } => {
+            let run = scenes::compute_for(state, asset_id);
+            finish_or_record(state, id, kind, Some(asset_id), run).await?
+        }
+        Job::RegroupScenes => {
+            let run = async { Ok(scenes::regroup_all(&state.pool).await?) };
+            finish_or_record(state, id, kind, None, run).await?
         }
         // `claim` 종류 필터로 도달 불가. 방어용.
         Job::SendPush { .. } | Job::SendResetMail { .. } => {
@@ -110,16 +130,35 @@ async fn record_failure(
     Ok(())
 }
 
-/// 재생성 실패는 작업 행에만 기록. 자산 상태와 기존 파생물은 그대로.
-async fn record_regen_failure(
+/// 성공이면 작업 행 삭제, 실패나 패닉이면 작업 행에만 실패 기록.
+async fn finish_or_record(
     state: &AppState,
     job_id: Uuid,
-    asset_id: Uuid,
+    kind: &'static str,
+    asset_id: Option<Uuid>,
+    run: impl Future<Output = anyhow::Result<()>>,
+) -> AppResult<()> {
+    match catch_panic(run).await {
+        Ok(()) => {
+            super::finish(&state.pool, job_id).await?;
+            tracing::debug!(%job_id, kind, ?asset_id, "job finished");
+            Ok(())
+        }
+        Err(err) => record_job_failure(state, job_id, kind, asset_id, &err).await,
+    }
+}
+
+/// 작업 행에만 실패 기록. 자산 상태 불변.
+async fn record_job_failure(
+    state: &AppState,
+    job_id: Uuid,
+    kind: &'static str,
+    asset_id: Option<Uuid>,
     err: &anyhow::Error,
 ) -> AppResult<()> {
     let message = error_message(err, &state.config.data_dir);
     super::fail(&state.pool, job_id, &message).await?;
-    tracing::warn!(%asset_id, %job_id, error = ?err, "derivatives regeneration failed");
+    tracing::warn!(%job_id, kind, ?asset_id, error = ?err, "job failed");
     Ok(())
 }
 

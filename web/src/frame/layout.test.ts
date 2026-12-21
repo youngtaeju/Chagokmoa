@@ -17,6 +17,8 @@ function photo(
     dominant_color: null,
     local_date: '2026-12-19',
     memory: memory ? { kind: 'years', n: 1 } : null,
+    scene: id,
+    blurhash: null,
   }
 }
 const land = (id: string, memory = false) => photo(id, 400, 300, memory)
@@ -52,6 +54,23 @@ describe('toSlides', () => {
       true,
     )
     expect(ids(out)).toEqual([['s1'], ['s2'], ['u1']])
+  })
+
+  it('same_scene_is_not_paired', () => {
+    const a = { ...port('a'), scene: 's1' }
+    const b = { ...port('b'), scene: 's1' }
+    const c = { ...port('c'), scene: 's2' }
+    expect(ids(toSlides([a, b, c], true))).toEqual([['a', 'c'], ['b']])
+  })
+
+  it('missing_scene_pairs_as_before', () => {
+    // 옛 서버 응답. 타입과 달리 scene 없음.
+    const old = (id: string) =>
+      ({ ...port(id), scene: undefined }) as unknown as FramePhoto
+    expect(ids(toSlides([old('a'), old('b'), old('c')], true))).toEqual([
+      ['a', 'b'],
+      ['c'],
+    ])
   })
 
   it('does_not_mutate_input', () => {

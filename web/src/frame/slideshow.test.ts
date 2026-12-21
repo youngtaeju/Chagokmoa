@@ -797,6 +797,178 @@ describe('Slideshow', () => {
     })
   })
 
+  describe('fit', () => {
+    const HASH = 'LEHV6nWB2yk8pyo0adR*.7kCMdnj'
+    const wide = { width: 4000, height: 3000 }
+    const tall = { width: 3000, height: 4000 }
+    let drawn: number
+    let spies: { mockRestore: () => void }[]
+
+    const cells = () => [
+      ...show.el.querySelectorAll<HTMLElement>(
+        '.layer.top .cell:not([hidden])',
+      ),
+    ]
+    const fitOf = (cell: HTMLElement | undefined) => {
+      const style = cell?.querySelector('img')?.style
+      return [
+        style?.getPropertyValue('object-fit'),
+        style?.getPropertyValue('object-position'),
+      ]
+    }
+    const blurred = (cell: HTMLElement | undefined) => {
+      const canvas = cell?.querySelector<HTMLCanvasElement>('canvas.backdrop')
+      const shade = cell?.querySelector<HTMLElement>('.shade')
+      expect(canvas?.hidden).toBe(shade?.hidden)
+      return canvas?.hidden === false
+    }
+
+    beforeEach(() => {
+      drawn = 0
+      // jsdom 은 배치 계산 없음. 칸 크기는 frame.css 대로 화면을 보이는 칸 수로 나눔.
+      const rect = vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const W = window.innerWidth
+          const H = window.innerHeight
+          // 숨긴 요소 안(밤의 무대)은 크기 0.
+          if (this.closest('[hidden]'))
+            return { width: 0, height: 0 } as DOMRect
+          if (!this.classList.contains('cell'))
+            return { width: W, height: H } as DOMRect
+          const n = [...(this.parentElement?.children ?? [])].filter((el) =>
+            el.matches('.cell:not([hidden])'),
+          ).length
+          return (
+            W > H ? { width: W / n, height: H } : { width: W, height: H / n }
+          ) as DOMRect
+        })
+      // jsdom 은 canvas 미구현.
+      const ctx = {
+        createImageData: (w: number, h: number) => ({
+          data: new Uint8ClampedArray(w * h * 4),
+        }),
+        putImageData: () => {
+          drawn++
+        },
+      }
+      const canvas = vi
+        .spyOn(HTMLCanvasElement.prototype, 'getContext')
+        .mockReturnValue(ctx as unknown as RenderingContext)
+      spies = [rect, canvas]
+    })
+
+    afterEach(() => {
+      spies.forEach((spy) => {
+        spy.mockRestore()
+      })
+    })
+
+    it('small_crop_fills_the_cell', async () => {
+      respond = () =>
+        batch({ items: [framePhoto('a1', { ...wide, blurhash: HASH })] })
+      await start()
+      expect(fitOf(cells()[0])).toEqual(['cover', '50% 35%'])
+      expect(blurred(cells()[0])).toBe(false)
+    })
+
+    it('large_crop_shows_blurred_backdrop', async () => {
+      respond = () =>
+        batch({ items: [framePhoto('a1', { ...tall, blurhash: HASH })] })
+      await start()
+      expect(fitOf(cells()[0])).toEqual(['contain', ''])
+      expect(blurred(cells()[0])).toBe(true)
+      expect(drawn).toBe(1)
+    })
+
+    it('blur_fill_off_uses_color', async () => {
+      const photo = framePhoto('a1', {
+        ...tall,
+        blurhash: HASH,
+        dominant_color: '#ff8040',
+      })
+      respond = () => batch({ items: [photo] })
+      await start({ blur_fill: false })
+      expect(fitOf(cells()[0])).toEqual(['contain', ''])
+      expect(blurred(cells()[0])).toBe(false)
+      expect(cells()[0]?.style.backgroundColor).toBe('rgb(64, 32, 16)')
+      // 다음 상태 조회 때 지금 사진에도 반영
+      show.update(frameSettings({ blur_fill: true }), 'ko')
+      expect(blurred(cells()[0])).toBe(true)
+      show.update(frameSettings({ blur_fill: false }), 'ko')
+      expect(blurred(cells()[0])).toBe(false)
+    })
+
+    it('bad_blurhash_falls_back_to_color', async () => {
+      // 정사각형이라 짝 없이 contain
+      const square = { width: 1000, height: 1000 }
+      const old = { ...framePhoto('a2', square), blurhash: undefined }
+      respond = () =>
+        batch({
+          items: [
+            framePhoto('a1', {
+              ...tall,
+              blurhash: 'x',
+              dominant_color: '#ff8040',
+            }),
+            old as unknown as FramePhoto,
+          ],
+        })
+      await start()
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(fitOf(cells()[0])).toEqual(['contain', ''])
+      expect(blurred(cells()[0])).toBe(false)
+      expect(cells()[0]?.style.backgroundColor).toBe('rgb(64, 32, 16)')
+      // 옛 서버 응답(blurhash 없음)
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['a2'])
+      expect(blurred(cells()[0])).toBe(false)
+    })
+
+    it('fit_follows_resize', async () => {
+      respond = () =>
+        batch({ items: [framePhoto('a1', { ...wide, blurhash: HASH })] })
+      await start()
+      expect(fitOf(cells()[0])).toEqual(['cover', '50% 35%'])
+      window.innerWidth = 800
+      window.innerHeight = 1280
+      window.dispatchEvent(new Event('resize'))
+      expect(fitOf(cells()[0])).toEqual(['contain', ''])
+      expect(blurred(cells()[0])).toBe(true)
+    })
+
+    it('night_change_applies_when_the_night_ends', async () => {
+      respond = () =>
+        batch({ items: [framePhoto('a1', { ...tall, blurhash: HASH })] })
+      await start({ night_enabled: true, blur_fill: false })
+      expect(blurred(cells()[0])).toBe(false)
+      clock.sync('2026-12-19T13:00:00Z', 540)
+      show.unreachable()
+      expect(stageHidden()).toBe(true)
+      // 밤에는 칸 크기 0 이라 그대로
+      show.update(frameSettings({ night_enabled: true, blur_fill: true }), 'ko')
+      clock.sync('2026-12-19T22:00:00Z', 540)
+      show.unreachable()
+      // 다음 사진을 기다리지 않고
+      expect(stageHidden()).toBe(false)
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(blurred(cells()[0])).toBe(true)
+    })
+
+    it('paired_photos_fit_their_half', async () => {
+      respond = () =>
+        batch({
+          items: [framePhoto('p1', tall), framePhoto('p2', tall)],
+        })
+      await start()
+      expect(shownIds(show.el)).toEqual(['p1', 'p2'])
+      expect(cells().map(fitOf)).toEqual([
+        ['cover', '50% 35%'],
+        ['cover', '50% 35%'],
+      ])
+    })
+  })
+
   it('stop_ignores_late_decode_and_batch', async () => {
     await start()
     let done: () => void = () => undefined

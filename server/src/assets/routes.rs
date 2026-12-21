@@ -12,7 +12,7 @@ use crate::{
     error::{AppError, AppResult, ErrorBody},
     jobs::{self, Job},
     request::{Json as ReqJson, Path, Query},
-    settings,
+    scenes, settings,
     state::AppState,
     users::Role,
 };
@@ -204,6 +204,14 @@ async fn patch_asset(
     }
     let caption = caption.map(|c| Some(c).filter(|c| !c.is_empty()));
     let mut tx = state.pool.begin().await?;
+    // 사진 촬영 시각이 바뀌면 옛 날짜와 새 날짜 다시 묶기.
+    let moved = match body.taken_at {
+        Some(new) => queries::photo_taken_at(&mut *tx, id)
+            .await?
+            .filter(|old| *old != new)
+            .map(|old| [old, new]),
+        None => None,
+    };
     if !queries::update_meta(&mut *tx, id, caption, body.taken_at).await? {
         return Err(AppError::NotFound("asset.notFound"));
     }
@@ -211,6 +219,11 @@ async fn patch_asset(
         .await?
         .ok_or(AppError::NotFound("asset.notFound"))?;
     tx.commit().await?;
+    if let Some(times) = moved
+        && let Err(err) = scenes::regroup_at(&state.pool, &times).await
+    {
+        tracing::warn!(%err, asset_id = %id, "scene regroup failed");
+    }
     Ok(Json(asset))
 }
 

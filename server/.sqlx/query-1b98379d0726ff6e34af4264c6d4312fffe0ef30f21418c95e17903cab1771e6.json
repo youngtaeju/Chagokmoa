@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH cleared AS (DELETE FROM jobs WHERE kind = $2 AND status = 'failed')\n         INSERT INTO jobs (id, kind, payload)\n         SELECT $1, $2, $3\n         WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $2 AND status = 'queued')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b98379d0726ff6e34af4264c6d4312fffe0ef30f21418c95e17903cab1771e6"
+}
