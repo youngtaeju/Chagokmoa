@@ -81,10 +81,14 @@ body {
   inset: 0;
 }
 
+/* 두 장 사이 얇은 검은 틈. 숨긴 칸은 flex 항목이 아니라 한 장이면 틈 없음.
+   배경은 틈 자리용. 칸처럼 층 전체를 가려 전환 중 아래층이 비치지 않음. */
 .layer {
   position: absolute;
   inset: 0;
   display: flex;
+  gap: 0.6vmin;
+  background: #000;
 }
 
 .layer.enter {

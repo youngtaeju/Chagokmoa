@@ -831,6 +831,9 @@ describe('Slideshow', () => {
         .mockImplementation(function (this: Element) {
           const W = window.innerWidth
           const H = window.innerHeight
+          // 숨긴 요소 안(밤의 무대)은 크기 0.
+          if (this.closest('[hidden]'))
+            return { width: 0, height: 0 } as DOMRect
           if (!this.classList.contains('cell'))
             return { width: W, height: H } as DOMRect
           const n = [...(this.parentElement?.children ?? [])].filter((el) =>
@@ -931,6 +934,24 @@ describe('Slideshow', () => {
       window.innerHeight = 1280
       window.dispatchEvent(new Event('resize'))
       expect(fitOf(cells()[0])).toEqual(['contain', ''])
+      expect(blurred(cells()[0])).toBe(true)
+    })
+
+    it('night_change_applies_when_the_night_ends', async () => {
+      respond = () =>
+        batch({ items: [framePhoto('a1', { ...tall, blurhash: HASH })] })
+      await start({ night_enabled: true, blur_fill: false })
+      expect(blurred(cells()[0])).toBe(false)
+      clock.sync('2026-12-19T13:00:00Z', 540)
+      show.unreachable()
+      expect(stageHidden()).toBe(true)
+      // 밤에는 칸 크기 0 이라 그대로
+      show.update(frameSettings({ night_enabled: true, blur_fill: true }), 'ko')
+      clock.sync('2026-12-19T22:00:00Z', 540)
+      show.unreachable()
+      // 다음 사진을 기다리지 않고
+      expect(stageHidden()).toBe(false)
+      expect(shownIds(show.el)).toEqual(['a1'])
       expect(blurred(cells()[0])).toBe(true)
     })
 

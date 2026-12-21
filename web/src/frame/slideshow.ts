@@ -346,8 +346,13 @@ export class Slideshow {
     if (night === this.night) return
     this.night = night
     this.stage.hidden = night
-    if (night) this.pause()
-    else void this.advance()
+    if (night) {
+      this.pause()
+      return
+    }
+    // 밤 동안 크기 0 이라 건너뛴 회전, 설정 변경 반영.
+    this.refit()
+    void this.advance()
   }
 
   // 서버에 다시 닿음. 미뤄 둔 묶음 요청과 사진 확인을 기다리지 않고 진행.
