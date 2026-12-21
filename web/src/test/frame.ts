@@ -39,6 +39,7 @@ export function frameSettings(
     night_start: '22:00',
     scope: 'all',
     show_info: true,
+    blur_fill: true,
     ...over,
   }
 }

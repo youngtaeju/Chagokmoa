@@ -2030,6 +2030,8 @@ export interface components {
             album_id: string | null;
             /** @description `babies` 일 때 1개 이상. 그 밖에는 빈 목록. 삭제된 아기는 빠짐. */
             baby_ids: string[];
+            /** @description 여백을 같은 사진의 흐린 모습으로 채움. 끄면 대표 색. 생략 시 `true`(옛 관리 화면 호환). */
+            blur_fill: boolean;
             /**
              * Format: int32
              * @description 10, 30, 60, 300 중 하나.

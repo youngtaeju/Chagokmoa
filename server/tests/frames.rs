@@ -60,6 +60,7 @@ fn settings_body() -> Value {
         "night_start": "21:30",
         "night_end": "06:15",
         "show_info": false,
+        "blur_fill": true,
     })
 }
 
@@ -468,6 +469,46 @@ async fn deleted_targets_keep_scope(pool: PgPool) {
     let state: Value = device.get("/api/frame/state").await.json();
     assert_eq!(state["settings"]["scope"], "babies");
     assert_eq!(state["settings"]["baby_ids"], json!([]));
+}
+
+#[sqlx::test]
+async fn blur_fill_defaults_on_and_saves(pool: PgPool) {
+    let (owner, _) = server_as(&pool, "mom", Role::Owner).await;
+    let (device, frame) = connected(&pool, &owner, "거실").await;
+    let id = frame["id"].as_str().expect("id");
+    assert_eq!(frame["settings"]["blur_fill"], true);
+    let state: Value = device.get("/api/frame/state").await.json();
+    assert_eq!(state["settings"]["blur_fill"], true);
+
+    let res = patch(&owner, id, with(json!({ "blur_fill": false }))).await;
+    res.assert_status_ok();
+    assert_eq!(res.json::<Value>()["settings"]["blur_fill"], false);
+    let list: Value = owner.get("/api/frames").await.json();
+    assert_eq!(list["frames"][0]["settings"]["blur_fill"], false);
+    let state: Value = device.get("/api/frame/state").await.json();
+    assert_eq!(state["settings"]["blur_fill"], false);
+}
+
+/// 옛 관리 화면은 `blur_fill` 을 보내지 않음.
+#[sqlx::test]
+async fn settings_without_blur_fill_are_accepted(pool: PgPool) {
+    let (owner, _) = server_as(&pool, "mom", Role::Owner).await;
+    let (device, frame) = connected(&pool, &owner, "거실").await;
+    let id = frame["id"].as_str().expect("id");
+    patch(&owner, id, with(json!({ "blur_fill": false })))
+        .await
+        .assert_status_ok();
+
+    let mut body = with(json!({}));
+    body["settings"]
+        .as_object_mut()
+        .expect("settings")
+        .remove("blur_fill");
+    let res = patch(&owner, id, body).await;
+    res.assert_status_ok();
+    assert_eq!(res.json::<Value>()["settings"]["blur_fill"], true);
+    let state: Value = device.get("/api/frame/state").await.json();
+    assert_eq!(state["settings"]["blur_fill"], true);
 }
 
 #[sqlx::test]

@@ -27,6 +27,7 @@ struct Row {
     night_start: String,
     night_end: String,
     show_info: bool,
+    blur_fill: bool,
     created_at: DateTime<Utc>,
     last_seen_at: DateTime<Utc>,
 }
@@ -46,6 +47,7 @@ impl From<Row> for Frame {
                 night_start: r.night_start,
                 night_end: r.night_end,
                 show_info: r.show_info,
+                blur_fill: r.blur_fill,
             },
             created_at: r.created_at,
             last_seen_at: r.last_seen_at,
@@ -67,7 +69,7 @@ async fn select(
                   f.album_id, f.interval_seconds, f.night_enabled,
                   to_char(f.night_start, 'HH24:MI') AS "night_start!",
                   to_char(f.night_end, 'HH24:MI') AS "night_end!",
-                  f.show_info, f.created_at, f.last_seen_at
+                  f.show_info, f.blur_fill, f.created_at, f.last_seen_at
            FROM frames f
            WHERE f.approved_at IS NOT NULL
              AND ($1::uuid IS NULL OR f.id = $1)
@@ -292,7 +294,7 @@ pub async fn update(
         sqlx::query!(
             "UPDATE frames
              SET scope = $2, album_id = $3, interval_seconds = $4, night_enabled = $5,
-                 night_start = $6, night_end = $7, show_info = $8
+                 night_start = $6, night_end = $7, show_info = $8, blur_fill = $9
              WHERE id = $1",
             id,
             s.scope as FrameScope,
@@ -302,6 +304,7 @@ pub async fn update(
             s.night_start,
             s.night_end,
             s.show_info,
+            s.blur_fill,
         )
         .execute(&mut *tx)
         .await?;

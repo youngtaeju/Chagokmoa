@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE frames\n             SET scope = $2, album_id = $3, interval_seconds = $4, night_enabled = $5,\n                 night_start = $6, night_end = $7, show_info = $8\n             WHERE id = $1",
+  "query": "UPDATE frames\n             SET scope = $2, album_id = $3, interval_seconds = $4, night_enabled = $5,\n                 night_start = $6, night_end = $7, show_info = $8, blur_fill = $9\n             WHERE id = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -23,10 +23,11 @@
         "Bool",
         "Time",
         "Time",
+        "Bool",
         "Bool"
       ]
     },
     "nullable": []
   },
-  "hash": "9b02eee50152585890249f6532a8bc75395f6887a7caef9faeee0a0a5a081943"
+  "hash": "52db3709cfb2309df16405506f7464ba7f0ca1b1cf2e828bc3af2746ecdb299a"
 }

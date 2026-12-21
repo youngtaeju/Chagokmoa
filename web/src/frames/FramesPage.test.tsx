@@ -42,6 +42,7 @@ function frameFixture(over: Partial<Frame> = {}): Frame {
       night_start: '22:00',
       night_end: '07:00',
       show_info: true,
+      blur_fill: true,
     },
     ...over,
   }
@@ -180,6 +181,7 @@ describe('frame list and editor', () => {
             night_start: '22:00',
             night_end: '07:00',
             show_info: true,
+            blur_fill: true,
           },
         },
       ])
@@ -188,6 +190,26 @@ describe('frame list and editor', () => {
       expect(
         screen.getByRole('button', { name: ko.common.save }),
       ).toBeDisabled()
+    })
+  })
+
+  it('blur_fill_switch_saves', async () => {
+    const bodies: unknown[] = []
+    const frame = frameFixture()
+    const { user } = renderFrames([frame], {
+      'PATCH /api/frames/00000000-0000-4000-8000-0000000000f1': async (req) => {
+        const body = (await req.json()) as { settings: Frame['settings'] }
+        bodies.push(body.settings)
+        return json(200, { ...frame, settings: body.settings })
+      },
+    })
+    await open(user)
+    const blur = screen.getByRole('switch', { name: ko.frames.blurFill })
+    expect(blur).toBeChecked()
+    await user.click(blur)
+    await user.click(screen.getByRole('button', { name: ko.common.save }))
+    await waitFor(() => {
+      expect(bodies).toMatchObject([{ blur_fill: false, show_info: true }])
     })
   })
 

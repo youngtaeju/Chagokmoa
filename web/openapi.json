@@ -9241,7 +9241,8 @@
           "night_enabled",
           "night_start",
           "night_end",
-          "show_info"
+          "show_info",
+          "blur_fill"
         ],
         "properties": {
           "album_id": {
@@ -9259,6 +9260,10 @@
               "format": "uuid"
             },
             "description": "`babies` 일 때 1개 이상. 그 밖에는 빈 목록. 삭제된 아기는 빠짐."
+          },
+          "blur_fill": {
+            "type": "boolean",
+            "description": "여백을 같은 사진의 흐린 모습으로 채움. 끄면 대표 색. 생략 시 `true`(옛 관리 화면 호환)."
           },
           "interval_seconds": {
             "type": "integer",

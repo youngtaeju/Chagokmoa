@@ -965,6 +965,8 @@
     "nightEnd": "Back on at",
     "showInfo": "Show info on screen",
     "showInfoHint": "Shows the date and time, baby's name and age, and \"1 year ago today\". When off, the screen is black while photos are off at night.",
+    "blurFill": "Blur the margins",
+    "blurFillHint": "When a photo is narrower or shorter than the screen, fill the leftover space with a blurred copy of the photo. When off, it is filled with the photo's main color.",
     "saved": "Frame settings saved",
     "disconnect": "Disconnect",
     "disconnectTitle": "Disconnect this frame?",

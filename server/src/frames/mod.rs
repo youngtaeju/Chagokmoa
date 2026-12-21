@@ -48,6 +48,14 @@ pub struct FrameSettings {
     /// `HH:MM`, 인스턴스 시간대. 화면을 다시 켜는 시각.
     pub night_end: String,
     pub show_info: bool,
+    /// 여백을 같은 사진의 흐린 모습으로 채움. 끄면 대표 색. 생략 시 `true`(옛 관리 화면 호환).
+    #[serde(default = "default_blur_fill")]
+    #[schema(required = true)]
+    pub blur_fill: bool,
+}
+
+fn default_blur_fill() -> bool {
+    true
 }
 
 /// 관리 화면용 승인된 액자.
@@ -70,6 +78,7 @@ pub struct ValidSettings {
     pub night_start: NaiveTime,
     pub night_end: NaiveTime,
     pub show_info: bool,
+    pub blur_fill: bool,
 }
 
 /// 앞뒤 공백 제거 후 1~50자. 위반 시 400 `frame.nameInvalid`.
@@ -124,6 +133,7 @@ impl FrameSettings {
             night_start,
             night_end,
             show_info: self.show_info,
+            blur_fill: self.blur_fill,
         })
     }
 }
@@ -142,6 +152,7 @@ mod tests {
             night_start: "22:00".into(),
             night_end: "07:00".into(),
             show_info: true,
+            blur_fill: true,
         }
     }
 

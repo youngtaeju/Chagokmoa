@@ -1486,6 +1486,16 @@ test('frame_pair_and_slideshow', async ({
     await expect(frame.locator('.info:visible')).toHaveCount(0)
     await expect(frame.locator('.clock')).toBeHidden()
 
+    // 여백 흐리게 채우기 끔은 관리 화면 새로 고침 뒤에도 유지.
+    const blur = owner.getByRole('switch', { name: '여백 흐리게 채우기' })
+    await expect(blur).toBeChecked()
+    await blur.click()
+    await save()
+    await owner.reload()
+    await owner.getByRole('button', { name: '거실 액자' }).last().click()
+    await expect(blur).not.toBeChecked()
+    await expect(info).not.toBeChecked()
+
     // 하루 종일 밤. 사진 없이 시계만.
     await info.click()
     await owner.getByRole('switch', { name: '밤에 사진 끄기' }).click()
