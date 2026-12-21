@@ -5,6 +5,7 @@ pub mod locks;
 pub mod orphans;
 pub mod process;
 pub mod regen;
+pub mod signature;
 pub mod sniff;
 pub mod storage;
 pub mod video;
