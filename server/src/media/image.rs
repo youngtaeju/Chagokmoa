@@ -34,8 +34,8 @@ pub const MAX_IMAGE_PIXELS: u64 = 210_000_000;
 const DECODE_MAX_ALLOC: u64 = MAX_IMAGE_PIXELS * 4 + 64 * 1024 * 1024;
 
 const THUMB_LONG: u32 = 400;
-const PREVIEW_LONG: u32 = 1600;
-const LARGE_LONG: u32 = 2560;
+pub const PREVIEW_LONG: u32 = 1600;
+pub const LARGE_LONG: u32 = 2560;
 const THUMB_QUALITY: f32 = 75.0;
 const PREVIEW_QUALITY: f32 = 80.0;
 const LARGE_QUALITY: f32 = 80.0;
@@ -257,7 +257,7 @@ pub fn render(img: &RgbImage, out_dir: &Path, avif: bool) -> anyhow::Result<Rend
 }
 
 /// 긴 변 `long` 이하로 Lanczos3 축소. 이미 작으면 그대로.
-fn shrink<'a>(
+pub fn shrink<'a>(
     resizer: &mut Resizer,
     src: &'a RgbImage,
     long: u32,
