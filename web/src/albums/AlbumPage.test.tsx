@@ -1,11 +1,13 @@
 import { onlineManager } from '@tanstack/react-query'
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
   waitFor,
   within,
 } from '@testing-library/react'
+import { toast } from 'sonner'
 import {
   afterEach,
   beforeEach,
@@ -43,6 +45,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  toast.dismiss()
   cleanup()
   uploadStore.reset()
   add.mockReset()
@@ -85,6 +88,63 @@ function setup({
     ...extra,
   })
   return { ...renderApp(`/albums/${ID}`), counts }
+}
+
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from }, (_, i) => `p${String(from + i)}`)
+
+// n장 앨범과 올린 사진 목록, 담기와 빼기 요청 기록. respond: 몇 번째 요청(1부터)인지에 따른 응답. 없으면 성공.
+function setupMany(
+  n: number,
+  respond: (nth: number) => Response | undefined = () => undefined,
+) {
+  const added: string[][] = []
+  const removed: string[][] = []
+  const receive = (sent: string[][]) => async (req: Request) => {
+    sent.push(((await req.json()) as { asset_ids: string[] }).asset_ids)
+    return respond(sent.length) ?? json(204, null)
+  }
+  const page = { items: range(0, n).map(photo), next_cursor: null }
+  const app = setup({
+    page,
+    extra: {
+      'GET /api/assets': () => json(200, page),
+      [`POST /api/albums/${ID}/assets`]: receive(added),
+      [`POST /api/albums/${ID}/assets/remove`]: receive(removed),
+    },
+  })
+  return { ...app, added, removed }
+}
+
+// 타일 전부 누르기. 한 act 로 묶어 다시 그리기 한 번.
+function pressAll(container: HTMLElement) {
+  const tiles = container.querySelectorAll<HTMLElement>('button[aria-pressed]')
+  act(() => {
+    for (const tile of tiles) tile.click()
+  })
+}
+
+async function addAll(user: ReturnType<typeof setup>['user'], n: number) {
+  await user.click(
+    await screen.findByRole('button', { name: ko.albums.addPhotos }),
+  )
+  await user.click(
+    await screen.findByRole('button', { name: ko.albums.pickUploaded }),
+  )
+  pressAll(await screen.findByRole('group', { name: ko.stories.pickGrid }))
+  fireEvent.click(screen.getByText(`${String(n)}장 고르기`))
+}
+
+async function removeAll(user: ReturnType<typeof setup>['user'], n: number) {
+  await user.click(
+    await screen.findByRole('button', { name: ko.albums.select }),
+  )
+  pressAll(screen.getByRole('list', { name: ko.albums.photoGrid }))
+  fireEvent.click(screen.getByText(`앨범에서 빼기 (${String(n)})`))
+}
+
+function toasts() {
+  return [...document.querySelectorAll('[data-sonner-toast]')]
 }
 
 function grid() {
@@ -333,6 +393,79 @@ describe('AlbumPage', () => {
     ).toBeInTheDocument()
     expect(grid().getAllByRole('link')).toHaveLength(3)
   })
+
+  it('add_splits_requests', async () => {
+    const { user, added } = setupMany(1001)
+    await addAll(user, 1001)
+    expect(await screen.findByText('1001개를 담았어요')).toBeInTheDocument()
+    expect(added).toEqual([range(0, 500), range(500, 1000), range(1000, 1001)])
+    expect(toasts()).toHaveLength(1)
+  })
+
+  it('remove_splits_requests', async () => {
+    const { user, removed } = setupMany(501)
+    await removeAll(user, 501)
+    expect(await screen.findByText('501개를 뺐어요')).toBeInTheDocument()
+    expect(removed).toEqual([range(0, 500), range(500, 501)])
+    expect(toasts()).toHaveLength(1)
+    // 고르기 모드 끝.
+    expect(await screen.findByText(ko.albums.select)).toBeInTheDocument()
+  })
+
+  // 중간 실패: 남은 묶음은 안 보내고, 앞에서 반영된 만큼 다시 조회.
+  it.each(['add', 'remove'] as const)(
+    '%s_failure_stops_and_refetches',
+    async (action) => {
+      const { user, counts, queryClient, ...sent } = setupMany(1001, (nth) =>
+        nth === 2 ? apiError(400, 'request.invalidBody') : undefined,
+      )
+      await screen.findByRole('button', { name: ko.albums.select })
+      const before = { ...counts }
+      queryClient.setQueryData(assetKey('p0'), assetFixture('p0'))
+      await (action === 'add' ? addAll : removeAll)(user, 1001)
+      expect(
+        await screen.findByText(ko.errors.request.invalidBody),
+      ).toBeInTheDocument()
+      expect(action === 'add' ? sent.added : sent.removed).toEqual([
+        range(0, 500),
+        range(500, 1000),
+      ])
+      expect(toasts()).toHaveLength(1)
+      expect(queryClient.getQueryState(assetKey('p0'))?.isInvalidated).toBe(
+        true,
+      )
+      await waitFor(() => {
+        expect(counts).toEqual({
+          album: before.album + 1,
+          list: before.list + 1,
+        })
+      })
+      // 빼기는 고르기 모드와 선택 유지.
+      if (action === 'remove')
+        expect(screen.getByText('앨범에서 빼기 (1001)')).toBeEnabled()
+    },
+  )
+
+  // 반영된 묶음이 없으면 다시 조회하지 않음.
+  it.each(['add', 'remove'] as const)(
+    '%s_first_failure_keeps_cache',
+    async (action) => {
+      const { user, counts, queryClient } = setupMany(2, () =>
+        apiError(400, 'request.invalidBody'),
+      )
+      await screen.findByRole('button', { name: ko.albums.select })
+      const before = { ...counts }
+      queryClient.setQueryData(assetKey('p0'), assetFixture('p0'))
+      await (action === 'add' ? addAll : removeAll)(user, 2)
+      expect(
+        await screen.findByText(ko.errors.request.invalidBody),
+      ).toBeInTheDocument()
+      expect(queryClient.getQueryState(assetKey('p0'))?.isInvalidated).toBe(
+        false,
+      )
+      expect(counts).toEqual(before)
+    },
+  )
 
   it('rename_and_delete', async () => {
     let album = albumFixture(ID)
