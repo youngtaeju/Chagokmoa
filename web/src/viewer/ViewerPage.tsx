@@ -38,6 +38,7 @@ import {
 } from '@/components/ui/sheet'
 import { useFavorites } from '@/favorites/useFavorites'
 import { ageParts } from '@/feed/dayMeta'
+import { excludedKey, useExclude, useInclude } from '@/frames/useExcluded'
 import { errorMessage } from '@/i18n'
 import { useMediaQuery, WIDE } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
@@ -400,11 +401,12 @@ export function ViewerPage() {
       ),
     onSuccess: (a) => {
       applyAsset(qc, a)
-      // 휴지통 사진은 즐겨찾기 목록, 이야기와 마일스톤 사진(아기 화면 타임라인 포함)에서 빠짐. 이동과 복구 모두 다시 조회.
+      // 휴지통 사진은 즐겨찾기 목록, 이야기와 마일스톤 사진(아기 화면 타임라인 포함), 액자 제외 목록에서 빠짐. 이동과 복구 모두 다시 조회.
       void qc.invalidateQueries({ queryKey: favoritesKey })
       void qc.invalidateQueries({ queryKey: ['story'] })
       void qc.invalidateQueries({ queryKey: ['milestone'] })
       void qc.invalidateQueries({ queryKey: milestonesKeyRoot })
+      void qc.invalidateQueries({ queryKey: excludedKey })
       toast(t('viewer.restored'))
     },
     onError: (e) => {
@@ -424,6 +426,7 @@ export function ViewerPage() {
       void qc.invalidateQueries({ queryKey: ['story'] })
       void qc.invalidateQueries({ queryKey: ['milestone'] })
       void qc.invalidateQueries({ queryKey: milestonesKeyRoot })
+      void qc.invalidateQueries({ queryKey: excludedKey })
       // 떠나는 항목이라 즉시 재조회 안 함.
       void qc.invalidateQueries({
         queryKey: assetKey(assetId),
@@ -501,6 +504,9 @@ export function ViewerPage() {
       if (!isLogoutError(e)) toast.error(errorMessage(t, e))
     },
   })
+
+  const exclude = useExclude()
+  const include = useInclude()
 
   const retryProps = {
     onRetry:
@@ -732,6 +738,18 @@ export function ViewerPage() {
                         }
                       : null,
                   removing: removeFromAlbum.isPending,
+                }
+              : null
+          }
+          frames={
+            canEdit && detail?.kind === 'photo' && !detail.deleted_at
+              ? {
+                  excluded: detail.frame_excluded,
+                  pending: exclude.isPending || include.isPending,
+                  onToggle: () => {
+                    if (detail.frame_excluded) include.mutate([detail.id])
+                    else exclude.mutate({ ids: [detail.id] })
+                  },
                 }
               : null
           }

@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Asset, AssetSummary, Baby, Role } from '@/api/types'
 import { initI18n } from '@/i18n'
@@ -36,6 +37,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  // sonner 는 모듈 상태라 남은 알림이 다음 테스트 화면에 다시 뜸.
+  toast.dismiss()
 })
 
 type Routes = Parameters<typeof mockFetch>[0]
@@ -1699,6 +1702,7 @@ describe('ViewerPage', () => {
       ko.albums.addTo,
       ko.albums.setCover,
       ko.albums.removeFromAlbum,
+      ko.frames.exclude,
       ko.viewer.editTakenAt,
       ko.viewer.trash,
     ])
@@ -1716,6 +1720,7 @@ describe('ViewerPage', () => {
     ).toEqual([
       ko.viewer.downloadOriginal,
       ko.albums.addTo,
+      ko.frames.exclude,
       ko.viewer.editTakenAt,
       ko.viewer.trash,
     ])
@@ -2035,7 +2040,217 @@ describe('ViewerPage', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(router.state.location.pathname).toBe('/photos/c')
   })
+
+  it('exclude_from_frames_toggles_menu', async () => {
+    const server = frameRoutes(['a'])
+    const { router, user } = renderViewer({
+      path: '/photos/a',
+      ids: ['a', 'b'],
+      extra: server.routes,
+    })
+    await clickMenuWhenReady(user, ko.frames.exclude)
+    expect(await screen.findByText(ko.frames.excluded)).toBeInTheDocument()
+    expect(server.calls).toEqual([['exclude', ['a']]])
+    expect(screen.queryByRole('button', { name: SIMILAR })).toBeNull()
+    // 보던 사진 그대로.
+    expect(router.state.location.pathname).toBe('/photos/a')
+
+    await waitFor(() => {
+      expect(server.detailCalls.a).toBe(2)
+    })
+    await clickMenu(user, ko.frames.include)
+    expect(await screen.findByText(ko.frames.included)).toBeInTheDocument()
+    expect(server.calls).toEqual([
+      ['exclude', ['a']],
+      ['include', ['a']],
+    ])
+    expect(await frameMenuItem(user)).toHaveTextContent(ko.frames.exclude)
+  })
+
+  it('similar_action_after_navigation', async () => {
+    const server = frameRoutes(['a', 'b'], ['x', 'y'])
+    const { router, user } = renderViewer({
+      path: '/photos/a',
+      ids: ['a', 'b'],
+      extra: server.routes,
+    })
+    await clickMenuWhenReady(user, ko.frames.exclude)
+    const similar = await screen.findByRole('button', {
+      name: '비슷한 사진 2장도 제외',
+    })
+    await user.click(screen.getByRole('button', { name: ko.viewer.next }))
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/photos/b')
+    })
+    // sonner 의 pointerdown 이 jsdom 미구현 setPointerCapture 호출. click 만 발생.
+    fireEvent.click(similar)
+    expect(
+      await screen.findByText('비슷한 사진 2장도 액자에서 제외했어요'),
+    ).toBeInTheDocument()
+    expect(server.calls).toEqual([
+      ['exclude', ['a']],
+      ['exclude', ['x', 'y']],
+    ])
+    expect(await frameMenuItem(user)).toHaveTextContent(ko.frames.exclude)
+  })
+
+  it('similar_action_after_close', async () => {
+    const server = frameRoutes(['a'], ['x', 'y'])
+    const { router, user } = renderViewer({
+      path: '/photos/a',
+      ids: ['a'],
+      extra: server.routes,
+    })
+    await clickMenuWhenReady(user, ko.frames.exclude)
+    const similar = await screen.findByRole('button', { name: SIMILAR })
+    await user.click(screen.getByRole('button', { name: ko.common.close }))
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/')
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: ko.viewer.more })).toBeNull()
+    })
+    fireEvent.click(similar)
+    expect(
+      await screen.findByText('비슷한 사진 2장도 액자에서 제외했어요'),
+    ).toBeInTheDocument()
+    expect(server.calls).toEqual([
+      ['exclude', ['a']],
+      ['exclude', ['x', 'y']],
+    ])
+  })
+
+  it.each<[string, Role, Partial<Asset>]>([
+    ['family', 'family', {}],
+    ['video', 'guardian', { kind: 'video' }],
+    ['trashed', 'guardian', { deleted_at: '2024-05-11T00:00:00Z' }],
+  ])('exclude_menu_hidden_when_not_applicable %s', async (_, role, over) => {
+    for (const frame_excluded of [false, true]) {
+      const { user } = renderViewer({
+        path: '/photos/a',
+        ids: ['a'],
+        role,
+        assets: { a: assetFixture('a', { ...over, frame_excluded }) },
+      })
+      await screen.findByRole('button', { name: ko.viewer.info })
+      await user.click(screen.getByRole('button', { name: ko.viewer.more }))
+      const menu = within(await screen.findByRole('menu'))
+      expect(
+        menu.getByRole('menuitem', { name: ko.viewer.downloadOriginal }),
+      ).toBeInTheDocument()
+      expect(menu.queryByRole('menuitem', { name: FRAME_MENU })).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('exclude_menu_blocked_offline_and_pending', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    // 등록 안 된 POST 가 나가면 테스트 실패.
+    const offline = renderViewer({ path: '/photos/a', ids: ['a'] })
+    await screen.findByRole('button', { name: ko.viewer.info })
+    let item = await frameMenuItem(offline.user)
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    await offline.user.click(item)
+    cleanup()
+    onLine.mockReturnValue(true)
+
+    let calls = 0
+    let detailCalls = 0
+    let respond: (r: Response) => void = () => undefined
+    const { user } = renderViewer({
+      path: '/photos/a',
+      ids: ['a'],
+      extra: {
+        // 재조회는 응답 없음. 메뉴 전환이 재조회를 기다리지 않는지 확인용.
+        'GET /api/assets/a': () => {
+          detailCalls += 1
+          return detailCalls === 1
+            ? json(200, assetFixture('a'))
+            : new Promise<Response>(() => undefined)
+        },
+        'POST /api/frames/excluded': () => {
+          calls += 1
+          return new Promise<Response>((r) => {
+            respond = r
+          })
+        },
+      },
+    })
+    await clickMenuWhenReady(user, ko.frames.exclude)
+    await waitFor(() => {
+      expect(calls).toBe(1)
+    })
+    item = await frameMenuItem(user)
+    // 응답 전에는 문구 그대로.
+    expect(item).toHaveTextContent(ko.frames.exclude)
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    await user.click(item)
+    expect(calls).toBe(1)
+    await user.keyboard('{Escape}')
+    respond(json(200, { similar_ids: [] }))
+    expect(await screen.findByText(ko.frames.excluded)).toBeInTheDocument()
+    item = await frameMenuItem(user)
+    expect(item).toHaveTextContent(ko.frames.include)
+    expect(item).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('exclude_failure_keeps_state', async () => {
+    const { user } = renderViewer({
+      path: '/photos/a',
+      ids: ['a'],
+      extra: {
+        'POST /api/frames/excluded': () => apiError(404, 'asset.notFound'),
+      },
+    })
+    await clickMenuWhenReady(user, ko.frames.exclude)
+    expect(
+      await screen.findByText(ko.errors.asset.notFound),
+    ).toBeInTheDocument()
+    const item = await frameMenuItem(user)
+    expect(item).toHaveTextContent(ko.frames.exclude)
+    expect(item).not.toHaveAttribute('aria-disabled')
+  })
 })
+
+const SIMILAR = /비슷한 사진/
+const FRAME_MENU = /액자/
+
+// 제외 상태를 기억하는 서버. similar: 첫 제외 응답의 비슷한 사진.
+function frameRoutes(ids: string[], similar: string[] = []) {
+  const excluded = new Set<string>()
+  const calls: [string, string[]][] = []
+  const detailCalls: Record<string, number> = {}
+  const routes: Routes = {
+    'POST /api/frames/excluded': async (req) => {
+      const { asset_ids } = (await req.json()) as { asset_ids: string[] }
+      calls.push(['exclude', asset_ids])
+      asset_ids.forEach((id) => excluded.add(id))
+      return json(200, {
+        similar_ids: similar.filter((id) => !excluded.has(id)),
+      })
+    },
+    'POST /api/frames/excluded/remove': async (req) => {
+      const { asset_ids } = (await req.json()) as { asset_ids: string[] }
+      calls.push(['include', asset_ids])
+      asset_ids.forEach((id) => excluded.delete(id))
+      return json(204, null)
+    },
+  }
+  for (const id of ids) {
+    routes[`GET /api/assets/${id}`] = () => {
+      detailCalls[id] = (detailCalls[id] ?? 0) + 1
+      return json(200, assetFixture(id, { frame_excluded: excluded.has(id) }))
+    }
+  }
+  return { routes, calls, detailCalls }
+}
+
+async function frameMenuItem(user: ReturnType<typeof renderViewer>['user']) {
+  await user.click(screen.getByRole('button', { name: ko.viewer.more }))
+  return within(await screen.findByRole('menu')).findByRole('menuitem', {
+    name: FRAME_MENU,
+  })
+}
 
 const ALBUM = '00000000-0000-4000-8000-0000000000a1'
 

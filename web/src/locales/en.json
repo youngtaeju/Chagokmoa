@@ -971,7 +971,15 @@
     "disconnect": "Disconnect",
     "disconnectTitle": "Disconnect this frame?",
     "disconnectConfirm": "This frame won't show photos again until you enter a new code.",
-    "disconnected": "Frame disconnected"
+    "disconnected": "Frame disconnected",
+    "exclude": "Hide from frames",
+    "include": "Show on frames again",
+    "excluded": "Hidden from frames",
+    "included": "Back on frames",
+    "excludeSimilar_one": "Hide {{count}} similar photo too",
+    "excludeSimilar_other": "Hide {{count}} similar photos too",
+    "similarExcluded_one": "{{count}} similar photo hidden too",
+    "similarExcluded_other": "{{count}} similar photos hidden too"
   },
   "me": {
     "account": "Account",
