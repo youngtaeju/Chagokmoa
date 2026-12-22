@@ -1,6 +1,7 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role, Settings, TrashItem } from '@/api/types'
+import { excludedKey } from '@/frames/useExcluded'
 import { initI18n } from '@/i18n'
 import { json, mockFetch } from '@/test/fetch'
 import {
@@ -103,6 +104,22 @@ describe('TrashPage', () => {
     expect(posts).toEqual([ID])
     expect(await screen.findByText('휴지통이 비어 있어요.')).toBeInTheDocument()
     expectRecordsInvalidated(invalidate)
+  })
+
+  // 제외 목록은 휴지통 사진을 빼고 보여 줌. 복구하면 다시 나옴.
+  it('restore_invalidates_excluded_photos', async () => {
+    const { user, queryClient } = renderTrash([trashItem()], {
+      [`POST /api/assets/${ID}/restore`]: () =>
+        json(200, assetFixture(ID, { frame_excluded: true })),
+    })
+    queryClient.setQueryData(excludedKey, { pages: [], pageParams: [] })
+    await user.click(await screen.findByRole('button', { name: /^사진,/ }))
+    const sheet = await screen.findByRole('dialog')
+    await user.click(within(sheet).getByRole('button', { name: '복구' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(queryClient.getQueryState(excludedKey)?.isInvalidated).toBe(true)
   })
 
   it('permanent_requires_confirm', async () => {

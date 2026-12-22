@@ -12,10 +12,10 @@ import { ApiError } from '@/api/errors'
 import type { Asset, AssetListPage, AssetSummary, DayPage } from '@/api/types'
 
 // 무효화는 ['assets'] 접두로 전체.
-// date: 그날 화면의 하루 목록. kind: 영상 화면. 전체 타임라인 캐시와 키 분리.
+// date: 그날 화면의 하루 목록. kind: 영상 화면, 사진만 고르기. 전체 타임라인 캐시와 키 분리.
 export function timelineKey(
   babyId?: string,
-  { date, kind }: { date?: string; kind?: 'video' } = {},
+  { date, kind }: { date?: string; kind?: 'photo' | 'video' } = {},
 ) {
   return [
     'assets',
@@ -43,7 +43,7 @@ export function useTimeline(
     refetchOnMount?: boolean
     enabled?: boolean
     date?: string
-    kind?: 'video'
+    kind?: 'photo' | 'video'
   } = {},
 ) {
   const query = useInfiniteQuery({

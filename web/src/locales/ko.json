@@ -973,7 +973,12 @@
     "excludeSimilar_one": "비슷한 사진 {{count}}장도 제외",
     "excludeSimilar_other": "비슷한 사진 {{count}}장도 제외",
     "similarExcluded_one": "비슷한 사진 {{count}}장도 액자에서 제외했어요",
-    "similarExcluded_other": "비슷한 사진 {{count}}장도 액자에서 제외했어요"
+    "similarExcluded_other": "비슷한 사진 {{count}}장도 액자에서 제외했어요",
+    "excludedTitle": "제외한 사진",
+    "excludedIntro": "모든 액자에서 나오지 않는 사진이에요. 앱에서는 그대로 보여요.",
+    "excludedPick": "제외할 사진 고르기",
+    "excludedEmpty": "제외한 사진이 없어요",
+    "includeSelected": "액자에 다시 보이기 ({{count}})"
   },
   "me": {
     "account": "내 계정",

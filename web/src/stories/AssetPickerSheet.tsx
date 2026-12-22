@@ -11,25 +11,29 @@ import { AdaptiveSheet } from '@/upload/AdaptiveSheet'
 // 올린 사진에서 여러 장 고르기. date 가 있으면 그날 사진 먼저, "다른 날"로 전체 타임라인.
 // onDone: 고른 순서 그대로(기존 선택 뒤에 새로 누른 순서). onClose: 바꾸지 않고 닫기.
 // doneDisabled: 고르기 끝 버튼 막기(끝내자마자 저장하는 쪽의 오프라인 등).
+// photosOnly: 영상 빼고 목록 조회.
 export function AssetPickerSheet({
   date,
   selected,
   onDone,
   onClose,
   doneDisabled = false,
+  photosOnly = false,
 }: {
   date?: string | undefined
   selected: readonly AssetSummary[]
   onDone: (assets: AssetSummary[]) => void
   onClose: () => void
   doneDisabled?: boolean
+  photosOnly?: boolean
 }) {
   const { t } = useTranslation()
   const settings = useSettings()
   const [allDays, setAllDays] = useState(!date)
   const [picked, setPicked] = useState<readonly AssetSummary[]>(selected)
-  const day = useTimeline(undefined, { date, enabled: !allDays })
-  const all = useTimeline(undefined, { enabled: allDays })
+  const kind = photosOnly ? 'photo' : undefined
+  const day = useTimeline(undefined, { date, kind, enabled: !allDays })
+  const all = useTimeline(undefined, { kind, enabled: allDays })
   const list = allDays ? all : day
 
   const byId = useMemo(

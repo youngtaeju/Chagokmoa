@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import IconChevron from '~icons/material-symbols/arrow-drop-down-rounded'
+import IconNext from '~icons/material-symbols/chevron-right-rounded'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -224,6 +226,16 @@ export function FramesPage() {
               </ul>
             ))}
         </section>
+        <Link
+          to="/settings/frames/excluded"
+          className="flex min-h-14 items-center gap-2 rounded-lg border border-border bg-card p-3 text-sm font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
+          <span className="flex-1">{t('frames.excludedTitle')}</span>
+          <IconNext
+            aria-hidden
+            className="size-6 shrink-0 text-muted-foreground"
+          />
+        </Link>
       </div>
     </SubPage>
   )

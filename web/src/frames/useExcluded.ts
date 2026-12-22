@@ -1,9 +1,11 @@
 import {
+  useInfiniteQuery,
   useMutation,
   useQueryClient,
   type QueryClient,
   type UseMutationResult,
 } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { api, call } from '@/api/client'
@@ -13,6 +15,35 @@ import { errorMessage } from '@/i18n'
 import { assetKey } from '@/timeline/useTimeline'
 
 export const excludedKey = ['frames-excluded'] as const
+
+// 제외한 시각 최신순. 휴지통 제외는 서버.
+export function useExcludedPhotos() {
+  const query = useInfiniteQuery({
+    queryKey: excludedKey,
+    queryFn: ({ pageParam }) =>
+      call(
+        api.GET('/api/frames/excluded', {
+          params: { query: { limit: 100, cursor: pageParam } },
+        }),
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (p) => p.next_cursor ?? undefined,
+  })
+  const { data } = query
+  const items = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data])
+  // 쓰는 필드만 읽음. 추적 속성이 늘면 그만큼 다시 그림.
+  return {
+    items,
+    fetchNextPage: query.fetchNextPage,
+    hasNextPage: query.hasNextPage,
+    isFetchingNextPage: query.isFetchingNextPage,
+    isFetchNextPageError: query.isFetchNextPageError,
+    isLoadingError: query.isLoadingError,
+    status: query.status,
+    error: query.error,
+    refetch: query.refetch,
+  }
+}
 
 // similar: 알림 버튼으로 비슷한 사진까지 제외하는 요청.
 type ExcludeVars = { ids: string[]; similar?: boolean }
