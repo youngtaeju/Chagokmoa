@@ -54,6 +54,7 @@ export function ViewerBars({
   download,
   info,
   albums,
+  frames,
   onEditTakenAt,
   trash,
   reactions,
@@ -72,6 +73,8 @@ export function ViewerBars({
     onRemove: (() => void) | null
     removing: boolean
   } | null
+  // 액자에서 제외, 다시 보이기. pending: 요청 중(다시 누름 방지).
+  frames: { excluded: boolean; pending: boolean; onToggle: () => void } | null
   onEditTakenAt: (() => void) | null
   trash: {
     open: boolean
@@ -201,6 +204,15 @@ export function ViewerBars({
                     onSelect={albums.onRemove}
                   >
                     {t('albums.removeFromAlbum')}
+                  </DropdownMenu.Item>
+                )}
+                {frames && (
+                  <DropdownMenu.Item
+                    className={MENU_ITEM}
+                    disabled={!online || frames.pending}
+                    onSelect={frames.onToggle}
+                  >
+                    {t(frames.excluded ? 'frames.include' : 'frames.exclude')}
                   </DropdownMenu.Item>
                 )}
                 {onEditTakenAt && (

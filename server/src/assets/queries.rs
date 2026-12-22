@@ -31,7 +31,8 @@ pub async fn get(exec: impl PgExecutor<'_>, id: Uuid, viewer: Uuid) -> AppResult
                   EXISTS (SELECT 1 FROM asset_likes l
                           WHERE l.asset_id = a.id AND l.user_id = $2) AS "liked!",
                   EXISTS (SELECT 1 FROM asset_favorites f
-                          WHERE f.asset_id = a.id AND f.user_id = $2) AS "favorited!"
+                          WHERE f.asset_id = a.id AND f.user_id = $2) AS "favorited!",
+                  a.frame_excluded_at IS NOT NULL AS "frame_excluded!"
            FROM assets a WHERE a.id = $1"#,
         id,
         viewer
@@ -200,15 +201,21 @@ pub async fn mark_retry(exec: impl PgExecutor<'_>, id: Uuid) -> AppResult<bool> 
     Ok(res.rows_affected() == 1)
 }
 
+/// 목록 조건. `None` 은 조건 없음.
+pub struct ListFilter {
+    pub baby_id: Option<Uuid>,
+    /// 인스턴스 시간대 기준 촬영 날짜.
+    pub date: Option<NaiveDate>,
+    pub kind: Option<AssetKind>,
+    pub frame_excluded: Option<bool>,
+}
+
 /// 휴지통 제외 목록. `limit` 만큼 가져오며 호출 측이 +1 로 다음 페이지 판정.
-/// `date` 는 인스턴스 시간대 기준 촬영 날짜.
 pub async fn list(
     exec: impl PgExecutor<'_>,
     timezone: &str,
     cursor: Option<(DateTime<Utc>, Uuid)>,
-    baby_id: Option<Uuid>,
-    date: Option<NaiveDate>,
-    kind: Option<AssetKind>,
+    filter: ListFilter,
     limit: i64,
 ) -> AppResult<Vec<AssetListItem>> {
     let (cursor_ts, cursor_id) = cursor.unzip();
@@ -229,14 +236,16 @@ pub async fn list(
                    SELECT 1 FROM asset_babies ab WHERE ab.asset_id = a.id AND ab.baby_id = $4))
              AND ($5::date IS NULL OR (a.taken_at AT TIME ZONE $1)::date = $5)
              AND ($6::asset_kind IS NULL OR a.kind = $6)
+             AND ($7::boolean IS NULL OR (a.frame_excluded_at IS NOT NULL) = $7)
            ORDER BY a.taken_at DESC, a.id DESC
-           LIMIT $7"#,
+           LIMIT $8"#,
         timezone,
         cursor_ts,
         cursor_id,
-        baby_id,
-        date,
-        kind as Option<AssetKind>,
+        filter.baby_id,
+        filter.date,
+        filter.kind as Option<AssetKind>,
+        filter.frame_excluded,
         limit,
     )
     .fetch_all(exec)

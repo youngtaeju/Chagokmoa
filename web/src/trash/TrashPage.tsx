@@ -25,6 +25,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { SubPage } from '@/components/SubPage'
+import { excludedKey } from '@/frames/useExcluded'
 import { milestonesKeyRoot } from '@/milestones/useMilestones'
 import { useSettings } from '@/settings/useSettings'
 import { babiesKey } from '@/timeline/useBabies'
@@ -94,6 +95,8 @@ export function TrashPage() {
     void qc.invalidateQueries({ queryKey: ['story'] })
     void qc.invalidateQueries({ queryKey: ['milestone'] })
     void qc.invalidateQueries({ queryKey: milestonesKeyRoot })
+    // 액자 제외 목록은 휴지통 사진을 뺌.
+    void qc.invalidateQueries({ queryKey: excludedKey })
     // 휴지통 이동 시 서버가 이미 대표사진 지정 해제. 영구 삭제 후 아기 캐시 재확인용.
     if (withBabies) void qc.invalidateQueries({ queryKey: babiesKey })
   }

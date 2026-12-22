@@ -26,6 +26,18 @@ async fn approve(owner: &TestServer, code: &str, name: &str) -> TestResponse {
         .await
 }
 
+/// `scope` 의 필드를 합쳐 보내는 승인.
+async fn approve_scoped(owner: &TestServer, code: &str, scope: Value) -> TestResponse {
+    let mut body = scope;
+    body["code"] = json!(code);
+    body["name"] = json!("거실");
+    owner
+        .post("/api/frames")
+        .add_header(XRW, XRW_VALUE)
+        .json(&body)
+        .await
+}
+
 async fn connected(pool: &PgPool, owner: &TestServer, name: &str) -> (TestServer, Value) {
     let (device, pairing) = start_pairing(pool).await;
     let res = approve(owner, pairing["code"].as_str().expect("code"), name).await;
@@ -436,6 +448,99 @@ async fn settings_validation(pool: PgPool) {
 
     let res = patch(&owner, &ghost.to_string(), json!({})).await;
     assert_error(&res, StatusCode::NOT_FOUND, "frame.notFound");
+}
+
+/// 기본 설정에 범위만 바꾼 값.
+fn default_settings_with(scope: &str, baby_ids: Value, album_id: Value) -> Value {
+    json!({
+        "scope": scope,
+        "baby_ids": baby_ids,
+        "album_id": album_id,
+        "interval_seconds": 30,
+        "night_enabled": true,
+        "night_start": "22:00",
+        "night_end": "07:00",
+        "show_info": true,
+        "blur_fill": true,
+    })
+}
+
+#[sqlx::test]
+async fn approve_with_scope(pool: PgPool) {
+    let (owner, user) = server_as(&pool, "mom", Role::Owner).await;
+    let baby = make_baby(&pool, "하나").await;
+    let album = make_album(&pool, user.id).await;
+
+    for (body, expected) in [
+        (
+            json!({ "scope": "babies", "baby_ids": [baby, baby] }),
+            default_settings_with("babies", json!([baby]), Value::Null),
+        ),
+        (
+            json!({ "scope": "album", "album_id": album }),
+            default_settings_with("album", json!([]), json!(album)),
+        ),
+    ] {
+        let (device, pairing) = start_pairing(&pool).await;
+        let code = pairing["code"].as_str().expect("code");
+        let res = approve_scoped(&owner, code, body).await;
+        res.assert_status(StatusCode::CREATED);
+        assert_eq!(res.json::<Value>()["settings"], expected);
+        let state: Value = device.get("/api/frame/state").await.json();
+        assert_eq!(state["settings"], expected);
+    }
+}
+
+/// 옛 관리 화면은 범위를 보내지 않음.
+#[sqlx::test]
+async fn approve_without_scope_is_all(pool: PgPool) {
+    let (owner, _) = server_as(&pool, "mom", Role::Owner).await;
+    let (device, frame) = connected(&pool, &owner, "거실").await;
+    let expected = default_settings_with("all", json!([]), Value::Null);
+    assert_eq!(frame["settings"], expected);
+    let state: Value = device.get("/api/frame/state").await.json();
+    assert_eq!(state["settings"], expected);
+}
+
+#[sqlx::test]
+async fn approve_bad_scope_keeps_code(pool: PgPool) {
+    let (owner, _) = server_as(&pool, "mom", Role::Owner).await;
+    let baby = make_baby(&pool, "하나").await;
+    let ghost = Uuid::now_v7();
+    let (device, pairing) = start_pairing(&pool).await;
+    let code = pairing["code"].as_str().expect("code");
+
+    for body in [
+        json!({ "scope": "babies", "baby_ids": [] }),
+        json!({ "scope": "album" }),
+        json!({ "scope": "all", "baby_ids": [baby] }),
+        // 범위 생략은 전체와 같은 검사.
+        json!({ "baby_ids": [baby] }),
+        json!({ "scope": "babies", "baby_ids": [baby, ghost] }),
+        json!({ "scope": "album", "album_id": ghost }),
+    ] {
+        let res = approve_scoped(&owner, code, body).await;
+        assert_error(&res, StatusCode::BAD_REQUEST, "frame.settingsInvalid");
+        let state: Value = device.get("/api/frame/state").await.json();
+        assert_eq!(state["status"], "pending");
+        assert_eq!(state["code"], code);
+    }
+
+    let body = json!({ "scope": "babies", "baby_ids": [baby] });
+    let res = approve_scoped(&owner, code, body).await;
+    res.assert_status(StatusCode::CREATED);
+    assert_eq!(res.json::<Value>()["settings"]["baby_ids"], json!([baby]));
+}
+
+#[sqlx::test]
+async fn approve_wrong_code_with_missing_target(pool: PgPool) {
+    let (owner, _) = server_as(&pool, "mom", Role::Owner).await;
+    let body = json!({ "scope": "album", "album_id": Uuid::now_v7() });
+    let res = approve_scoped(&owner, "000000x", body).await;
+    assert_error(&res, StatusCode::NOT_FOUND, "frame.codeNotFound");
+    // 조합 오류는 코드보다 먼저 검사.
+    let res = approve_scoped(&owner, "000000x", json!({ "scope": "album" })).await;
+    assert_error(&res, StatusCode::BAD_REQUEST, "frame.settingsInvalid");
 }
 
 #[sqlx::test]

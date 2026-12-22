@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/i18n'
 import { Tile, type TileFrom } from './Tile'
 
-// 정사각 타일 격자 + 무한 스크롤. 즐겨찾기, 영상, 앨범 화면 공용.
-// linkSearch: 타일의 뷰어 search(이전/다음 기준 목록). empty: 항목 없을 때 문구. label: 격자 접근성 이름.
+// 정사각 타일 격자 + 무한 스크롤. 즐겨찾기, 영상, 앨범, 액자 제외 화면 공용.
+// linkSearch: 타일의 뷰어 search(이전/다음 기준 목록). 생략하면 타임라인 기준. empty: 항목 없을 때 문구. label: 격자 접근성 이름.
 // selectable: 여러 장 고르기 모드. 타일이 뷰어 링크 대신 선택 버튼(selected, onToggle). onToggle 은 안정된 콜백 필요(Tile memo).
 export function AssetGrid({
   items,
@@ -29,7 +29,7 @@ export function AssetGrid({
 }: {
   items: AssetSummary[]
   timezone: string | undefined
-  linkSearch: { from: TileFrom; of?: string }
+  linkSearch?: { from: TileFrom; of?: string }
   empty: ReactNode
   label?: string
   selectable?: boolean
@@ -91,8 +91,8 @@ export function AssetGrid({
               <Tile
                 item={item}
                 timezone={timezone}
-                from={linkSearch.from}
-                of={linkSearch.of}
+                from={linkSearch?.from}
+                of={linkSearch?.of}
                 onSelect={selectable ? onToggle : undefined}
                 pressed={selectable ? on : undefined}
               />

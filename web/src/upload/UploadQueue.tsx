@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { api, call } from '@/api/client'
 import { isLogoutError } from '@/api/errors'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { excludedKey } from '@/frames/useExcluded'
 import { errorMessage } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { applyAsset } from '@/viewer/useAsset'
@@ -69,6 +70,7 @@ function RestoreButton({
       uploadStore.patch(item.id, { restored: true })
       applyAsset(qc, a)
       void qc.invalidateQueries({ queryKey: ['trash'] })
+      void qc.invalidateQueries({ queryKey: excludedKey })
     },
     onError: (e) => {
       if (!isLogoutError(e)) toast.error(errorMessage(t, e))

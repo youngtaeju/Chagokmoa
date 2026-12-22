@@ -1,9 +1,9 @@
 use chrono::{DateTime, Utc};
 use rand::Rng;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::{Frame, FrameScope, FrameSettings, ValidSettings, device::FrameDevice};
+use super::{Frame, FrameScope, FrameSettings, ScopeTarget, ValidSettings, device::FrameDevice};
 use crate::{
     albums,
     error::{AppError, AppResult},
@@ -213,9 +213,38 @@ pub async fn delete_expired_pending(exec: impl PgExecutor<'_>) -> AppResult<u64>
     Ok(result.rows_affected())
 }
 
-/// 코드로 대기 행 승인. 한 문장 UPDATE 라 동시 승인 중 하나만 성공.
+/// 아기와 앨범이 모두 있으면 `true`. `baby_ids` 는 중복 없는 목록.
+/// 키 공유 잠금으로 커밋까지 아기와 앨범 삭제 차단(FK 위반 방지).
+async fn targets_exist(
+    conn: &mut PgConnection,
+    baby_ids: &[Uuid],
+    album_id: Option<Uuid>,
+) -> AppResult<bool> {
+    let babies = sqlx::query_scalar!(
+        "SELECT id FROM babies WHERE id = ANY($1) FOR KEY SHARE",
+        baby_ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .len();
+    let album_ok = match album_id {
+        Some(album) => albums::queries::lock_for_link(&mut *conn, album).await?,
+        None => true,
+    };
+    Ok(babies == baby_ids.len() && album_ok)
+}
+
+/// 코드로 대기 행 승인과 범위 저장. 한 문장 UPDATE 라 동시 승인 중 하나만 성공.
 /// 없는 코드, 만료, 이미 승인은 404 `frame.codeNotFound`.
-pub async fn approve(pool: &PgPool, code: &str, name: &str, approved_by: Uuid) -> AppResult<Frame> {
+/// 아기나 앨범이 없으면 400 `frame.settingsInvalid`. 승인도 취소돼 코드는 그대로 유효.
+pub async fn approve(
+    pool: &PgPool,
+    code: &str,
+    name: &str,
+    approved_by: Uuid,
+    target: &ScopeTarget,
+) -> AppResult<Frame> {
+    let mut tx = pool.begin().await?;
     let id = sqlx::query_scalar!(
         "UPDATE frames
          SET approved_at = now(), approved_by = $2, name = $3,
@@ -226,12 +255,32 @@ pub async fn approve(pool: &PgPool, code: &str, name: &str, approved_by: Uuid) -
         approved_by,
         name,
     )
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound("frame.codeNotFound"))?;
-    get(pool, id)
+    if !targets_exist(&mut tx, &target.baby_ids, target.album_id).await? {
+        return Err(AppError::bad_request("frame.settingsInvalid"));
+    }
+    sqlx::query!(
+        "UPDATE frames SET scope = $2, album_id = $3 WHERE id = $1",
+        id,
+        target.scope as FrameScope,
+        target.album_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO frame_babies (frame_id, baby_id) SELECT $1, UNNEST($2::uuid[])",
+        id,
+        &target.baby_ids,
+    )
+    .execute(&mut *tx)
+    .await?;
+    let frame = get(&mut *tx, id)
         .await?
-        .ok_or(AppError::NotFound("frame.notFound"))
+        .ok_or(AppError::NotFound("frame.notFound"))?;
+    tx.commit().await?;
+    Ok(frame)
 }
 
 /// 이름 변경과 설정 전체 교체. 아기나 앨범이 없으면 400 `frame.settingsInvalid`.
@@ -260,19 +309,7 @@ pub async fn update(
             .await?;
     }
     if let Some(s) = settings {
-        // 키 공유 잠금으로 커밋까지 아기와 앨범 삭제 차단(FK 위반 방지).
-        let babies = sqlx::query_scalar!(
-            "SELECT id FROM babies WHERE id = ANY($1) FOR KEY SHARE",
-            &s.baby_ids,
-        )
-        .fetch_all(&mut *tx)
-        .await?
-        .len();
-        let album_ok = match s.album_id {
-            Some(album) => albums::queries::lock_for_link(&mut *tx, album).await?,
-            None => true,
-        };
-        if babies != s.baby_ids.len() || !album_ok {
+        if !targets_exist(&mut tx, &s.baby_ids, s.album_id).await? {
             return Err(AppError::bad_request("frame.settingsInvalid"));
         }
         let mut current_babies = current.baby_ids;

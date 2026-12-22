@@ -965,7 +965,20 @@
     "disconnect": "연결 끊기",
     "disconnectTitle": "액자 연결을 끊을까요?",
     "disconnectConfirm": "이 액자는 다시 코드를 입력하기 전까지 사진을 보여 주지 않아요.",
-    "disconnected": "액자 연결을 끊었어요"
+    "disconnected": "액자 연결을 끊었어요",
+    "exclude": "액자에서 제외",
+    "include": "액자에 다시 보이기",
+    "excluded": "액자에서 제외했어요",
+    "included": "이제 액자에 다시 나와요",
+    "excludeSimilar_one": "비슷한 사진 {{count}}장도 제외",
+    "excludeSimilar_other": "비슷한 사진 {{count}}장도 제외",
+    "similarExcluded_one": "비슷한 사진 {{count}}장도 액자에서 제외했어요",
+    "similarExcluded_other": "비슷한 사진 {{count}}장도 액자에서 제외했어요",
+    "excludedTitle": "제외한 사진",
+    "excludedIntro": "모든 액자에서 나오지 않는 사진이에요. 앱에서는 그대로 보여요.",
+    "excludedPick": "제외할 사진 고르기",
+    "excludedEmpty": "제외한 사진이 없어요",
+    "includeSelected": "액자에 다시 보이기 ({{count}})"
   },
   "me": {
     "account": "내 계정",

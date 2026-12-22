@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM assets\n         WHERE scene_id IN (SELECT scene_id FROM assets\n                            WHERE id = ANY($1) AND scene_id IS NOT NULL)\n           AND kind = 'photo' AND status = 'ready' AND deleted_at IS NULL\n           AND frame_excluded_at IS NULL\n         ORDER BY taken_at, id\n         LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "af0a2cc1d1db4b2ac36c5c82d40602be532489dd1ea42286f36f130a8f4126c6"
+}

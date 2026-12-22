@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET frame_excluded_at = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c032f13e8d39a18f6c06e12d2f6794f6cd107e76305614a73ac6a3b5298a5c2c"
+}

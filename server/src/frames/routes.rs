@@ -12,14 +12,14 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use super::{
-    Frame, FrameSettings,
+    ExcludedItem, Frame, FrameScope, FrameSettings,
     device::{self, FrameDevice},
-    normalize_name,
+    excluded, normalize_name,
     photos::{self, DEFAULT_LIMIT, FramePhotos, MAX_LIMIT},
-    queries,
+    queries, validate_target,
 };
 use crate::{
-    assets::files::serve,
+    assets::{Page, cursor, files::serve},
     auth::{extract::CurrentUser, token},
     error::{AppError, AppResult, ErrorBody},
     media::storage,
@@ -38,6 +38,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(frame_photo_image))
         .routes(routes!(list_frames, approve_frame))
         .routes(routes!(update_frame, delete_frame))
+        .routes(routes!(list_excluded_photos, exclude_photos))
+        .routes(routes!(include_photos))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -74,6 +76,13 @@ pub struct ApproveFrameRequest {
     code: String,
     /// 앞뒤 공백 제거 후 1~50자.
     name: String,
+    /// 보여 줄 사진 범위. 생략하면 전체.
+    scope: Option<FrameScope>,
+    /// `babies` 일 때 1개 이상. 그 밖에는 빈 목록이나 생략.
+    #[serde(default)]
+    baby_ids: Vec<Uuid>,
+    /// `album` 일 때 필수.
+    album_id: Option<Uuid>,
 }
 
 /// 보낸 필드만 교체. `settings` 는 전체 교체.
@@ -87,6 +96,30 @@ pub struct UpdateFrameRequest {
 #[derive(Serialize, ToSchema)]
 pub struct FramesResponse {
     frames: Vec<Frame>,
+}
+
+const EXCLUDED_DEFAULT_LIMIT: i64 = 100;
+const EXCLUDED_MAX_LIMIT: i64 = 500;
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct ExcludedQuery {
+    /// 이전 응답의 `next_cursor`.
+    cursor: Option<String>,
+    /// 1~500, 기본 100.
+    limit: Option<i64>,
+}
+
+#[derive(Deserialize, ToSchema)]
+struct ExcludedPhotosRequest {
+    /// 1~500개. 중복은 한 번만.
+    asset_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize, ToSchema)]
+struct ExcludePhotosResponse {
+    /// 요청한 사진과 같은 장면의 아직 제외 안 한 사진. 촬영 순, 최대 500개.
+    similar_ids: Vec<Uuid>,
 }
 
 #[utoipa::path(
@@ -161,7 +194,7 @@ async fn frame_state(
 struct PhotosQuery {
     /// 1~50, 기본 30.
     limit: Option<i64>,
-    /// 지난 응답의 `newest_at`. 이후 올라온 사진을 앞에 최대 20장.
+    /// 지난 응답의 `newest_at`. 이후 올라온 사진을 최근에 올린 장면부터 앞에 최대 20장면, 장면마다 한 장. 넘친 사진은 바퀴에서.
     since: Option<DateTime<Utc>>,
     /// `true` 면 오늘과 같은 날의 과거 사진을 최대 10장 포함. 기본 `false`.
     memory: Option<bool>,
@@ -207,7 +240,7 @@ async fn frame_photos(
         (status = 304, description = "조건부 요청, 변경 없음"),
         (status = 400, description = "ID 형식 오류", body = ErrorBody),
         (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
-        (status = 404, description = "범위 밖, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)", body = ErrorBody),
+        (status = 404, description = "범위 밖, 제외한 사진, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)", body = ErrorBody),
     )
 )]
 async fn frame_photo_image(
@@ -247,8 +280,8 @@ async fn list_frames(
     path = "/api/frames",
     request_body = ApproveFrameRequest,
     responses(
-        (status = 201, description = "승인된 액자. 기본 설정, 코드는 비워짐", body = Frame),
-        (status = 400, description = "이름 오류 (`frame.nameInvalid`)", body = ErrorBody),
+        (status = 201, description = "승인된 액자. 범위 외에는 기본 설정, 코드는 비워짐", body = Frame),
+        (status = 400, description = "이름 오류 (`frame.nameInvalid`), 범위 오류나 없는 아기, 앨범 (`frame.settingsInvalid`). 코드는 그대로 유효", body = ErrorBody),
         (status = 401, description = "인증 필요", body = ErrorBody),
         (status = 403, description = "owner 아님 또는 CSRF 헤더 누락", body = ErrorBody),
         (status = 404, description = "코드 없음, 만료, 이미 사용됨 (`frame.codeNotFound`)", body = ErrorBody),
@@ -261,7 +294,13 @@ async fn approve_frame(
 ) -> AppResult<(StatusCode, AxumJson<Frame>)> {
     current.require(Role::Owner)?;
     let name = normalize_name(&req.name)?;
-    let frame = queries::approve(&state.pool, req.code.trim(), name, current.user.id).await?;
+    let target = validate_target(
+        req.scope.unwrap_or(FrameScope::All),
+        &req.baby_ids,
+        req.album_id,
+    )?;
+    let frame =
+        queries::approve(&state.pool, req.code.trim(), name, current.user.id, &target).await?;
     Ok((StatusCode::CREATED, AxumJson(frame)))
 }
 
@@ -313,5 +352,83 @@ async fn delete_frame(
 ) -> AppResult<StatusCode> {
     current.require(Role::Owner)?;
     queries::delete(&state.pool, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/frames/excluded",
+    params(ExcludedQuery),
+    responses(
+        (status = 200, description = "모든 액자에서 제외한 사진. 제외한 시각 최신순, 휴지통 제외", body = Page<ExcludedItem>),
+        (status = 400, description = "쿼리 오류 (`request.invalidQuery`, `asset.invalidCursor`)", body = ErrorBody),
+        (status = 401, description = "인증 필요", body = ErrorBody),
+        (status = 403, description = "owner 아님", body = ErrorBody),
+    )
+)]
+async fn list_excluded_photos(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(q): Query<ExcludedQuery>,
+) -> AppResult<AxumJson<Page<ExcludedItem>>> {
+    current.require(Role::Owner)?;
+    let limit = q.limit.unwrap_or(EXCLUDED_DEFAULT_LIMIT);
+    if !(1..=EXCLUDED_MAX_LIMIT).contains(&limit) {
+        return Err(AppError::bad_request("request.invalidQuery"));
+    }
+    let after = q.cursor.as_deref().map(cursor::decode).transpose()?;
+    let tz = settings::queries::load(&state.pool).await?.timezone;
+    let mut items = excluded::list(&state.pool, &tz, after, limit + 1).await?;
+    let next_cursor = if items.len() as i64 > limit {
+        items.truncate(limit as usize);
+        items
+            .last()
+            .map(|last| cursor::encode(last.excluded_at, last.asset.id))
+    } else {
+        None
+    };
+    Ok(AxumJson(Page { items, next_cursor }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/frames/excluded",
+    request_body = ExcludedPhotosRequest,
+    responses(
+        (status = 200, description = "모든 액자에서 제외. 이미 제외한 사진은 처음 시각 유지", body = ExcludePhotosResponse),
+        (status = 400, description = "사진 개수 오류 (`request.invalidBody`)", body = ErrorBody),
+        (status = 401, description = "인증 필요", body = ErrorBody),
+        (status = 403, description = "guardian 이상 아님 또는 CSRF 헤더 누락", body = ErrorBody),
+        (status = 404, description = "사진 없음, 휴지통, 영상 (`asset.notFound`). 하나라도 있으면 아무것도 제외하지 않음", body = ErrorBody),
+    )
+)]
+async fn exclude_photos(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(req): Json<ExcludedPhotosRequest>,
+) -> AppResult<AxumJson<ExcludePhotosResponse>> {
+    current.require(Role::Guardian)?;
+    let similar_ids = excluded::exclude(&state.pool, &req.asset_ids).await?;
+    Ok(AxumJson(ExcludePhotosResponse { similar_ids }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/frames/excluded/remove",
+    request_body = ExcludedPhotosRequest,
+    responses(
+        (status = 204, description = "액자에 다시 보이기. 없는 사진과 제외 안 한 사진은 무시"),
+        (status = 400, description = "사진 개수 오류 (`request.invalidBody`)", body = ErrorBody),
+        (status = 401, description = "인증 필요", body = ErrorBody),
+        (status = 403, description = "guardian 이상 아님 또는 CSRF 헤더 누락", body = ErrorBody),
+    )
+)]
+async fn include_photos(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(req): Json<ExcludedPhotosRequest>,
+) -> AppResult<StatusCode> {
+    current.require(Role::Guardian)?;
+    excluded::include(&state.pool, &req.asset_ids).await?;
     Ok(StatusCode::NO_CONTENT)
 }

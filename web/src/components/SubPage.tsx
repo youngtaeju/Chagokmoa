@@ -16,7 +16,7 @@ export function SubPage({
   // 묶음 이름. `시스템 › 일반` 형태 제목.
   section?: string
   actions?: ReactNode
-  backTo?: '/settings' | '/albums' | '/'
+  backTo?: '/settings' | '/settings/frames' | '/albums' | '/'
   children: ReactNode
 }) {
   const { t } = useTranslation()

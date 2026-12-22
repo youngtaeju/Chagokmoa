@@ -73,6 +73,13 @@ async function open(user: ReturnType<typeof renderFrames>['user']) {
   await user.click(await screen.findByRole('button', { name: /거실 액자/ }))
 }
 
+// 등록 폼과 편집 폼에 같은 라벨이 있어 버튼이 속한 폼으로 구분.
+function formOf(button: string) {
+  const form = screen.getByRole('button', { name: button }).closest('form')
+  if (!form) throw new Error(`no form for ${button}`)
+  return within(form)
+}
+
 describe('frames connect', () => {
   it('shows_address_and_empty_state', async () => {
     renderFrames([])
@@ -112,7 +119,15 @@ describe('frames connect', () => {
     await user.type(screen.getByLabelText(ko.frames.name), '안방')
     await user.click(screen.getByRole('button', { name: ko.frames.connect }))
     await waitFor(() => {
-      expect(bodies).toEqual([{ code: '482913', name: '안방' }])
+      expect(bodies).toEqual([
+        {
+          code: '482913',
+          name: '안방',
+          scope: 'all',
+          baby_ids: [],
+          album_id: null,
+        },
+      ])
     })
     expect(await screen.findByRole('button', { name: /안방/ })).toBeVisible()
     expect(screen.getByLabelText(ko.frames.code)).toHaveValue('')
@@ -131,6 +146,111 @@ describe('frames connect', () => {
     )
     expect(screen.getByLabelText(ko.frames.code)).toHaveValue('111222')
     expect(screen.getByLabelText(ko.frames.name)).toHaveValue('안방')
+  })
+
+  function renderConnect() {
+    const bodies: unknown[] = []
+    const { user } = renderFrames([], {
+      'POST /api/frames': async (req) => {
+        bodies.push(await req.json())
+        return json(201, frameFixture({ name: '안방' }))
+      },
+    })
+    return { user, bodies }
+  }
+
+  async function fill(user: ReturnType<typeof renderFrames>['user']) {
+    await user.type(await screen.findByLabelText(ko.frames.code), '482913')
+    await user.type(screen.getByLabelText(ko.frames.name), '안방')
+  }
+
+  it('connect_sends_default_scope', async () => {
+    const { user, bodies } = renderConnect()
+    await fill(user)
+    expect(screen.getByLabelText(ko.frames.scope)).toHaveValue('all')
+    await user.click(screen.getByRole('button', { name: ko.frames.connect }))
+    await waitFor(() => {
+      expect(bodies).toEqual([
+        {
+          code: '482913',
+          name: '안방',
+          scope: 'all',
+          baby_ids: [],
+          album_id: null,
+        },
+      ])
+    })
+  })
+
+  it('connect_sends_picked_babies', async () => {
+    const { user, bodies } = renderConnect()
+    await fill(user)
+    const connect = screen.getByRole('button', { name: ko.frames.connect })
+    expect(connect).toBeEnabled()
+    await user.selectOptions(
+      screen.getByLabelText(ko.frames.scope),
+      ko.frames.scopeBabies,
+    )
+    expect(connect).toBeDisabled()
+    await user.click(await screen.findByRole('checkbox', { name: '하늘' }))
+    expect(connect).toBeEnabled()
+    await user.click(connect)
+    await waitFor(() => {
+      expect(bodies).toMatchObject([
+        { scope: 'babies', baby_ids: [BABY1], album_id: null },
+      ])
+    })
+    await waitFor(() => {
+      expect(screen.getByLabelText(ko.frames.scope)).toHaveValue('all')
+    })
+    // 다음 등록에 앞서 고른 아기가 남지 않음.
+    await user.selectOptions(
+      screen.getByLabelText(ko.frames.scope),
+      ko.frames.scopeBabies,
+    )
+    expect(screen.getByRole('checkbox', { name: '하늘' })).not.toBeChecked()
+  })
+
+  it('connect_sends_only_values_of_chosen_scope', async () => {
+    const { user, bodies } = renderConnect()
+    await fill(user)
+    const scope = screen.getByLabelText(ko.frames.scope)
+    await user.selectOptions(scope, ko.frames.scopeBabies)
+    await user.click(await screen.findByRole('checkbox', { name: '하늘' }))
+    await user.selectOptions(scope, ko.frames.scopeAlbum)
+    const connect = screen.getByRole('button', { name: ko.frames.connect })
+    expect(connect).toBeDisabled()
+    await screen.findByRole('option', { name: '첫 제주 여행' })
+    await user.selectOptions(
+      screen.getByLabelText(ko.frames.album),
+      '첫 제주 여행',
+    )
+    await user.click(connect)
+    await waitFor(() => {
+      expect(bodies).toMatchObject([
+        { scope: 'album', baby_ids: [], album_id: ALBUM },
+      ])
+    })
+  })
+
+  it('connect_scope_error_keeps_input', async () => {
+    const { user } = renderFrames([], {
+      'POST /api/frames': () => apiError(400, 'frame.settingsInvalid'),
+    })
+    await fill(user)
+    await user.selectOptions(
+      screen.getByLabelText(ko.frames.scope),
+      ko.frames.scopeBabies,
+    )
+    await user.click(await screen.findByRole('checkbox', { name: '하늘' }))
+    await user.click(screen.getByRole('button', { name: ko.frames.connect }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      ko.errors.frame.settingsInvalid,
+    )
+    expect(screen.getByLabelText(ko.frames.code)).toHaveValue('482913')
+    expect(screen.getByLabelText(ko.frames.name)).toHaveValue('안방')
+    expect(screen.getByLabelText(ko.frames.scope)).toHaveValue('babies')
+    expect(screen.getByRole('checkbox', { name: '하늘' })).toBeChecked()
   })
 })
 
@@ -160,7 +280,7 @@ describe('frame list and editor', () => {
       ko.frames.interval300,
     )
     await user.selectOptions(
-      screen.getByLabelText(ko.frames.scope),
+      formOf(ko.common.save).getByLabelText(ko.frames.scope),
       ko.frames.scopeAlbum,
     )
     await user.selectOptions(
@@ -239,7 +359,7 @@ describe('frame list and editor', () => {
     const { user } = renderFrames([frameFixture()])
     await open(user)
     await user.selectOptions(
-      screen.getByLabelText(ko.frames.scope),
+      formOf(ko.common.save).getByLabelText(ko.frames.scope),
       ko.frames.scopeBabies,
     )
     const save = screen.getByRole('button', { name: ko.common.save })
@@ -262,7 +382,7 @@ describe('frame list and editor', () => {
     })
     await open(user)
     await user.selectOptions(
-      screen.getByLabelText(ko.frames.scope),
+      formOf(ko.common.save).getByLabelText(ko.frames.scope),
       ko.frames.scopeBabies,
     )
     await user.click(screen.getByRole('checkbox', { name: '바다' }))
@@ -426,7 +546,10 @@ describe('frame editor edge cases', () => {
       [route]: () => json(200, []),
     })
     await open(user)
-    await user.selectOptions(screen.getByLabelText(ko.frames.scope), scope)
+    await user.selectOptions(
+      formOf(ko.common.save).getByLabelText(ko.frames.scope),
+      scope,
+    )
     expect(await screen.findByText(line)).toBeInTheDocument()
   })
 
@@ -438,7 +561,10 @@ describe('frame editor edge cases', () => {
       [route]: () => apiError(500, 'internal'),
     })
     await open(user)
-    await user.selectOptions(screen.getByLabelText(ko.frames.scope), scope)
+    await user.selectOptions(
+      formOf(ko.common.save).getByLabelText(ko.frames.scope),
+      scope,
+    )
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByText(line)).toBeNull()
   })
@@ -449,7 +575,7 @@ describe('frame editor edge cases', () => {
     })
     await open(user)
     await user.selectOptions(
-      screen.getByLabelText(ko.frames.scope),
+      formOf(ko.common.save).getByLabelText(ko.frames.scope),
       ko.frames.scopeBabies,
     )
     expect(screen.queryByText(ko.frames.noBabies)).toBeNull()

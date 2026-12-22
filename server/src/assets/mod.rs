@@ -115,6 +115,8 @@ pub struct Asset {
     pub liked: bool,
     /// 요청자의 즐겨찾기 여부.
     pub favorited: bool,
+    /// 모든 액자에서 제외했는지 여부.
+    pub frame_excluded: bool,
 }
 
 /// 타임라인 목록 항목.

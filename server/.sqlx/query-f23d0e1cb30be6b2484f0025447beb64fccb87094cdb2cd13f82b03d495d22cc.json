@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, a.kind AS \"kind: AssetKind\", a.status AS \"status: AssetStatus\",\n                  a.taken_at, a.taken_at_source AS \"taken_at_source: TakenAtSource\",\n                  a.file_modified_at, a.original_filename, a.mime, a.size_bytes,\n                  a.width, a.height, a.duration_ms, a.gps_lat, a.gps_lon,\n                  a.camera_make, a.camera_model, a.blurhash, a.dominant_color, a.caption,\n                  a.uploaded_by,\n                  COALESCE((SELECT array_agg(b.id ORDER BY b.sort_order, b.created_at, b.id)\n                            FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                            WHERE ab.asset_id = a.id), '{}') AS \"baby_ids!\",\n                  COALESCE((SELECT array_agg(aa.album_id)\n                            FROM album_assets aa WHERE aa.asset_id = a.id), '{}')\n                    AS \"album_ids!\",\n                  a.derivatives, a.processing_error, a.created_at, a.deleted_at,\n                  (SELECT count(*) FROM asset_likes l WHERE l.asset_id = a.id) AS \"like_count!\",\n                  (SELECT count(*) FROM asset_comments c WHERE c.asset_id = a.id)\n                    AS \"comment_count!\",\n                  EXISTS (SELECT 1 FROM asset_likes l\n                          WHERE l.asset_id = a.id AND l.user_id = $2) AS \"liked!\",\n                  EXISTS (SELECT 1 FROM asset_favorites f\n                          WHERE f.asset_id = a.id AND f.user_id = $2) AS \"favorited!\"\n           FROM assets a WHERE a.id = $1",
+  "query": "SELECT a.id, a.kind AS \"kind: AssetKind\", a.status AS \"status: AssetStatus\",\n                  a.taken_at, a.taken_at_source AS \"taken_at_source: TakenAtSource\",\n                  a.file_modified_at, a.original_filename, a.mime, a.size_bytes,\n                  a.width, a.height, a.duration_ms, a.gps_lat, a.gps_lon,\n                  a.camera_make, a.camera_model, a.blurhash, a.dominant_color, a.caption,\n                  a.uploaded_by,\n                  COALESCE((SELECT array_agg(b.id ORDER BY b.sort_order, b.created_at, b.id)\n                            FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                            WHERE ab.asset_id = a.id), '{}') AS \"baby_ids!\",\n                  COALESCE((SELECT array_agg(aa.album_id)\n                            FROM album_assets aa WHERE aa.asset_id = a.id), '{}')\n                    AS \"album_ids!\",\n                  a.derivatives, a.processing_error, a.created_at, a.deleted_at,\n                  (SELECT count(*) FROM asset_likes l WHERE l.asset_id = a.id) AS \"like_count!\",\n                  (SELECT count(*) FROM asset_comments c WHERE c.asset_id = a.id)\n                    AS \"comment_count!\",\n                  EXISTS (SELECT 1 FROM asset_likes l\n                          WHERE l.asset_id = a.id AND l.user_id = $2) AS \"liked!\",\n                  EXISTS (SELECT 1 FROM asset_favorites f\n                          WHERE f.asset_id = a.id AND f.user_id = $2) AS \"favorited!\",\n                  a.frame_excluded_at IS NOT NULL AS \"frame_excluded!\"\n           FROM assets a WHERE a.id = $1",
   "describe": {
     "columns": [
       {
@@ -187,6 +187,11 @@
         "ordinal": 29,
         "name": "favorited!",
         "type_info": "Bool"
+      },
+      {
+        "ordinal": 30,
+        "name": "frame_excluded!",
+        "type_info": "Bool"
       }
     ],
     "parameters": {
@@ -225,8 +230,9 @@
       null,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "9d55d6283420c86f03ed42208bc8112c013fc0a10223130bca12d642a53b3984"
+  "hash": "f23d0e1cb30be6b2484f0025447beb64fccb87094cdb2cd13f82b03d495d22cc"
 }

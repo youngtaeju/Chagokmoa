@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM assets a\n               WHERE a.id = $1\n                 AND a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL\n                 AND a.frame_excluded_at IS NULL\n                 AND a.derivatives->'preview'->'formats' ? 'webp'\n                 AND ($2::text = 'all'\n                      OR ($2 = 'babies' AND EXISTS (\n                            SELECT 1 FROM asset_babies ab\n                            WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))\n                      OR ($2 = 'album' AND EXISTS (\n                            SELECT 1 FROM album_assets aa\n                            WHERE aa.asset_id = a.id AND aa.album_id = $4)))\n           ) AS \"found!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7b431e1b2fe5bfacd6256516a5036f8f94e912fdb4c1a42266c21dd54a31c47d"
+}

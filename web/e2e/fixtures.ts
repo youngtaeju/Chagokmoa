@@ -10,8 +10,10 @@ import {
 import type {
   Asset,
   AssetPage,
+  AssetSummary,
   Baby,
   DayPage,
+  Frame,
   GrowthRecord,
   MilestoneSummary,
   Story,
@@ -169,6 +171,39 @@ export async function createStory(
   })
   expect(res.status(), await res.text()).toBe(201)
   return (await res.json()) as Story
+}
+
+export async function listFrames(page: Page): Promise<Frame[]> {
+  const res = await page.request.get('/api/frames')
+  expect(res.status()).toBe(200)
+  return ((await res.json()) as { frames: Frame[] }).frames
+}
+
+// 그 이름의 액자 연결 전부 끊기. 앞 시도가 남긴 것 포함.
+export async function disconnectFrames(
+  page: Page,
+  name: string,
+): Promise<void> {
+  for (const f of await listFrames(page)) {
+    if (f.name !== name) continue
+    const res = await page.request.delete(`/api/frames/${f.id}`, {
+      headers: CSRF,
+    })
+    expect(res.status()).toBeLessThan(300)
+  }
+}
+
+// 액자에서 제외한 사진 전부 되돌리기. 앞 시도가 남긴 것 포함.
+export async function resetExcluded(page: Page): Promise<void> {
+  const res = await page.request.get('/api/frames/excluded?limit=500')
+  expect(res.status()).toBe(200)
+  const { items } = (await res.json()) as { items: AssetSummary[] }
+  if (items.length === 0) return
+  const removed = await page.request.post('/api/frames/excluded/remove', {
+    data: { asset_ids: items.map((i) => i.id) },
+    headers: CSRF,
+  })
+  expect(removed.status(), await removed.text()).toBeLessThan(300)
 }
 
 // 이야기에 새로 올려 붙인 사진 이름 앞부분. 정리 때 완전 삭제(다른 테스트의 사진 3장 전제 유지).

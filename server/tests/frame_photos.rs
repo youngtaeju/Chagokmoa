@@ -200,6 +200,16 @@ async fn set_scene(pool: &PgPool, members: &[Uuid]) -> Uuid {
     scene
 }
 
+async fn exclude(pool: &PgPool, ids: &[Uuid]) {
+    sqlx::query!(
+        "UPDATE assets SET frame_excluded_at = now() WHERE id = ANY($1)",
+        ids
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 fn scenes(body: &Value) -> Vec<String> {
     body["items"]
         .as_array()
@@ -232,6 +242,17 @@ fn id_set(body: &Value) -> HashSet<String> {
 
 fn strs(set: &[Uuid]) -> HashSet<String> {
     set.iter().map(|u| u.to_string()).collect()
+}
+
+fn since_query(since: DateTime<Utc>) -> String {
+    format!(
+        "?since={}&limit=50",
+        since.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+    )
+}
+
+fn newest_at(body: &Value) -> DateTime<Utc> {
+    body["newest_at"].as_str().unwrap().parse().unwrap()
 }
 
 #[sqlx::test]
@@ -344,7 +365,7 @@ async fn new_photos_first(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn new_photos_capped_at_twenty(pool: PgPool) {
+async fn new_photos_latest_twenty_first(pool: PgPool) {
     let fx = fx(&pool).await;
     let base = at("2026-03-01T10:00:00Z");
     let mut new = vec![];
@@ -354,30 +375,74 @@ async fn new_photos_capped_at_twenty(pool: PgPool) {
                 .await,
         );
     }
-    let body = fx
-        .photos(&format!(
-            "?since={}&limit=50",
-            base.to_rfc3339_opts(SecondsFormat::AutoSi, true)
-        ))
-        .await;
-    let got = ids(&body);
+    let body = fx.photos(&since_query(base)).await;
     assert_eq!(
-        &got[..20],
-        &new[..20].iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
+        &ids(&body)[..20],
+        &new[5..].iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
     );
-    let newest: DateTime<Utc> = body["newest_at"].as_str().unwrap().parse().unwrap();
-    assert_eq!(newest, base + Duration::seconds(20));
-    // 다음 호출이 나머지 5장을 이어서 줌
-    let next = fx
-        .photos(&format!(
-            "?since={}&limit=50",
-            body["newest_at"].as_str().unwrap()
-        ))
-        .await;
-    assert_eq!(
-        &ids(&next)[..5],
-        &new[20..].iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
-    );
+    assert_eq!(newest_at(&body), base + Duration::seconds(25));
+
+    let next = fx.photos(&since_query(newest_at(&body))).await;
+    assert_eq!(next["newest_at"], body["newest_at"]);
+    // 넘친 5장은 바퀴에서
+    let mut lap: HashSet<String> = ids(&body)[20..].iter().cloned().collect();
+    lap.extend(ids(&next));
+    assert!(strs(&new[..5]).is_subset(&lap));
+}
+
+#[sqlx::test]
+async fn new_photos_cap_counts_scenes(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let base = at("2026-03-01T10:00:00Z");
+    let mut lone = vec![];
+    for i in 1..=30 {
+        lone.push(
+            fx.photo_with(|s| s.created_at = base + Duration::seconds(i))
+                .await,
+        );
+    }
+    let mut burst = vec![];
+    for i in 31..=55 {
+        burst.push(
+            fx.photo_with(|s| s.created_at = base + Duration::seconds(i))
+                .await,
+        );
+    }
+    let scene = set_scene(&pool, &burst).await;
+
+    let body = fx.photos(&since_query(base)).await;
+    // 묶이지 않은 사진의 장면 ID 는 사진 ID
+    let mut want: Vec<String> = lone[11..].iter().map(|u| u.to_string()).collect();
+    want.push(scene.to_string());
+    assert_eq!(&scenes(&body)[..20], &want[..]);
+    assert_eq!(newest_at(&body), base + Duration::seconds(55));
+}
+
+#[sqlx::test]
+async fn new_photos_scene_not_repeated(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let base = at("2026-03-01T10:00:00Z");
+    let mut members = vec![];
+    for i in 1..=5 {
+        members.push(
+            fx.photo_with(|s| s.created_at = base + Duration::seconds(i))
+                .await,
+        );
+    }
+    let scene = set_scene(&pool, &members).await;
+    // 고르는 장이 무작위라 반복
+    for _ in 0..20 {
+        sqlx::query!(
+            "UPDATE frames
+             SET recent_seed = NULL, recent_cursor = NULL, all_seed = NULL, all_cursor = NULL"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let body = fx.photos(&since_query(base)).await;
+        assert_eq!(scenes(&body), vec![scene.to_string()]);
+        assert_eq!(newest_at(&body), base + Duration::seconds(5));
+    }
 }
 
 #[sqlx::test]
@@ -1209,4 +1274,111 @@ async fn image_served(pool: PgPool) {
         StatusCode::NOT_FOUND,
         "asset.notFound",
     );
+}
+
+#[sqlx::test]
+async fn excluded_photo_is_hidden_everywhere(pool: PgPool) {
+    let fx = fx(&pool).await;
+    on_stable_day(&fx, |fx, today| async move {
+        let pool = &fx.app.state.pool;
+        let since = at("2026-03-01T10:00:00Z");
+        let (day, _) = memory_day(today, 0);
+        let mut shown = vec![];
+        let mut hidden = vec![];
+        for (taken_at, created_at) in [
+            (Utc::now(), since + Duration::seconds(1)),
+            (morning(day), since - Duration::days(1)),
+            (Utc::now(), since - Duration::days(1)),
+        ] {
+            for group in [&mut shown, &mut hidden] {
+                group.push(
+                    fx.photo_with(|s| {
+                        s.taken_at = taken_at;
+                        s.created_at = created_at;
+                    })
+                    .await,
+                );
+            }
+        }
+        exclude(pool, &hidden).await;
+
+        let q = format!(
+            "?memory=true&since={}&limit=50",
+            since.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+        );
+        let without = fx.photos(&q).await;
+        sqlx::query!("UPDATE assets SET frame_excluded_at = NULL")
+            .execute(pool)
+            .await
+            .unwrap();
+        let restored = fx.photos(&q).await;
+        if !same_day(fx, today).await {
+            return false;
+        }
+        // 새 사진, 추억, 바퀴 순.
+        let expected: Vec<String> = shown.iter().map(|u| u.to_string()).collect();
+        assert_eq!(ids(&without), expected);
+        assert!(!memory_of(&without, shown[1]).is_null());
+        assert_eq!(id_set(&restored), strs(&[shown, hidden].concat()));
+        true
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn excluded_image_is_not_found(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let id = ingest_processed(&fx.app).await;
+    fx.image(id).await.assert_status_ok();
+    exclude(&pool, &[id]).await;
+    assert_error(&fx.image(id).await, StatusCode::NOT_FOUND, "asset.notFound");
+}
+
+#[sqlx::test]
+async fn excluding_representative_keeps_scene(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let (scene, members) = fx.scene_of(3, Utc::now()).await;
+    exclude(&pool, &[scene]).await;
+    // 장면 안 선택이 무작위라 우연한 통과가 없을 만큼 반복.
+    for _ in 0..30 {
+        let body = fx.photos("").await;
+        let got = ids(&body);
+        assert_eq!(got.len(), 1);
+        assert_ne!(got[0], scene.to_string());
+        assert!(strs(&members).contains(&got[0]));
+        assert_eq!(scenes(&body), vec![scene.to_string()]);
+    }
+
+    exclude(&pool, &members).await;
+    assert!(ids(&fx.photos("").await).is_empty());
+
+    // 전부 제외한 장면은 바퀴 자리도 차지하지 않음.
+    let other = fx.photo().await;
+    for _ in 0..4 {
+        assert_eq!(ids(&fx.photos("?limit=1").await), vec![other.to_string()]);
+    }
+}
+
+#[sqlx::test]
+async fn excluded_processing_photo_does_not_block_new(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let since = at("2026-03-01T09:59:00Z");
+    let ready_at = at("2026-03-01T10:01:00Z");
+    let processing = fx
+        .photo_with(|s| {
+            s.created_at = at("2026-03-01T10:00:00Z");
+            s.status = "processing";
+            s.derivatives = json!({});
+        })
+        .await;
+    fx.photo_with(|s| s.created_at = ready_at).await;
+
+    let q = format!(
+        "?since={}",
+        since.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+    );
+    let newest = |body: Value| -> DateTime<Utc> { at(body["newest_at"].as_str().unwrap()) };
+    assert_eq!(newest(fx.photos(&q).await), since);
+    exclude(&pool, &[processing]).await;
+    assert_eq!(newest(fx.photos(&q).await), ready_at);
 }

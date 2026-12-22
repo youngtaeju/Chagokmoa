@@ -1,9 +1,7 @@
 //! 액자 사진 묶음. 묶음과 이미지가 같은 노출 조건을 씀.
 
-use std::collections::HashMap;
-
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use rand::{Rng, seq::SliceRandom};
+use rand::seq::SliceRandom;
 use serde::Serialize;
 use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
@@ -12,7 +10,7 @@ use uuid::Uuid;
 use super::{FrameScope, device::FrameDevice};
 use crate::{error::AppResult, memories::MemoryKind, settings};
 
-/// 새 사진 구간 최대 장수.
+/// 새 사진 구간 최대 장면 수. 장면마다 한 장.
 const MAX_NEW: i64 = 20;
 /// 추억 구간 최대 장수.
 const MAX_MEMORY: i64 = 10;
@@ -148,6 +146,7 @@ pub async fn is_visible(
                SELECT 1 FROM assets a
                WHERE a.id = $1
                  AND a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                 AND a.frame_excluded_at IS NULL
                  AND a.derivatives->'preview'->'formats' ? 'webp'
                  AND ($2::text = 'all'
                       OR ($2 = 'babies' AND EXISTS (
@@ -340,6 +339,7 @@ async fn take_lap(
                        SELECT DISTINCT COALESCE(a.scene_id, a.id) AS scene
                        FROM assets a
                        WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                         AND a.frame_excluded_at IS NULL
                          AND a.derivatives->'preview'->'formats' ? 'webp'
                          AND ($2::text = 'all'
                               OR ($2 = 'babies' AND EXISTS (
@@ -399,6 +399,7 @@ async fn scene_photos(
                SELECT DISTINCT ON (COALESCE(a.scene_id, a.id)) a.id
                FROM assets a
                WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                 AND a.frame_excluded_at IS NULL
                  AND a.derivatives->'preview'->'formats' ? 'webp'
                  AND ($2::text = 'all'
                       OR ($2 = 'babies' AND EXISTS (
@@ -432,30 +433,8 @@ async fn scene_photos(
     Ok(rows.into_iter().map(FramePhoto::from).collect())
 }
 
-/// 장면마다 무작위 한 장. 순서는 장면이 처음 나온 순.
-fn one_per_scene(photos: Vec<FramePhoto>) -> Vec<FramePhoto> {
-    let mut index: HashMap<Uuid, usize> = HashMap::new();
-    let mut groups: Vec<Vec<FramePhoto>> = vec![];
-    for p in photos {
-        match index.get(&p.scene) {
-            Some(&i) => groups[i].push(p),
-            None => {
-                index.insert(p.scene, groups.len());
-                groups.push(vec![p]);
-            }
-        }
-    }
-    let mut rng = rand::rng();
-    groups
-        .into_iter()
-        .map(|mut g| {
-            let i = rng.random_range(0..g.len());
-            g.swap_remove(i)
-        })
-        .collect()
-}
-
-/// `since` 이후 올라온 사진(장면마다 한 장, 올린 순)과 다음 기준 시각.
+/// `since` 이후 올라온 사진과 다음 기준 시각. 최근에 올린 장면부터 최대 `cap` 장면,
+/// 장면마다 무작위 한 장, 장면이 처음 올라온 순. 넘친 사진은 다음 요청의 새 사진이 아니라 바퀴에서.
 /// 범위 안에 처리 중인 사진이 있으면 그보다 앞선 것만. 늦게 끝난 사진이 건너뛰어지지 않게.
 async fn new_photos(
     conn: &mut PgConnection,
@@ -467,6 +446,7 @@ async fn new_photos(
     let processing_from = sqlx::query_scalar!(
         r#"SELECT min(a.created_at) FROM assets a
            WHERE a.kind = 'photo' AND a.status = 'processing' AND a.deleted_at IS NULL
+             AND a.frame_excluded_at IS NULL
              AND ($1::text = 'all'
                   OR ($1 = 'babies' AND EXISTS (
                         SELECT 1 FROM asset_babies ab
@@ -494,30 +474,46 @@ async fn new_photos(
     };
 
     let rows = sqlx::query!(
-        r#"SELECT a.id, COALESCE(a.scene_id, a.id) AS "scene!",
+        r#"WITH n AS (
+               SELECT a.id, COALESCE(a.scene_id, a.id) AS scene, a.created_at
+               FROM assets a
+               WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                 AND a.frame_excluded_at IS NULL
+                 AND a.derivatives->'preview'->'formats' ? 'webp'
+                 AND ($2::text = 'all'
+                      OR ($2 = 'babies' AND EXISTS (
+                            SELECT 1 FROM asset_babies ab
+                            WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))
+                      OR ($2 = 'album' AND EXISTS (
+                            SELECT 1 FROM album_assets aa
+                            WHERE aa.asset_id = a.id AND aa.album_id = $4)))
+                 AND a.created_at > $5
+                 AND ($6::timestamptz IS NULL OR a.created_at < $6)
+           ),
+           latest AS (
+               SELECT scene, min(created_at) AS first_at
+               FROM n
+               GROUP BY scene
+               ORDER BY max(created_at) DESC, scene
+               LIMIT $7
+           ),
+           pick AS (
+               SELECT DISTINCT ON (n.scene) n.id, n.scene, latest.first_at
+               FROM n JOIN latest USING (scene)
+               ORDER BY n.scene, random()
+           )
+           SELECT a.id, pick.scene AS "scene!",
                   (a.taken_at AT TIME ZONE $1)::date AS "local_date!",
-                  a.width, a.height, a.dominant_color, a.caption, a.blurhash, a.created_at,
+                  a.width, a.height, a.dominant_color, a.caption, a.blurhash,
+                  (SELECT max(created_at) FROM n) AS "newest!",
                   ARRAY(SELECT b.name FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id
                         WHERE ab.asset_id = a.id
                         ORDER BY b.sort_order, b.created_at, b.id) AS "baby_names!",
                   ARRAY(SELECT b.birth_date FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id
                         WHERE ab.asset_id = a.id
                         ORDER BY b.sort_order, b.created_at, b.id) AS "baby_births!"
-           FROM assets a
-           WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
-             AND a.derivatives->'preview'->'formats' ? 'webp'
-             AND ($2::text = 'all'
-                  OR ($2 = 'babies' AND EXISTS (
-                        SELECT 1 FROM asset_babies ab
-                        WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))
-                  OR ($2 = 'album' AND EXISTS (
-                        SELECT 1 FROM album_assets aa
-                        WHERE aa.asset_id = a.id AND aa.album_id = $4))
-                 )
-             AND a.created_at > $5
-             AND ($6::timestamptz IS NULL OR a.created_at < $6)
-           ORDER BY a.created_at, a.id
-           LIMIT $7"#,
+           FROM pick JOIN assets a ON a.id = pick.id
+           ORDER BY pick.first_at, a.id"#,
         tz,
         s.kind,
         s.babies,
@@ -528,7 +524,7 @@ async fn new_photos(
     )
     .fetch_all(&mut *conn)
     .await?;
-    let newest = rows.last().map_or(since, |r| r.created_at);
+    let newest = rows.first().map_or(since, |r| r.newest);
     let items = rows
         .into_iter()
         .map(|r| {
@@ -547,7 +543,7 @@ async fn new_photos(
             })
         })
         .collect();
-    Ok((one_per_scene(items), newest))
+    Ok((items, newest))
 }
 
 /// 추억 날짜의 사진(장면마다 무작위 한 장, 촬영 순). `exclude` 는 장면 ID.
@@ -568,6 +564,7 @@ async fn memory_photos(
                       (a.taken_at AT TIME ZONE $1)::date AS local_date
                FROM assets a
                WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                 AND a.frame_excluded_at IS NULL
                  AND a.derivatives->'preview'->'formats' ? 'webp'
                  AND ($2::text = 'all'
                       OR ($2 = 'babies' AND EXISTS (

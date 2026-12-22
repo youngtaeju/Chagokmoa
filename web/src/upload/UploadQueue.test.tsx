@@ -1,5 +1,6 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { excludedKey } from '@/frames/useExcluded'
 import { initI18n } from '@/i18n'
 import ko from '@/locales/ko.json'
 import { json, mockFetch } from '@/test/fetch'
@@ -60,7 +61,7 @@ describe('UploadQueue', () => {
       progress: 1,
     })
     let restoreReq: Request | undefined
-    const { user } = renderUpload({
+    const { user, queryClient } = renderUpload({
       extra: {
         'POST /api/assets/a1/restore': (r) => {
           restoreReq = r
@@ -69,6 +70,7 @@ describe('UploadQueue', () => {
       },
     })
     await waitReady()
+    queryClient.setQueryData(excludedKey, { pages: [], pageParams: [] })
     const queue = screen.getByRole('list', { name: ko.upload.queue })
     const row = within(queue).getByRole('listitem')
     expect(within(row).getByText(ko.upload.status.inTrash)).toBeInTheDocument()
@@ -78,6 +80,7 @@ describe('UploadQueue', () => {
     )
     expect(await within(row).findByText(ko.upload.restored)).toBeInTheDocument()
     expect(restoreReq?.headers.get('X-Requested-With')).toBe('Chagokmoa')
+    expect(queryClient.getQueryState(excludedKey)?.isInvalidated).toBe(true)
     expect(
       within(row).queryByRole('button', { name: ko.upload.restore }),
     ).toBeNull()

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET frame_excluded_at = NULL\n         WHERE id = ANY($1) AND frame_excluded_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "06d9cb96933d594823da99b54d5fa0b3be2f13211922ecdfe5306aedc6b5e458"
+}

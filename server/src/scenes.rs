@@ -85,6 +85,13 @@ pub async fn regroup_day(pool: &PgPool, tz: &str, day: NaiveDate) -> AppResult<(
         }
     }
     if !ids.is_empty() {
+        // 여러 사진을 함께 갱신하는 다른 요청과 같은 ID 순 잠금. 교착 방지.
+        sqlx::query!(
+            "SELECT id FROM assets WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE",
+            &ids,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
         sqlx::query!(
             "UPDATE assets a SET scene_id = t.scene_id
              FROM UNNEST($1::uuid[], $2::uuid[]) AS t(id, scene_id)

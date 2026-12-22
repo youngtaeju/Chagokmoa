@@ -65,6 +65,10 @@ const FramesPage = lazyRouteComponent(
   () => import('@/frames/FramesPage'),
   'FramesPage',
 )
+const ExcludedPage = lazyRouteComponent(
+  () => import('@/frames/ExcludedPage'),
+  'ExcludedPage',
+)
 
 const BackupPage = lazyRouteComponent(
   () => import('@/backup/BackupPage'),
@@ -559,6 +563,13 @@ const settingsFramesRoute = createRoute({
   component: FramesPage,
 })
 
+const settingsFramesExcludedRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/settings/frames/excluded',
+  beforeLoad: requireRole('owner', '/settings'),
+  component: ExcludedPage,
+})
+
 const settingsBackupRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings/backup',
@@ -701,6 +712,7 @@ const routeTree = rootRoute.addChildren([
       settingsGeneralRoute,
       settingsMediaRoute,
       settingsFramesRoute,
+      settingsFramesExcludedRoute,
       settingsBackupRoute,
       settingsMailRoute,
       settingsLoginRoute,

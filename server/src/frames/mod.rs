@@ -5,9 +5,13 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::error::{AppError, AppResult};
+use crate::{
+    assets::AssetSummary,
+    error::{AppError, AppResult},
+};
 
 pub mod device;
+pub mod excluded;
 pub mod photos;
 pub mod queries;
 pub mod routes;
@@ -68,6 +72,22 @@ pub struct Frame {
     pub last_seen_at: DateTime<Utc>,
 }
 
+/// 제외한 사진 목록 항목.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ExcludedItem {
+    #[serde(flatten)]
+    pub asset: AssetSummary,
+    /// 액자에서 제외한 시각.
+    pub excluded_at: DateTime<Utc>,
+}
+
+/// 검증을 통과한 사진 범위. 아기 목록은 정렬, 중복 제거.
+pub struct ScopeTarget {
+    pub scope: FrameScope,
+    pub baby_ids: Vec<Uuid>,
+    pub album_id: Option<Uuid>,
+}
+
 /// 검증을 통과한 설정. 아기 목록은 중복 제거.
 pub struct ValidSettings {
     pub scope: FrameScope,
@@ -105,6 +125,30 @@ fn invalid_settings() -> AppError {
     AppError::bad_request("frame.settingsInvalid")
 }
 
+/// 범위와 대상의 조합 검사. 위반 시 400 `frame.settingsInvalid`. 아기와 앨범의 존재 여부는 호출자가 확인.
+pub fn validate_target(
+    scope: FrameScope,
+    baby_ids: &[Uuid],
+    album_id: Option<Uuid>,
+) -> AppResult<ScopeTarget> {
+    let mut baby_ids = baby_ids.to_vec();
+    baby_ids.sort();
+    baby_ids.dedup();
+    let target_ok = match scope {
+        FrameScope::All => baby_ids.is_empty() && album_id.is_none(),
+        FrameScope::Babies => !baby_ids.is_empty() && album_id.is_none(),
+        FrameScope::Album => baby_ids.is_empty() && album_id.is_some(),
+    };
+    if !target_ok {
+        return Err(invalid_settings());
+    }
+    Ok(ScopeTarget {
+        scope,
+        baby_ids,
+        album_id,
+    })
+}
+
 impl FrameSettings {
     /// DB 를 보지 않는 검사. 아기와 앨범의 존재 여부는 호출자가 확인.
     pub fn validate(&self) -> AppResult<ValidSettings> {
@@ -113,21 +157,11 @@ impl FrameSettings {
         }
         let night_start = parse_time(&self.night_start)?;
         let night_end = parse_time(&self.night_end)?;
-        let mut baby_ids = self.baby_ids.clone();
-        baby_ids.sort();
-        baby_ids.dedup();
-        let target_ok = match self.scope {
-            FrameScope::All => baby_ids.is_empty() && self.album_id.is_none(),
-            FrameScope::Babies => !baby_ids.is_empty() && self.album_id.is_none(),
-            FrameScope::Album => baby_ids.is_empty() && self.album_id.is_some(),
-        };
-        if !target_ok {
-            return Err(invalid_settings());
-        }
+        let target = validate_target(self.scope, &self.baby_ids, self.album_id)?;
         Ok(ValidSettings {
-            scope: self.scope,
-            baby_ids,
-            album_id: self.album_id,
+            scope: target.scope,
+            baby_ids: target.baby_ids,
+            album_id: target.album_id,
             interval_seconds: self.interval_seconds,
             night_enabled: self.night_enabled,
             night_start,
