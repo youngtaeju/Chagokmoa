@@ -14,6 +14,7 @@ import {
 import { WIDE, useMediaQuery } from '@/lib/useMediaQuery'
 
 // 업로드 확인·업로드 목록 공용. 휴대폰 아래 시트, 1024px 이상 가운데 대화상자.
+// 제목과 닫기 버튼은 고정, 본문만 스크롤. 본문 위 pt-1 은 첫 입력의 포커스 테두리가 스크롤 상자에 잘리지 않을 여백.
 export function AdaptiveSheet({
   title,
   onClose,
@@ -45,12 +46,14 @@ export function AdaptiveSheet({
           aria-describedby={undefined}
           showCloseButton={showCloseButton}
           onOpenAutoFocus={onOpenAutoFocus}
-          className="max-h-[85dvh] overflow-y-auto"
+          className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0"
         >
-          <DialogHeader className="pr-10">
+          <DialogHeader className="p-6 pr-16 pb-3">
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
-          {children}
+          <div className="relative min-h-0 overflow-y-auto">
+            <div className="grid gap-4 px-6 pt-1 pb-6">{children}</div>
+          </div>
         </DialogContent>
       </Dialog>
     )
@@ -62,13 +65,15 @@ export function AdaptiveSheet({
         aria-describedby={undefined}
         showCloseButton={showCloseButton}
         onOpenAutoFocus={onOpenAutoFocus}
-        className="max-h-[85dvh] gap-0 overflow-y-auto"
+        className="max-h-[85dvh] gap-0"
       >
-        <SheetHeader className="pr-14">
+        <SheetHeader className="pr-14 pb-3">
           <SheetTitle className="text-base">{title}</SheetTitle>
         </SheetHeader>
-        <div className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-          {children}
+        <div className="relative min-h-0 overflow-y-auto">
+          <div className="px-4 pt-1 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            {children}
+          </div>
         </div>
       </SheetContent>
     </Sheet>
