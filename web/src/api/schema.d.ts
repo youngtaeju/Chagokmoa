@@ -868,6 +868,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/frames/excluded": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_excluded_photos"];
+        put?: never;
+        post: operations["exclude_photos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/frames/excluded/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["include_photos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/frames/{id}": {
         parameters: {
             query?: never;
@@ -1584,6 +1616,8 @@ export interface components {
             favorited: boolean;
             /** Format: date-time */
             file_modified_at: string | null;
+            /** @description 모든 액자에서 제외했는지 여부. */
+            frame_excluded: boolean;
             /** Format: double */
             gps_lat: number | null;
             /** Format: double */
@@ -1949,6 +1983,22 @@ export interface components {
             error: string;
             /** @description 번역 파라미터. */
             params: Record<string, never>;
+        };
+        ExcludePhotosResponse: {
+            /** @description 요청한 사진과 같은 장면의 아직 제외 안 한 사진. 촬영 순, 최대 500개. */
+            similar_ids: string[];
+        };
+        /** @description 제외한 사진 목록 항목. */
+        ExcludedItem: components["schemas"]["AssetSummary"] & {
+            /**
+             * Format: date-time
+             * @description 액자에서 제외한 시각.
+             */
+            excluded_at: string;
+        };
+        ExcludedPhotosRequest: {
+            /** @description 1~500개. 중복은 한 번만. */
+            asset_ids: string[];
         };
         FinalizeRequest: {
             attach?: null | components["schemas"]["AttachTarget"];
@@ -2440,6 +2490,18 @@ export interface components {
                 /** Format: int64 */
                 video_count: number;
             }[];
+            /** @description 다음 페이지가 없으면 `null`. */
+            next_cursor: string | null;
+        };
+        /** @description 커서 페이지. */
+        Page_ExcludedItem: {
+            items: (components["schemas"]["AssetSummary"] & {
+                /**
+                 * Format: date-time
+                 * @description 액자에서 제외한 시각.
+                 */
+                excluded_at: string;
+            })[];
             /** @description 다음 페이지가 없으면 `null`. */
             next_cursor: string | null;
         };
@@ -6563,6 +6625,167 @@ export interface operations {
             };
             /** @description 코드 없음, 만료, 이미 사용됨 (`frame.codeNotFound`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_excluded_photos: {
+        parameters: {
+            query?: {
+                /** @description 이전 응답의 `next_cursor`. */
+                cursor?: string;
+                /** @description 1~500, 기본 100. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 모든 액자에서 제외한 사진. 제외한 시각 최신순, 휴지통 제외 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ExcludedItem"];
+                };
+            };
+            /** @description 쿼리 오류 (`request.invalidQuery`, `asset.invalidCursor`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description owner 아님 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    exclude_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExcludedPhotosRequest"];
+            };
+        };
+        responses: {
+            /** @description 모든 액자에서 제외. 이미 제외한 사진은 처음 시각 유지 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExcludePhotosResponse"];
+                };
+            };
+            /** @description 사진 개수 오류 (`request.invalidBody`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description guardian 이상 아님 또는 CSRF 헤더 누락 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 사진 없음, 휴지통, 영상 (`asset.notFound`). 하나라도 있으면 아무것도 제외하지 않음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    include_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExcludedPhotosRequest"];
+            };
+        };
+        responses: {
+            /** @description 액자에 다시 보이기. 없는 사진과 제외 안 한 사진은 무시 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 사진 개수 오류 (`request.invalidBody`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 인증 필요 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description guardian 이상 아님 또는 CSRF 헤더 누락 */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

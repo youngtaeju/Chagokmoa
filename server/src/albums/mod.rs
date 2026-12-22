@@ -62,7 +62,7 @@ fn normalize_name(raw: &str) -> AppResult<&str> {
 }
 
 /// 1~500개가 아니면 400 `request.invalidBody`.
-fn check_count(ids: &[Uuid]) -> AppResult<()> {
+pub(crate) fn check_count(ids: &[Uuid]) -> AppResult<()> {
     if !(1..=MAX_ASSETS).contains(&ids.len()) {
         return Err(AppError::bad_request("request.invalidBody"));
     }

@@ -5,9 +5,13 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::error::{AppError, AppResult};
+use crate::{
+    assets::AssetSummary,
+    error::{AppError, AppResult},
+};
 
 pub mod device;
+pub mod excluded;
 pub mod photos;
 pub mod queries;
 pub mod routes;
@@ -66,6 +70,15 @@ pub struct Frame {
     pub settings: FrameSettings,
     pub created_at: DateTime<Utc>,
     pub last_seen_at: DateTime<Utc>,
+}
+
+/// 제외한 사진 목록 항목.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ExcludedItem {
+    #[serde(flatten)]
+    pub asset: AssetSummary,
+    /// 액자에서 제외한 시각.
+    pub excluded_at: DateTime<Utc>,
 }
 
 /// 검증을 통과한 설정. 아기 목록은 중복 제거.

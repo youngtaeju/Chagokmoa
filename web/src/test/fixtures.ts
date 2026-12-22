@@ -102,6 +102,7 @@ export function assetFixture(id: string, over: Partial<Asset> = {}): Asset {
     comment_count: 0,
     liked: false,
     favorited: false,
+    frame_excluded: false,
     album_ids: [],
     ...over,
   }

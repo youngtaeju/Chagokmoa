@@ -4253,6 +4253,189 @@
         }
       }
     },
+    "/api/frames/excluded": {
+      "get": {
+        "operationId": "list_excluded_photos",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "이전 응답의 `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1~500, 기본 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "모든 액자에서 제외한 사진. 제외한 시각 최신순, 휴지통 제외",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ExcludedItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "쿼리 오류 (`request.invalidQuery`, `asset.invalidCursor`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "owner 아님",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "exclude_photos",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludedPhotosRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "모든 액자에서 제외. 이미 제외한 사진은 처음 시각 유지",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExcludePhotosResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "사진 개수 오류 (`request.invalidBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "guardian 이상 아님 또는 CSRF 헤더 누락",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "사진 없음, 휴지통, 영상 (`asset.notFound`). 하나라도 있으면 아무것도 제외하지 않음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frames/excluded/remove": {
+      "post": {
+        "operationId": "include_photos",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludedPhotosRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "액자에 다시 보이기. 없는 사진과 제외 안 한 사진은 무시"
+          },
+          "400": {
+            "description": "사진 개수 오류 (`request.invalidBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "guardian 이상 아님 또는 CSRF 헤더 누락",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/frames/{id}": {
       "delete": {
         "operationId": "delete_frame",
@@ -7884,7 +8067,8 @@
           "like_count",
           "comment_count",
           "liked",
-          "favorited"
+          "favorited",
+          "frame_excluded"
         ],
         "properties": {
           "album_ids": {
@@ -7970,6 +8154,10 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "frame_excluded": {
+            "type": "boolean",
+            "description": "모든 액자에서 제외했는지 여부."
           },
           "gps_lat": {
             "type": [
@@ -9009,6 +9197,59 @@
           "params": {
             "type": "object",
             "description": "번역 파라미터."
+          }
+        }
+      },
+      "ExcludePhotosResponse": {
+        "type": "object",
+        "required": [
+          "similar_ids"
+        ],
+        "properties": {
+          "similar_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "요청한 사진과 같은 장면의 아직 제외 안 한 사진. 촬영 순, 최대 500개."
+          }
+        }
+      },
+      "ExcludedItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AssetSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "excluded_at"
+            ],
+            "properties": {
+              "excluded_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "액자에서 제외한 시각."
+              }
+            }
+          }
+        ],
+        "description": "제외한 사진 목록 항목."
+      },
+      "ExcludedPhotosRequest": {
+        "type": "object",
+        "required": [
+          "asset_ids"
+        ],
+        "properties": {
+          "asset_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1~500개. 중복은 한 번만."
           }
         }
       },
@@ -10516,6 +10757,47 @@
                   "format": "int64"
                 }
               }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "다음 페이지가 없으면 `null`."
+          }
+        }
+      },
+      "Page_ExcludedItem": {
+        "type": "object",
+        "description": "커서 페이지.",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/AssetSummary"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "excluded_at"
+                  ],
+                  "properties": {
+                    "excluded_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "액자에서 제외한 시각."
+                    }
+                  }
+                }
+              ],
+              "description": "제외한 사진 목록 항목."
             }
           },
           "next_cursor": {

@@ -31,7 +31,8 @@ pub async fn get(exec: impl PgExecutor<'_>, id: Uuid, viewer: Uuid) -> AppResult
                   EXISTS (SELECT 1 FROM asset_likes l
                           WHERE l.asset_id = a.id AND l.user_id = $2) AS "liked!",
                   EXISTS (SELECT 1 FROM asset_favorites f
-                          WHERE f.asset_id = a.id AND f.user_id = $2) AS "favorited!"
+                          WHERE f.asset_id = a.id AND f.user_id = $2) AS "favorited!",
+                  a.frame_excluded_at IS NOT NULL AS "frame_excluded!"
            FROM assets a WHERE a.id = $1"#,
         id,
         viewer
