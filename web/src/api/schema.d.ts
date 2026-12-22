@@ -6434,7 +6434,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description 범위 밖, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`) */
+            /** @description 범위 밖, 제외한 사진, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`) */
             404: {
                 headers: {
                     [name: string]: unknown;

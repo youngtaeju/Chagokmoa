@@ -148,6 +148,7 @@ pub async fn is_visible(
                SELECT 1 FROM assets a
                WHERE a.id = $1
                  AND a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                 AND a.frame_excluded_at IS NULL
                  AND a.derivatives->'preview'->'formats' ? 'webp'
                  AND ($2::text = 'all'
                       OR ($2 = 'babies' AND EXISTS (
@@ -340,6 +341,7 @@ async fn take_lap(
                        SELECT DISTINCT COALESCE(a.scene_id, a.id) AS scene
                        FROM assets a
                        WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                         AND a.frame_excluded_at IS NULL
                          AND a.derivatives->'preview'->'formats' ? 'webp'
                          AND ($2::text = 'all'
                               OR ($2 = 'babies' AND EXISTS (
@@ -399,6 +401,7 @@ async fn scene_photos(
                SELECT DISTINCT ON (COALESCE(a.scene_id, a.id)) a.id
                FROM assets a
                WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                 AND a.frame_excluded_at IS NULL
                  AND a.derivatives->'preview'->'formats' ? 'webp'
                  AND ($2::text = 'all'
                       OR ($2 = 'babies' AND EXISTS (
@@ -467,6 +470,7 @@ async fn new_photos(
     let processing_from = sqlx::query_scalar!(
         r#"SELECT min(a.created_at) FROM assets a
            WHERE a.kind = 'photo' AND a.status = 'processing' AND a.deleted_at IS NULL
+             AND a.frame_excluded_at IS NULL
              AND ($1::text = 'all'
                   OR ($1 = 'babies' AND EXISTS (
                         SELECT 1 FROM asset_babies ab
@@ -505,6 +509,7 @@ async fn new_photos(
                         ORDER BY b.sort_order, b.created_at, b.id) AS "baby_births!"
            FROM assets a
            WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+             AND a.frame_excluded_at IS NULL
              AND a.derivatives->'preview'->'formats' ? 'webp'
              AND ($2::text = 'all'
                   OR ($2 = 'babies' AND EXISTS (
@@ -568,6 +573,7 @@ async fn memory_photos(
                       (a.taken_at AT TIME ZONE $1)::date AS local_date
                FROM assets a
                WHERE a.kind = 'photo' AND a.status = 'ready' AND a.deleted_at IS NULL
+                 AND a.frame_excluded_at IS NULL
                  AND a.derivatives->'preview'->'formats' ? 'webp'
                  AND ($2::text = 'all'
                       OR ($2 = 'babies' AND EXISTS (

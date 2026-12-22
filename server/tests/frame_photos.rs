@@ -200,6 +200,16 @@ async fn set_scene(pool: &PgPool, members: &[Uuid]) -> Uuid {
     scene
 }
 
+async fn exclude(pool: &PgPool, ids: &[Uuid]) {
+    sqlx::query!(
+        "UPDATE assets SET frame_excluded_at = now() WHERE id = ANY($1)",
+        ids
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 fn scenes(body: &Value) -> Vec<String> {
     body["items"]
         .as_array()
@@ -1209,4 +1219,111 @@ async fn image_served(pool: PgPool) {
         StatusCode::NOT_FOUND,
         "asset.notFound",
     );
+}
+
+#[sqlx::test]
+async fn excluded_photo_is_hidden_everywhere(pool: PgPool) {
+    let fx = fx(&pool).await;
+    on_stable_day(&fx, |fx, today| async move {
+        let pool = &fx.app.state.pool;
+        let since = at("2026-03-01T10:00:00Z");
+        let (day, _) = memory_day(today, 0);
+        let mut shown = vec![];
+        let mut hidden = vec![];
+        for (taken_at, created_at) in [
+            (Utc::now(), since + Duration::seconds(1)),
+            (morning(day), since - Duration::days(1)),
+            (Utc::now(), since - Duration::days(1)),
+        ] {
+            for group in [&mut shown, &mut hidden] {
+                group.push(
+                    fx.photo_with(|s| {
+                        s.taken_at = taken_at;
+                        s.created_at = created_at;
+                    })
+                    .await,
+                );
+            }
+        }
+        exclude(pool, &hidden).await;
+
+        let q = format!(
+            "?memory=true&since={}&limit=50",
+            since.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+        );
+        let without = fx.photos(&q).await;
+        sqlx::query!("UPDATE assets SET frame_excluded_at = NULL")
+            .execute(pool)
+            .await
+            .unwrap();
+        let restored = fx.photos(&q).await;
+        if !same_day(fx, today).await {
+            return false;
+        }
+        // 새 사진, 추억, 바퀴 순.
+        let expected: Vec<String> = shown.iter().map(|u| u.to_string()).collect();
+        assert_eq!(ids(&without), expected);
+        assert!(!memory_of(&without, shown[1]).is_null());
+        assert_eq!(id_set(&restored), strs(&[shown, hidden].concat()));
+        true
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn excluded_image_is_not_found(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let id = ingest_processed(&fx.app).await;
+    fx.image(id).await.assert_status_ok();
+    exclude(&pool, &[id]).await;
+    assert_error(&fx.image(id).await, StatusCode::NOT_FOUND, "asset.notFound");
+}
+
+#[sqlx::test]
+async fn excluding_representative_keeps_scene(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let (scene, members) = fx.scene_of(3, Utc::now()).await;
+    exclude(&pool, &[scene]).await;
+    // 장면 안 선택이 무작위라 우연한 통과가 없을 만큼 반복.
+    for _ in 0..30 {
+        let body = fx.photos("").await;
+        let got = ids(&body);
+        assert_eq!(got.len(), 1);
+        assert_ne!(got[0], scene.to_string());
+        assert!(strs(&members).contains(&got[0]));
+        assert_eq!(scenes(&body), vec![scene.to_string()]);
+    }
+
+    exclude(&pool, &members).await;
+    assert!(ids(&fx.photos("").await).is_empty());
+
+    // 전부 제외한 장면은 바퀴 자리도 차지하지 않음.
+    let other = fx.photo().await;
+    for _ in 0..4 {
+        assert_eq!(ids(&fx.photos("?limit=1").await), vec![other.to_string()]);
+    }
+}
+
+#[sqlx::test]
+async fn excluded_processing_photo_does_not_block_new(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let since = at("2026-03-01T09:59:00Z");
+    let ready_at = at("2026-03-01T10:01:00Z");
+    let processing = fx
+        .photo_with(|s| {
+            s.created_at = at("2026-03-01T10:00:00Z");
+            s.status = "processing";
+            s.derivatives = json!({});
+        })
+        .await;
+    fx.photo_with(|s| s.created_at = ready_at).await;
+
+    let q = format!(
+        "?since={}",
+        since.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+    );
+    let newest = |body: Value| -> DateTime<Utc> { at(body["newest_at"].as_str().unwrap()) };
+    assert_eq!(newest(fx.photos(&q).await), since);
+    exclude(&pool, &[processing]).await;
+    assert_eq!(newest(fx.photos(&q).await), ready_at);
 }

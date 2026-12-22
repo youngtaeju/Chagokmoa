@@ -207,7 +207,7 @@ async fn frame_photos(
         (status = 304, description = "조건부 요청, 변경 없음"),
         (status = 400, description = "ID 형식 오류", body = ErrorBody),
         (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
-        (status = 404, description = "범위 밖, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)", body = ErrorBody),
+        (status = 404, description = "범위 밖, 제외한 사진, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)", body = ErrorBody),
     )
 )]
 async fn frame_photo_image(
