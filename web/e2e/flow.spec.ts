@@ -1,6 +1,7 @@
 import {
   BABY_NAME,
   createFamilyPage,
+  disconnectFrames,
   FILES,
   INSTANCE_NAME,
   OWNER,
@@ -9,6 +10,8 @@ import {
   firstBaby,
   getAsset,
   listAssets,
+  listFrames,
+  resetExcluded,
   resetRecords,
   resetStories,
   sidebarAdd,
@@ -1416,11 +1419,27 @@ async function readFrameCode(frame: Page): Promise<string> {
 }
 
 // 소유자 화면에서 코드로 연결한 뒤 밤 시간을 끔. 어느 시각에 돌려도 사진이 보이게.
-async function connectFrame(owner: Page, code: string, name: string) {
+// baby: 그 아기 사진만. 없으면 전체.
+async function connectFrame(
+  owner: Page,
+  code: string,
+  name: string,
+  baby?: string,
+) {
   await owner.goto('/settings/frames')
-  await owner.getByLabel('액자 화면의 코드', { exact: true }).fill(code)
-  await owner.getByLabel('액자 이름', { exact: true }).fill(name)
-  await owner.getByRole('button', { name: '연결', exact: true }).click()
+  // 편집 폼에도 같은 라벨(보여 줄 사진)이 있어 등록 폼 안에서만.
+  const form = owner
+    .locator('form')
+    .filter({ has: owner.getByRole('heading', { name: '액자 연결' }) })
+  await form.getByLabel('액자 화면의 코드', { exact: true }).fill(code)
+  await form.getByLabel('액자 이름', { exact: true }).fill(name)
+  const scope = form.getByLabel('보여 줄 사진', { exact: true })
+  await expect(scope).toHaveValue('all')
+  if (baby !== undefined) {
+    await scope.selectOption({ label: '아기 선택' })
+    await form.getByRole('checkbox', { name: baby }).check()
+  }
+  await form.getByRole('button', { name: '연결', exact: true }).click()
   await expect(owner.getByText('액자를 연결했어요')).toBeVisible()
   // 재시도로 같은 이름이 남아 있을 수 있어 방금 만든 마지막 항목.
   await owner.getByRole('button', { name }).last().click()
@@ -1517,6 +1536,68 @@ test('frame_pair_and_slideshow', async ({
     await expect(frame.locator('img[src]')).toHaveCount(0)
   } finally {
     await context.close()
+  }
+})
+
+test('frame_connect_with_scope', async ({
+  ownerPage: owner,
+  browser,
+  baseURL,
+}) => {
+  const name = '아기 사진 액자'
+  const baby = await firstBaby(owner)
+  await disconnectFrames(owner, name)
+  const { context, frame } = await newFrameContext(browser, baseURL)
+  try {
+    await frame.goto('/frame')
+    await connectFrame(owner, await readFrameCode(frame), name, baby.name)
+    const added = (await listFrames(owner)).filter((f) => f.name === name)
+    expect(added).toHaveLength(1)
+    expect(added[0]?.settings.scope).toBe('babies')
+    expect(added[0]?.settings.baby_ids).toEqual([baby.id])
+
+    await frame.reload()
+    await expectFramePhoto(frame)
+  } finally {
+    await context.close()
+    await disconnectFrames(owner, name)
+  }
+})
+
+test('frame_exclude_and_restore', async ({ ownerPage: page }) => {
+  await resetExcluded(page)
+  try {
+    await page.goto('/')
+    await page
+      .getByRole('main')
+      .getByRole('link', { name: /^사진,/ })
+      .first()
+      .click()
+    await expect(page).toHaveURL(/\/photos\//)
+    const id = new URL(page.url()).pathname.split('/').at(-1) ?? ''
+    await page.getByRole('button', { name: '더 보기' }).click()
+    await page.getByRole('menuitem', { name: '액자에서 제외' }).click()
+    await expect(
+      page.getByText('액자에서 제외했어요', { exact: true }),
+    ).toBeVisible()
+    expect((await getAsset(page, id)).frame_excluded).toBe(true)
+
+    // 설정 → 디지털 액자 → 제외한 사진.
+    await page.goto('/settings')
+    await page.getByRole('link', { name: '디지털 액자' }).click()
+    await page.getByRole('link', { name: '제외한 사진' }).click()
+    await expect(page).toHaveURL(/\/settings\/frames\/excluded$/)
+    const grid = page.getByRole('list', { name: '제외한 사진' })
+    await expect(grid.getByRole('link')).toHaveCount(1)
+    await expect(grid.getByRole('link')).toHaveAttribute('href', new RegExp(id))
+
+    await page.getByRole('button', { name: '고르기', exact: true }).click()
+    await grid.getByRole('button', { name: /^사진,/ }).click()
+    await page.getByRole('button', { name: '액자에 다시 보이기 (1)' }).click()
+    await expect(page.getByText('제외한 사진이 없어요')).toBeVisible()
+    expect((await getAsset(page, id)).frame_excluded).toBe(false)
+  } finally {
+    await resetExcluded(page)
   }
 })
 
