@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { initI18n } from '@/i18n'
@@ -25,6 +26,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // 알림 상태는 모듈 전역. 다음 테스트로 새지 않게.
+  toast.dismiss()
   cleanup()
   vi.restoreAllMocks()
 })
@@ -46,8 +49,12 @@ function setup({
   let current = ids
   const excluded: string[][] = []
   const included: string[][] = []
-  const pickerKinds: (string | null)[] = []
-  const hold: { list?: Promise<void>; include?: Promise<void> } = {}
+  const pickerQueries: Record<string, string>[] = []
+  const hold: {
+    list?: Promise<void>
+    include?: Promise<void>
+    picker?: Promise<void>
+  } = {}
   const read = async (req: Request) =>
     ((await req.json()) as { asset_ids: string[] }).asset_ids
   mockFetch({
@@ -81,16 +88,22 @@ function setup({
       current = current.filter((id) => !body.includes(id))
       return json(204, null)
     },
-    'GET /api/assets': (req) => {
-      pickerKinds.push(new URL(req.url).searchParams.get('kind'))
+    'GET /api/assets': async (req) => {
+      const query = Object.fromEntries(new URL(req.url).searchParams)
+      pickerQueries.push(query)
+      await hold.picker
       return json(200, {
-        items: ['x', 'y', 'z'].map((id) => assetSummaryFixture(id)),
+        items: ['x', 'y', 'z']
+          .filter(
+            (id) => query.frame_excluded !== 'false' || !current.includes(id),
+          )
+          .map((id) => assetSummaryFixture(id)),
         next_cursor: null,
       })
     },
     ...extra,
   })
-  return { ...renderApp(path), excluded, included, pickerKinds, hold }
+  return { ...renderApp(path), excluded, included, pickerQueries, hold }
 }
 
 type User = ReturnType<typeof setup>['user']
@@ -166,14 +179,16 @@ describe('ExcludedPage', () => {
     expect(screen.queryByRole('button', { name: ko.albums.select })).toBeNull()
   })
 
-  it('pick_excludes_photos_only', async () => {
-    const { user, excluded, pickerKinds } = setup({
+  it('pick_excludes_photos', async () => {
+    const { user, excluded, pickerQueries } = setup({
       ids: ['a'],
       similar: ['s1', 's2'],
     })
     expect(await tiles('link')).toHaveLength(1)
     const { sheet, items } = await openPicker(user)
-    expect(pickerKinds).toEqual(['photo'])
+    expect(pickerQueries).toEqual([
+      { limit: '100', kind: 'photo', frame_excluded: 'false' },
+    ])
     const [x, , z] = items
     if (!x || !z) throw new Error('타일 없음')
     await user.click(x)
@@ -199,6 +214,63 @@ describe('ExcludedPage', () => {
     await waitFor(async () => {
       expect(await tiles('link')).toHaveLength(5)
     })
+  })
+
+  // 다시 열면 새로 조회. 응답 전에도 옛 목록은 안 보임.
+  it('reopened_picker_reflects_changes', async () => {
+    const { user, pickerQueries, hold } = setup({ ids: ['y'] })
+    const first = await openPicker(user)
+    expect(first.items).toHaveLength(2)
+    const [x] = first.items
+    if (!x) throw new Error('타일 없음')
+    await user.click(x)
+    await user.click(
+      within(first.sheet).getByRole('button', { name: '1장 고르기' }),
+    )
+    expect(await screen.findByText(ko.frames.excluded)).toBeInTheDocument()
+
+    const response = deferred()
+    hold.picker = response.promise
+    await user.click(
+      screen.getByRole('button', { name: ko.frames.excludedPick }),
+    )
+    const sheet = await screen.findByRole('dialog', {
+      name: ko.stories.pickTitle,
+    })
+    expect(within(sheet).getByText(ko.common.loading)).toBeInTheDocument()
+    expect(within(sheet).queryByRole('button', { name: /^사진,/ })).toBeNull()
+    response.resolve()
+    expect(
+      await within(sheet).findAllByRole('button', { name: /^사진,/ }),
+    ).toHaveLength(1)
+    expect(pickerQueries).toHaveLength(2)
+    await user.click(
+      within(sheet).getByRole('button', { name: ko.common.close }),
+    )
+
+    // 되돌린 사진은 다시 후보.
+    await startSelect(user)
+    await clickTile(user, 0)
+    await clickTile(user, 1)
+    await user.click(
+      screen.getByRole('button', { name: '액자에 다시 보이기 (2)' }),
+    )
+    expect(await screen.findByText(ko.frames.included)).toBeInTheDocument()
+    expect((await openPicker(user)).items).toHaveLength(3)
+    expect(pickerQueries).toHaveLength(3)
+  })
+
+  it('picker_empty_when_all_excluded', async () => {
+    const { user } = setup({ ids: ['x', 'y', 'z'] })
+    await user.click(
+      await screen.findByRole('button', { name: ko.frames.excludedPick }),
+    )
+    const sheet = await screen.findByRole('dialog', {
+      name: ko.stories.pickTitle,
+    })
+    expect(
+      await within(sheet).findByText(ko.stories.pickEmptyAll),
+    ).toBeVisible()
   })
 
   it('pick_nothing_sends_nothing', async () => {

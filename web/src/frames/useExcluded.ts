@@ -10,9 +10,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { api, call } from '@/api/client'
 import { isLogoutError } from '@/api/errors'
-import type { Asset, ExcludePhotosResponse } from '@/api/types'
+import type { Asset } from '@/api/types'
 import { errorMessage } from '@/i18n'
-import { assetKey } from '@/timeline/useTimeline'
+import { sendInChunks } from '@/lib/chunks'
+import { assetKey, frameCandidatesKey } from '@/timeline/useTimeline'
 
 export const excludedKey = ['frames-excluded'] as const
 
@@ -57,44 +58,59 @@ function applyExcluded(qc: QueryClient, ids: string[], excluded: boolean) {
   }
   void qc.invalidateQueries({ queryKey: ['asset'] })
   void qc.invalidateQueries({ queryKey: excludedKey })
+  // 다시 열 때 옛 후보가 보이지 않게 무효화 대신 비움.
+  void qc.resetQueries({ queryKey: frameCandidatesKey })
 }
 
 // 알림 버튼은 화면을 떠난 뒤에도 눌림. 후처리는 mutate 가 아닌 훅 옵션에.
 export function useExclude() {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const exclude: UseMutationResult<ExcludePhotosResponse, Error, ExcludeVars> =
-    useMutation({
-      mutationFn: ({ ids }: ExcludeVars) =>
-        call(api.POST('/api/frames/excluded', { body: { asset_ids: ids } })),
-      onSuccess: ({ similar_ids }, { ids, similar }) => {
-        applyExcluded(qc, ids, true)
-        if (similar) {
-          toast(t('frames.similarExcluded', { count: ids.length }))
-          return
-        }
-        toast(
-          t('frames.excluded'),
-          similar_ids.length > 0
-            ? {
-                // 기본 4초는 읽고 누르기에 짧음.
-                duration: 8000,
-                action: {
-                  label: t('frames.excludeSimilar', {
-                    count: similar_ids.length,
-                  }),
-                  onClick: () => {
-                    exclude.mutate({ ids: similar_ids, similar: true })
-                  },
+  // 결과: 비슷한 사진 ID.
+  const exclude: UseMutationResult<string[], Error, ExcludeVars> = useMutation({
+    mutationFn: async ({ ids }: ExcludeVars) => {
+      const results = await sendInChunks(
+        ids,
+        (chunk) =>
+          call(
+            api.POST('/api/frames/excluded', { body: { asset_ids: chunk } }),
+          ),
+        (sent) => {
+          applyExcluded(qc, sent, true)
+        },
+      )
+      // 앞 요청의 응답에는 뒤 요청에서 제외한 사진도 있음.
+      const similar = new Set(results.flatMap((r) => r.similar_ids))
+      for (const id of ids) similar.delete(id)
+      return [...similar]
+    },
+    onSuccess: (similarIds, { ids, similar }) => {
+      if (similar) {
+        toast(t('frames.similarExcluded', { count: ids.length }))
+        return
+      }
+      toast(
+        t('frames.excluded'),
+        similarIds.length > 0
+          ? {
+              // 기본 4초는 읽고 누르기에 짧음.
+              duration: 8000,
+              action: {
+                label: t('frames.excludeSimilar', {
+                  count: similarIds.length,
+                }),
+                onClick: () => {
+                  exclude.mutate({ ids: similarIds, similar: true })
                 },
-              }
-            : undefined,
-        )
-      },
-      onError: (e) => {
-        if (!isLogoutError(e)) toast.error(errorMessage(t, e))
-      },
-    })
+              },
+            }
+          : undefined,
+      )
+    },
+    onError: (e) => {
+      if (!isLogoutError(e)) toast.error(errorMessage(t, e))
+    },
+  })
   return exclude
 }
 
@@ -103,11 +119,19 @@ export function useInclude() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (ids: string[]) =>
-      call(
-        api.POST('/api/frames/excluded/remove', { body: { asset_ids: ids } }),
+      sendInChunks(
+        ids,
+        (chunk) =>
+          call(
+            api.POST('/api/frames/excluded/remove', {
+              body: { asset_ids: chunk },
+            }),
+          ),
+        (sent) => {
+          applyExcluded(qc, sent, false)
+        },
       ),
-    onSuccess: (_, ids) => {
-      applyExcluded(qc, ids, false)
+    onSuccess: () => {
       toast(t('frames.included'))
     },
     onError: (e) => {

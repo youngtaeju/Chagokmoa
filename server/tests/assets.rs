@@ -392,6 +392,69 @@ async fn list_kind_video(pool: PgPool) {
     assert_eq!(ids(&page), vec![video]);
 }
 
+/// `frame_excluded` 생략, `false`, `true`. 2장씩 끝까지 넘기며 빠지거나 겹치는 사진 없음.
+#[sqlx::test]
+async fn list_filters_frame_excluded(pool: PgPool) {
+    let app = media_app(&pool, Role::Family).await;
+    let t = Utc.with_ymd_and_hms(2024, 5, 1, 0, 0, 0).unwrap();
+    // 최신순. 촬영 시각이 같은 쌍 포함.
+    let mut rows = Vec::new();
+    for hours in [0, 1, 1, 2, 2, 3, 4, 5, 6, 7] {
+        let taken = t - Duration::hours(hours);
+        rows.push((taken, seed(&pool, app.user.id, taken).await));
+    }
+    rows.sort_by(|a, b| b.cmp(a));
+    let all: Vec<Uuid> = rows.into_iter().map(|(_, id)| id).collect();
+    // 한쪽이 연속으로 이어지는 구간과 번갈아 나오는 구간.
+    let excluded: Vec<Uuid> = [1, 2, 3, 6, 8].map(|i| all[i]).to_vec();
+    sqlx::query!(
+        "UPDATE assets SET frame_excluded_at = now() WHERE id = ANY($1)",
+        &excluded
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let remaining: Vec<Uuid> = all
+        .iter()
+        .copied()
+        .filter(|id| !excluded.contains(id))
+        .collect();
+
+    for (value, expected) in [
+        (None, &all),
+        (Some("false"), &remaining),
+        (Some("true"), &excluded),
+    ] {
+        let mut got = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let mut req = app.server.get("/api/assets").add_query_param("limit", 2);
+            if let Some(v) = value {
+                req = req.add_query_param("frame_excluded", v);
+            }
+            if let Some(c) = &cursor {
+                req = req.add_query_param("cursor", c);
+            }
+            let res = req.await;
+            res.assert_status_ok();
+            let page: Value = res.json();
+            got.extend(ids(&page));
+            match page["next_cursor"].as_str() {
+                Some(c) => cursor = Some(c.to_string()),
+                None => break,
+            }
+        }
+        assert_eq!(&got, expected, "{value:?}");
+    }
+
+    let res = app
+        .server
+        .get("/api/assets")
+        .add_query_param("frame_excluded", "maybe")
+        .await;
+    assert_error(&res, StatusCode::BAD_REQUEST, "request.invalidQuery");
+}
+
 #[sqlx::test]
 async fn list_includes_reaction_counts(pool: PgPool) {
     let app = media_app(&pool, Role::Family).await;

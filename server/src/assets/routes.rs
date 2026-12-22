@@ -47,6 +47,8 @@ struct ListQuery {
     date: Option<NaiveDate>,
     /// 해당 종류만.
     kind: Option<AssetKind>,
+    /// `true` 면 모든 액자에서 제외한 자산만, `false` 면 제외하지 않은 자산만. 생략하면 전체.
+    frame_excluded: Option<bool>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -116,9 +118,12 @@ async fn list_assets(
         &state.pool,
         &tz,
         after,
-        q.baby_id,
-        q.date,
-        q.kind,
+        queries::ListFilter {
+            baby_id: q.baby_id,
+            date: q.date,
+            kind: q.kind,
+            frame_excluded: q.frame_excluded,
+        },
         limit + 1,
     )
     .await?;

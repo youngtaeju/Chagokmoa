@@ -12,10 +12,19 @@ import { ApiError } from '@/api/errors'
 import type { Asset, AssetListPage, AssetSummary, DayPage } from '@/api/types'
 
 // 무효화는 ['assets'] 접두로 전체.
-// date: 그날 화면의 하루 목록. kind: 영상 화면, 사진만 고르기. 전체 타임라인 캐시와 키 분리.
+// date: 그날 화면의 하루 목록. kind: 영상 화면, 액자에서 제외할 사진 고르기. frameExcluded: 액자에서 제외한 것만 또는 안 한 것만.
+// 전체 타임라인 캐시와 키 분리.
 export function timelineKey(
   babyId?: string,
-  { date, kind }: { date?: string; kind?: 'photo' | 'video' } = {},
+  {
+    date,
+    kind,
+    frameExcluded,
+  }: {
+    date?: string
+    kind?: 'photo' | 'video'
+    frameExcluded?: boolean
+  } = {},
 ) {
   return [
     'assets',
@@ -23,9 +32,13 @@ export function timelineKey(
       baby: babyId ?? null,
       ...(date ? { date } : {}),
       ...(kind ? { kind } : {}),
+      ...(frameExcluded === undefined ? {} : { frameExcluded }),
     },
   ] as const
 }
+
+// 액자에서 제외할 사진 고르기의 목록 전부. 부분 일치 키.
+export const frameCandidatesKey = ['assets', { frameExcluded: false }] as const
 
 export function assetKey(id: string) {
   return ['asset', id] as const
@@ -39,15 +52,17 @@ export function useTimeline(
     enabled = true,
     date,
     kind,
+    frameExcluded,
   }: {
     refetchOnMount?: boolean
     enabled?: boolean
     date?: string
     kind?: 'photo' | 'video'
+    frameExcluded?: boolean
   } = {},
 ) {
   const query = useInfiniteQuery({
-    queryKey: timelineKey(babyId, { date, kind }),
+    queryKey: timelineKey(babyId, { date, kind, frameExcluded }),
     queryFn: ({ pageParam }) =>
       call(
         api.GET('/api/assets', {
@@ -58,6 +73,7 @@ export function useTimeline(
               baby_id: babyId,
               date,
               kind,
+              frame_excluded: frameExcluded,
             },
           },
         }),

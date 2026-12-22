@@ -77,7 +77,8 @@ export function ExcludedPage() {
           <Button
             ref={pickButton}
             className="h-11 rounded-full bg-accent-soft px-4 text-xs font-semibold text-accent-ink hover:bg-accent-soft/80"
-            disabled={!online}
+            // 요청 중에 열면 제외 전 목록이 보임.
+            disabled={!online || exclude.isPending}
             onClick={() => {
               setPicking(true)
             }}
@@ -133,7 +134,7 @@ export function ExcludedPage() {
       )}
       {picking && (
         <AssetPickerSheet
-          photosOnly
+          frameCandidates
           selected={[]}
           doneDisabled={!online}
           onClose={() => {

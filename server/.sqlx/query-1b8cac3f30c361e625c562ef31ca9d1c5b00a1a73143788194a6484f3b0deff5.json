@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, a.kind AS \"kind: AssetKind\", a.status AS \"status: AssetStatus\",\n                  a.taken_at, (a.taken_at AT TIME ZONE $1)::date AS \"local_date!\",\n                  a.width, a.height, a.duration_ms, a.blurhash, a.dominant_color, a.uploaded_by,\n                  COALESCE((SELECT array_agg(b.id ORDER BY b.sort_order, b.created_at, b.id)\n                            FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                            WHERE ab.asset_id = a.id), '{}') AS \"baby_ids!\",\n                  a.derivatives,\n                  (SELECT count(*) FROM asset_likes l WHERE l.asset_id = a.id) AS \"like_count!\",\n                  (SELECT count(*) FROM asset_comments c WHERE c.asset_id = a.id) AS \"comment_count!\"\n           FROM assets a\n           WHERE a.deleted_at IS NULL\n             AND ($2::timestamptz IS NULL OR (a.taken_at, a.id) < ($2, $3::uuid))\n             AND ($4::uuid IS NULL OR EXISTS (\n                   SELECT 1 FROM asset_babies ab WHERE ab.asset_id = a.id AND ab.baby_id = $4))\n             AND ($5::date IS NULL OR (a.taken_at AT TIME ZONE $1)::date = $5)\n             AND ($6::asset_kind IS NULL OR a.kind = $6)\n           ORDER BY a.taken_at DESC, a.id DESC\n           LIMIT $7",
+  "query": "SELECT a.id, a.kind AS \"kind: AssetKind\", a.status AS \"status: AssetStatus\",\n                  a.taken_at, (a.taken_at AT TIME ZONE $1)::date AS \"local_date!\",\n                  a.width, a.height, a.duration_ms, a.blurhash, a.dominant_color, a.uploaded_by,\n                  COALESCE((SELECT array_agg(b.id ORDER BY b.sort_order, b.created_at, b.id)\n                            FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                            WHERE ab.asset_id = a.id), '{}') AS \"baby_ids!\",\n                  a.derivatives,\n                  (SELECT count(*) FROM asset_likes l WHERE l.asset_id = a.id) AS \"like_count!\",\n                  (SELECT count(*) FROM asset_comments c WHERE c.asset_id = a.id) AS \"comment_count!\"\n           FROM assets a\n           WHERE a.deleted_at IS NULL\n             AND ($2::timestamptz IS NULL OR (a.taken_at, a.id) < ($2, $3::uuid))\n             AND ($4::uuid IS NULL OR EXISTS (\n                   SELECT 1 FROM asset_babies ab WHERE ab.asset_id = a.id AND ab.baby_id = $4))\n             AND ($5::date IS NULL OR (a.taken_at AT TIME ZONE $1)::date = $5)\n             AND ($6::asset_kind IS NULL OR a.kind = $6)\n             AND ($7::boolean IS NULL OR (a.frame_excluded_at IS NOT NULL) = $7)\n           ORDER BY a.taken_at DESC, a.id DESC\n           LIMIT $8",
   "describe": {
     "columns": [
       {
@@ -118,6 +118,7 @@
             }
           }
         },
+        "Bool",
         "Int8"
       ]
     },
@@ -139,5 +140,5 @@
       null
     ]
   },
-  "hash": "c51137e7cbcc4cf357204beab8925ce66e419308d6d83e03edc73d44c86713c9"
+  "hash": "1b8cac3f30c361e625c562ef31ca9d1c5b00a1a73143788194a6484f3b0deff5"
 }

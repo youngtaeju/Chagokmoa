@@ -3429,6 +3429,8 @@ export interface operations {
                 date?: string;
                 /** @description 해당 종류만. */
                 kind?: components["schemas"]["AssetKind"];
+                /** @description `true` 면 모든 액자에서 제외한 자산만, `false` 면 제외하지 않은 자산만. 생략하면 전체. */
+                frame_excluded?: boolean;
             };
             header?: never;
             path?: never;
