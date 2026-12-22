@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { api, call } from '@/api/client'
 import { isLogoutError } from '@/api/errors'
 import { errorMessage } from '@/i18n'
+import { sendInChunks } from '@/lib/chunks'
 import { useBrowserOnline } from '@/pwa/OfflineBanner'
 import { AssetPickerSheet } from '@/stories/AssetPickerSheet'
 import { AdaptiveSheet } from '@/upload/AdaptiveSheet'
@@ -34,16 +35,22 @@ export function AddPhotosSheet({
   // 시트를 닫은 뒤 완료. 화면을 떠나도 알림과 무효화는 훅 옵션 쪽이라 실행.
   const add = useMutation({
     mutationFn: (ids: string[]) =>
-      call(
-        api.POST('/api/albums/{id}/assets', {
-          params: { path: { id: albumId } },
-          body: { asset_ids: ids },
-        }),
+      sendInChunks(
+        ids,
+        (chunk) =>
+          call(
+            api.POST('/api/albums/{id}/assets', {
+              params: { path: { id: albumId } },
+              body: { asset_ids: chunk },
+            }),
+          ),
+        () => {
+          void qc.invalidateQueries({ queryKey: albumsKeyRoot })
+          // 사진 상세 album_ids.
+          void qc.invalidateQueries({ queryKey: ['asset'] })
+        },
       ),
     onSuccess: (_, ids) => {
-      void qc.invalidateQueries({ queryKey: albumsKeyRoot })
-      // 사진 상세 album_ids.
-      void qc.invalidateQueries({ queryKey: ['asset'] })
       toast(t('albums.added', { count: ids.length }))
     },
     onError: (e) => {

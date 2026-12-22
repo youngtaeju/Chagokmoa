@@ -27,6 +27,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { errorMessage } from '@/i18n'
+import { sendInChunks } from '@/lib/chunks'
 import { formatDate, formatMonthDay } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 import { SubPage } from '@/components/SubPage'
@@ -264,16 +265,22 @@ export function AlbumPage() {
 
   const remove = useMutation({
     mutationFn: (ids: string[]) =>
-      call(
-        api.POST('/api/albums/{id}/assets/remove', {
-          params: { path: { id } },
-          body: { asset_ids: ids },
-        }),
+      sendInChunks(
+        ids,
+        (chunk) =>
+          call(
+            api.POST('/api/albums/{id}/assets/remove', {
+              params: { path: { id } },
+              body: { asset_ids: chunk },
+            }),
+          ),
+        () => {
+          void qc.invalidateQueries({ queryKey: albumsKeyRoot })
+          // 사진 상세 album_ids.
+          void qc.invalidateQueries({ queryKey: ['asset'] })
+        },
       ),
     onSuccess: (_, ids) => {
-      void qc.invalidateQueries({ queryKey: albumsKeyRoot })
-      // 사진 상세 album_ids.
-      void qc.invalidateQueries({ queryKey: ['asset'] })
       toast(t('albums.removed', { count: ids.length }))
       endSelect()
     },
