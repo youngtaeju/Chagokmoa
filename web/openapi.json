@@ -4201,7 +4201,7 @@
         },
         "responses": {
           "201": {
-            "description": "승인된 액자. 기본 설정, 코드는 비워짐",
+            "description": "승인된 액자. 범위 외에는 기본 설정, 코드는 비워짐",
             "content": {
               "application/json": {
                 "schema": {
@@ -4211,7 +4211,7 @@
             }
           },
           "400": {
-            "description": "이름 오류 (`frame.nameInvalid`)",
+            "description": "이름 오류 (`frame.nameInvalid`), 범위 오류나 없는 아기, 앨범 (`frame.settingsInvalid`). 코드는 그대로 유효",
             "content": {
               "application/json": {
                 "schema": {
@@ -8024,6 +8024,22 @@
           "name"
         ],
         "properties": {
+          "album_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`album` 일 때 필수."
+          },
+          "baby_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`babies` 일 때 1개 이상. 그 밖에는 빈 목록이나 생략."
+          },
           "code": {
             "type": "string",
             "description": "액자 화면의 6자리 코드."
@@ -8031,6 +8047,17 @@
           "name": {
             "type": "string",
             "description": "앞뒤 공백 제거 후 1~50자."
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FrameScope",
+                "description": "보여 줄 사진 범위. 생략하면 전체."
+              }
+            ]
           }
         }
       },

@@ -12,11 +12,11 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use super::{
-    ExcludedItem, Frame, FrameSettings,
+    ExcludedItem, Frame, FrameScope, FrameSettings,
     device::{self, FrameDevice},
     excluded, normalize_name,
     photos::{self, DEFAULT_LIMIT, FramePhotos, MAX_LIMIT},
-    queries,
+    queries, validate_target,
 };
 use crate::{
     assets::{Page, cursor, files::serve},
@@ -76,6 +76,13 @@ pub struct ApproveFrameRequest {
     code: String,
     /// 앞뒤 공백 제거 후 1~50자.
     name: String,
+    /// 보여 줄 사진 범위. 생략하면 전체.
+    scope: Option<FrameScope>,
+    /// `babies` 일 때 1개 이상. 그 밖에는 빈 목록이나 생략.
+    #[serde(default)]
+    baby_ids: Vec<Uuid>,
+    /// `album` 일 때 필수.
+    album_id: Option<Uuid>,
 }
 
 /// 보낸 필드만 교체. `settings` 는 전체 교체.
@@ -273,8 +280,8 @@ async fn list_frames(
     path = "/api/frames",
     request_body = ApproveFrameRequest,
     responses(
-        (status = 201, description = "승인된 액자. 기본 설정, 코드는 비워짐", body = Frame),
-        (status = 400, description = "이름 오류 (`frame.nameInvalid`)", body = ErrorBody),
+        (status = 201, description = "승인된 액자. 범위 외에는 기본 설정, 코드는 비워짐", body = Frame),
+        (status = 400, description = "이름 오류 (`frame.nameInvalid`), 범위 오류나 없는 아기, 앨범 (`frame.settingsInvalid`). 코드는 그대로 유효", body = ErrorBody),
         (status = 401, description = "인증 필요", body = ErrorBody),
         (status = 403, description = "owner 아님 또는 CSRF 헤더 누락", body = ErrorBody),
         (status = 404, description = "코드 없음, 만료, 이미 사용됨 (`frame.codeNotFound`)", body = ErrorBody),
@@ -287,7 +294,13 @@ async fn approve_frame(
 ) -> AppResult<(StatusCode, AxumJson<Frame>)> {
     current.require(Role::Owner)?;
     let name = normalize_name(&req.name)?;
-    let frame = queries::approve(&state.pool, req.code.trim(), name, current.user.id).await?;
+    let target = validate_target(
+        req.scope.unwrap_or(FrameScope::All),
+        &req.baby_ids,
+        req.album_id,
+    )?;
+    let frame =
+        queries::approve(&state.pool, req.code.trim(), name, current.user.id, &target).await?;
     Ok((StatusCode::CREATED, AxumJson(frame)))
 }
 

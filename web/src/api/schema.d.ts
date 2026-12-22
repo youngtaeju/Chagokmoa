@@ -1583,10 +1583,18 @@ export interface components {
             video_count: number;
         };
         ApproveFrameRequest: {
+            /**
+             * Format: uuid
+             * @description `album` 일 때 필수.
+             */
+            album_id?: string | null;
+            /** @description `babies` 일 때 1개 이상. 그 밖에는 빈 목록이나 생략. */
+            baby_ids?: string[];
             /** @description 액자 화면의 6자리 코드. */
             code: string;
             /** @description 앞뒤 공백 제거 후 1~50자. */
             name: string;
+            scope?: null | components["schemas"]["FrameScope"];
         };
         /** @description 자산 상세. */
         Asset: {
@@ -6587,7 +6595,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 승인된 액자. 기본 설정, 코드는 비워짐 */
+            /** @description 승인된 액자. 범위 외에는 기본 설정, 코드는 비워짐 */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -6596,7 +6604,7 @@ export interface operations {
                     "application/json": components["schemas"]["Frame"];
                 };
             };
-            /** @description 이름 오류 (`frame.nameInvalid`) */
+            /** @description 이름 오류 (`frame.nameInvalid`), 범위 오류나 없는 아기, 앨범 (`frame.settingsInvalid`). 코드는 그대로 유효 */
             400: {
                 headers: {
                     [name: string]: unknown;

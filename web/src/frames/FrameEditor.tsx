@@ -9,7 +9,6 @@ import { Field, FormError } from '@/components/Field'
 import { errorMessage } from '@/i18n'
 import { SelectField } from '@/components/NativeSelect'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -18,10 +17,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { useAlbums } from '@/albums/useAlbums'
-import { useBabies } from '@/timeline/useBabies'
+import { ScopeFields, needsPick, normalizeScope } from './ScopeFields'
 import { framesKey } from './useFrames'
 
 const INTERVALS = [
@@ -30,19 +27,6 @@ const INTERVALS = [
   { seconds: 60, label: 'frames.interval60' },
   { seconds: 300, label: 'frames.interval300' },
 ] as const
-const SCOPES = [
-  { value: 'all', label: 'frames.scopeAll' },
-  { value: 'babies', label: 'frames.scopeBabies' },
-  { value: 'album', label: 'frames.scopeAlbum' },
-] as const
-
-// 고른 앨범, 아기가 삭제돼 사진을 못 보여 주는 설정.
-export function needsPick(s: FrameSettings): boolean {
-  return (
-    (s.scope === 'album' && s.album_id === null) ||
-    (s.scope === 'babies' && s.baby_ids.length === 0)
-  )
-}
 
 function sameSettings(a: FrameSettings, b: FrameSettings): boolean {
   return (
@@ -59,20 +43,9 @@ function sameSettings(a: FrameSettings, b: FrameSettings): boolean {
   )
 }
 
-// 범위에 안 맞는 값은 비움. 서버가 검증하는 조합.
-function normalize(s: FrameSettings): FrameSettings {
-  return {
-    ...s,
-    baby_ids: s.scope === 'babies' ? s.baby_ids : [],
-    album_id: s.scope === 'album' ? s.album_id : null,
-  }
-}
-
 export function FrameEditor({ frame }: { frame: Frame }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const babies = useBabies()
-  const albums = useAlbums()
   const nightId = useId()
   const infoId = useId()
   const infoHintId = useId()
@@ -82,7 +55,7 @@ export function FrameEditor({ frame }: { frame: Frame }) {
   const [draft, setDraft] = useState(frame.settings)
   const [confirming, setConfirming] = useState(false)
 
-  const settings = normalize(draft)
+  const settings = normalizeScope(draft)
   const nameChanged = name.trim() !== frame.name
   const settingsChanged = !sameSettings(settings, frame.settings)
   const settingsValid = !needsPick(settings)
@@ -173,72 +146,7 @@ export function FrameEditor({ frame }: { frame: Frame }) {
           {t('frames.needsPick')}
         </p>
       )}
-      <SelectField
-        label={t('frames.scope')}
-        value={draft.scope}
-        onChange={(e) => {
-          update({ scope: e.target.value as FrameSettings['scope'] })
-        }}
-      >
-        {SCOPES.map((s) => (
-          <option key={s.value} value={s.value}>
-            {t(s.label)}
-          </option>
-        ))}
-      </SelectField>
-      {draft.scope === 'babies' && (
-        <fieldset className="grid gap-2">
-          <legend className="pb-2 text-sm font-medium">
-            {t('frames.babies')}
-          </legend>
-          <FormError error={babies.error} />
-          {babies.data?.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {t('frames.noBabies')}
-            </p>
-          )}
-          {babies.data?.map((b) => (
-            <BabyCheck
-              key={b.id}
-              label={b.name}
-              checked={draft.baby_ids.includes(b.id)}
-              onChange={(on) => {
-                update({
-                  baby_ids: on
-                    ? [...draft.baby_ids, b.id]
-                    : draft.baby_ids.filter((id) => id !== b.id),
-                })
-              }}
-            />
-          ))}
-        </fieldset>
-      )}
-      {draft.scope === 'album' && (
-        <div className="grid gap-2">
-          <SelectField
-            label={t('frames.album')}
-            value={draft.album_id ?? ''}
-            onChange={(e) => {
-              update({ album_id: e.target.value || null })
-            }}
-          >
-            <option value="" disabled>
-              {t('frames.albumPick')}
-            </option>
-            {albums.data?.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </SelectField>
-          <FormError error={albums.error} />
-          {albums.data?.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {t('frames.noAlbums')}
-            </p>
-          )}
-        </div>
-      )}
+      <ScopeFields value={draft} onChange={update} />
       <SelectField
         label={t('frames.interval')}
         value={draft.interval_seconds}
@@ -383,31 +291,5 @@ export function FrameEditor({ frame }: { frame: Frame }) {
         </DialogContent>
       </Dialog>
     </form>
-  )
-}
-
-function BabyCheck({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string
-  checked: boolean
-  onChange: (on: boolean) => void
-}) {
-  const id = useId()
-  return (
-    <div className="flex min-h-11 items-center gap-3">
-      <Checkbox
-        id={id}
-        checked={checked}
-        onCheckedChange={(v) => {
-          onChange(v === true)
-        }}
-      />
-      <Label htmlFor={id} className="flex-1">
-        {label}
-      </Label>
-    </div>
   )
 }

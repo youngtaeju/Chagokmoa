@@ -13,7 +13,13 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { useSettings } from '@/settings/useSettings'
 import { formatInZone } from '@/viewer/zoned'
-import { FrameEditor, needsPick } from './FrameEditor'
+import { FrameEditor } from './FrameEditor'
+import {
+  ScopeFields,
+  needsPick,
+  normalizeScope,
+  type ScopeValue,
+} from './ScopeFields'
 import { framesKey, framesQuery } from './useFrames'
 
 // 액자 주소 읽기 전용 표시와 복사.
@@ -62,17 +68,23 @@ function FrameAddress() {
   )
 }
 
+const ALL_PHOTOS: ScopeValue = { scope: 'all', baby_ids: [], album_id: null }
+
 function ConnectForm() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
+  const [scope, setScope] = useState(ALL_PHOTOS)
   const digits = code.replace(/\s/g, '')
-  const ready = /^\d{6}$/.test(digits) && name.trim() !== ''
+  const ready =
+    /^\d{6}$/.test(digits) && name.trim() !== '' && !needsPick(scope)
   const connect = useMutation({
     mutationFn: () =>
       call(
-        api.POST('/api/frames', { body: { code: digits, name: name.trim() } }),
+        api.POST('/api/frames', {
+          body: { code: digits, name: name.trim(), ...normalizeScope(scope) },
+        }),
       ),
     onSuccess: async (frame) => {
       // 목록을 아직 못 받았으면 진행 중인 옛 응답을 버리고 다시 받음.
@@ -86,6 +98,7 @@ function ConnectForm() {
       }
       setCode('')
       setName('')
+      setScope(ALL_PHOTOS)
       toast(t('frames.connected'))
     },
   })
@@ -118,6 +131,12 @@ function ConnectForm() {
         placeholder={t('frames.namePlaceholder')}
         onChange={(e) => {
           setName(e.target.value)
+        }}
+      />
+      <ScopeFields
+        value={scope}
+        onChange={(patch) => {
+          setScope((s) => ({ ...s, ...patch }))
         }}
       />
       <FormError error={connect.error} />
