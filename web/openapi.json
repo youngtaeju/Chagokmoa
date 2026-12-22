@@ -4001,7 +4001,7 @@
           {
             "name": "since",
             "in": "query",
-            "description": "지난 응답의 `newest_at`. 이후 올라온 사진을 앞에 최대 20장.",
+            "description": "지난 응답의 `newest_at`. 이후 올라온 사진을 최근에 올린 장면부터 앞에 최대 20장면, 장면마다 한 장. 넘친 사진은 바퀴에서.",
             "required": false,
             "schema": {
               "type": "string",

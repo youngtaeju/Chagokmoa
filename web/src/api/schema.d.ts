@@ -6339,7 +6339,7 @@ export interface operations {
             query?: {
                 /** @description 1~50, 기본 30. */
                 limit?: number;
-                /** @description 지난 응답의 `newest_at`. 이후 올라온 사진을 앞에 최대 20장. */
+                /** @description 지난 응답의 `newest_at`. 이후 올라온 사진을 최근에 올린 장면부터 앞에 최대 20장면, 장면마다 한 장. 넘친 사진은 바퀴에서. */
                 since?: string;
                 /** @description `true` 면 오늘과 같은 날의 과거 사진을 최대 10장 포함. 기본 `false`. */
                 memory?: boolean;

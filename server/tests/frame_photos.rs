@@ -244,6 +244,17 @@ fn strs(set: &[Uuid]) -> HashSet<String> {
     set.iter().map(|u| u.to_string()).collect()
 }
 
+fn since_query(since: DateTime<Utc>) -> String {
+    format!(
+        "?since={}&limit=50",
+        since.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+    )
+}
+
+fn newest_at(body: &Value) -> DateTime<Utc> {
+    body["newest_at"].as_str().unwrap().parse().unwrap()
+}
+
 #[sqlx::test]
 async fn only_ready_photos(pool: PgPool) {
     let fx = fx(&pool).await;
@@ -354,7 +365,7 @@ async fn new_photos_first(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn new_photos_capped_at_twenty(pool: PgPool) {
+async fn new_photos_latest_twenty_first(pool: PgPool) {
     let fx = fx(&pool).await;
     let base = at("2026-03-01T10:00:00Z");
     let mut new = vec![];
@@ -364,30 +375,74 @@ async fn new_photos_capped_at_twenty(pool: PgPool) {
                 .await,
         );
     }
-    let body = fx
-        .photos(&format!(
-            "?since={}&limit=50",
-            base.to_rfc3339_opts(SecondsFormat::AutoSi, true)
-        ))
-        .await;
-    let got = ids(&body);
+    let body = fx.photos(&since_query(base)).await;
     assert_eq!(
-        &got[..20],
-        &new[..20].iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
+        &ids(&body)[..20],
+        &new[5..].iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
     );
-    let newest: DateTime<Utc> = body["newest_at"].as_str().unwrap().parse().unwrap();
-    assert_eq!(newest, base + Duration::seconds(20));
-    // 다음 호출이 나머지 5장을 이어서 줌
-    let next = fx
-        .photos(&format!(
-            "?since={}&limit=50",
-            body["newest_at"].as_str().unwrap()
-        ))
-        .await;
-    assert_eq!(
-        &ids(&next)[..5],
-        &new[20..].iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
-    );
+    assert_eq!(newest_at(&body), base + Duration::seconds(25));
+
+    let next = fx.photos(&since_query(newest_at(&body))).await;
+    assert_eq!(next["newest_at"], body["newest_at"]);
+    // 넘친 5장은 바퀴에서
+    let mut lap: HashSet<String> = ids(&body)[20..].iter().cloned().collect();
+    lap.extend(ids(&next));
+    assert!(strs(&new[..5]).is_subset(&lap));
+}
+
+#[sqlx::test]
+async fn new_photos_cap_counts_scenes(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let base = at("2026-03-01T10:00:00Z");
+    let mut lone = vec![];
+    for i in 1..=30 {
+        lone.push(
+            fx.photo_with(|s| s.created_at = base + Duration::seconds(i))
+                .await,
+        );
+    }
+    let mut burst = vec![];
+    for i in 31..=55 {
+        burst.push(
+            fx.photo_with(|s| s.created_at = base + Duration::seconds(i))
+                .await,
+        );
+    }
+    let scene = set_scene(&pool, &burst).await;
+
+    let body = fx.photos(&since_query(base)).await;
+    // 묶이지 않은 사진의 장면 ID 는 사진 ID
+    let mut want: Vec<String> = lone[11..].iter().map(|u| u.to_string()).collect();
+    want.push(scene.to_string());
+    assert_eq!(&scenes(&body)[..20], &want[..]);
+    assert_eq!(newest_at(&body), base + Duration::seconds(55));
+}
+
+#[sqlx::test]
+async fn new_photos_scene_not_repeated(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let base = at("2026-03-01T10:00:00Z");
+    let mut members = vec![];
+    for i in 1..=5 {
+        members.push(
+            fx.photo_with(|s| s.created_at = base + Duration::seconds(i))
+                .await,
+        );
+    }
+    let scene = set_scene(&pool, &members).await;
+    // 고르는 장이 무작위라 반복
+    for _ in 0..20 {
+        sqlx::query!(
+            "UPDATE frames
+             SET recent_seed = NULL, recent_cursor = NULL, all_seed = NULL, all_cursor = NULL"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let body = fx.photos(&since_query(base)).await;
+        assert_eq!(scenes(&body), vec![scene.to_string()]);
+        assert_eq!(newest_at(&body), base + Duration::seconds(5));
+    }
 }
 
 #[sqlx::test]
