@@ -8,6 +8,7 @@ import {
   babyFixture,
   emptyFeedRoutes,
   settingsFixture,
+  storyFixture,
   userFixture,
 } from '@/test/fixtures'
 import { renderApp } from '@/test/router'
@@ -43,6 +44,7 @@ afterEach(() => {
 
 async function renderShell(path = '/') {
   mockFetch({
+    'GET /api/stories/s': () => json(200, storyFixture('s')),
     ...emptyFeedRoutes,
     'GET /api/babies': () => json(200, [B1, B2]),
     'GET /api/auth/me': () => json(200, { user: userFixture('guardian') }),
@@ -125,6 +127,22 @@ describe('UploadPill', () => {
       uploadStore.put(item('f4', { status: 'resumable', resume: resume([]) }))
     })
     expect(pill('이어서 올릴 사진 1개')).toBeInTheDocument()
+  })
+
+  // 이야기 상세: 휴대폰은 하트 줄 위, 데스크톱은 댓글 패널 왼쪽.
+  it.each([
+    ['/', '4.25rem', 'lg:right-6'],
+    ['/stories/s', '7.75rem', 'lg:right-[calc(360px+1.5rem)]'],
+  ])('clears_story_detail_controls %s', async (path, bottom, right) => {
+    await renderShell(path)
+    act(() => {
+      uploadStore.startRun()
+      uploadStore.put(item('f1', { status: 'uploading', progress: 0.5 }))
+    })
+    expect(pill('1개 올리는 중 · 50%').parentElement).toHaveClass(
+      `bottom-[calc(${bottom}+env(safe-area-inset-bottom))]`,
+      right,
+    )
   })
 
   it('failure_survives_new_upload', async () => {

@@ -42,27 +42,29 @@ describe('notificationLink', () => {
   })
 
   it('story_kinds_open_story', () => {
-    const cases = [
-      notificationFixture('n', { kind: 'story', asset: null, story }),
-      notificationFixture('n', {
-        kind: 'comment',
-        asset: null,
-        story,
-        comment: { excerpt: '좋아요' },
-      }),
-      notificationFixture('n', {
-        kind: 'mention',
-        asset: null,
-        story,
-        comment: { excerpt: '좋아요' },
-      }),
-      // 이야기 본문 멘션.
-      notificationFixture('n', { kind: 'mention', asset: null, story }),
-    ]
-    for (const n of cases) {
-      expect(notificationLink(n)).toEqual({
+    // 새 이야기, 이야기 본문 멘션.
+    for (const kind of ['story', 'mention'] as const) {
+      expect(
+        notificationLink(
+          notificationFixture('n', { kind, asset: null, story }),
+        ),
+      ).toEqual({ to: '/stories/$id', params: { id: 's' } })
+    }
+    // 이야기 댓글, 댓글 속 멘션.
+    for (const kind of ['comment', 'mention'] as const) {
+      expect(
+        notificationLink(
+          notificationFixture('n', {
+            kind,
+            asset: null,
+            story,
+            comment: { excerpt: '좋아요' },
+          }),
+        ),
+      ).toEqual({
         to: '/stories/$id',
         params: { id: 's' },
+        search: { panel: 'comments' },
       })
     }
   })

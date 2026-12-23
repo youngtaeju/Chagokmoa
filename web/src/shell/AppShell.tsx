@@ -140,6 +140,10 @@ export function AppShell() {
   const fullScreen = useRouterState({
     select: (s) => /^\/stories\/(new|[^/]+\/edit)$/.test(s.location.pathname),
   })
+  // 이야기 상세. 휴대폰은 탭 바 위 하트 줄, 데스크톱은 오른쪽 댓글 패널.
+  const storyDetail = useRouterState({
+    select: (s) => /^\/stories\/(?!new$)[^/]+$/.test(s.location.pathname),
+  })
   const showsFab = useShowsFab()
   const scrolled = useScrolled()
   const queueOpen = useQueueOpen()
@@ -152,7 +156,13 @@ export function AppShell() {
     <UploadPickerProvider>
       <div className="min-h-dvh lg:flex">
         <Sidebar onAdd={openAdd} />
-        <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            'min-w-0 flex-1',
+            // 데스크톱 이야기 상세는 본문과 댓글이 따로 스크롤. 오프라인 배너까지 합쳐 창 높이.
+            storyDetail && 'lg:flex lg:h-dvh lg:flex-col',
+          )}
+        >
           <header
             className={cn('bg-background', !ownHeader && 'sticky top-0 z-10')}
           >
@@ -191,6 +201,7 @@ export function AppShell() {
                 : showsFab
                   ? 'pb-[calc(8.5rem+env(safe-area-inset-bottom))]'
                   : 'pb-[calc(5rem+env(safe-area-inset-bottom))]',
+              storyDetail && 'lg:min-h-0 lg:flex-1 lg:p-0',
             )}
           >
             <Outlet />
@@ -200,7 +211,7 @@ export function AppShell() {
         {showsFab && <AddFab onClick={openAdd} />}
         <ShellAddSheet open={addOpen} onOpenChange={setAddOpen} />
         {/* 모든 탭 공용. 탭 이동에도 유지. */}
-        <UploadPill besideFab={showsFab} />
+        <UploadPill besideFab={showsFab} storyDetail={storyDetail} />
         {queueOpen && (
           <Suspense>
             <UploadQueueSheet />

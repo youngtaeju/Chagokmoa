@@ -449,6 +449,10 @@ const storyNewRoute = createRoute({
 const storyRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/stories/$id',
+  // panel = 댓글 알림 진입. 휴대폰은 시트 열림 상태, 데스크톱은 댓글 위치로 이동. comments 만.
+  validateSearch: (s: Record<string, unknown>): { panel?: 'comments' } => ({
+    panel: s.panel === 'comments' ? 'comments' : undefined,
+  }),
   component: StoryPage,
 })
 
