@@ -166,15 +166,22 @@ function Reactions({
   onComments,
 }: {
   story: Story
-  onComments: (() => void) | undefined
+  onComments?: () => void
 }) {
   const { t } = useTranslation()
   const online = useBrowserOnline()
   const like = useToggleLike({ kind: 'story', id: story.id })
   const [likersOpen, setLikersOpen] = useState(false)
   return (
-    // 휴대폰은 하단 탭(h-14 + 테두리) 위에 고정. 음수 아래 여백은 셸 본문 여백(5rem)에서 탭 높이를 뺀 값(끝까지 내려도 탭에 붙음).
-    <div className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-10 -mx-4 -mb-[calc(1.5rem-1px)] flex items-center border-t border-border bg-background px-2 py-1 lg:static lg:z-auto lg:mx-0 lg:mb-0 lg:border-b lg:px-0">
+    <div
+      className={cn(
+        'flex shrink-0 items-center border-t border-border py-1',
+        // 휴대폰은 하단 탭(h-14 + 테두리) 위에 고정. 음수 아래 여백은 셸 본문 여백(5rem)에서 탭 높이를 뺀 값(끝까지 내려도 탭에 붙음).
+        onComments
+          ? 'sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-10 -mx-4 -mb-[calc(1.5rem-1px)] bg-background px-2'
+          : 'px-1.5',
+      )}
+    >
       <Button
         variant="ghost"
         size="icon"
@@ -230,7 +237,46 @@ function Reactions({
   )
 }
 
-// /stories/$id. 날짜와 나이, 쓴 사람, 본문 전체, 사진 격자, 하트, 댓글(휴대폰은 시트, 데스크톱은 같은 화면 안 목록).
+// 데스크톱 오른쪽 댓글 패널. 사진 화면 패널과 같은 폭. 이야기를 받는 동안은 자리만.
+function StoryPanel({
+  story,
+  reveal,
+  onRevealed,
+}: {
+  story: Story | undefined
+  reveal: boolean
+  onRevealed: () => void
+}) {
+  const { t } = useTranslation()
+  const headingId = useId()
+  return (
+    <aside
+      data-comment-panel
+      aria-labelledby={story && headingId}
+      className="flex w-[360px] shrink-0 flex-col border-l border-border"
+    >
+      {story && (
+        <>
+          <h2
+            id={headingId}
+            className="flex h-14 shrink-0 items-center px-4 text-base font-bold tabular-nums"
+          >
+            {t('comments.title', { count: story.comment_count })}
+          </h2>
+          <CommentThread
+            key={story.id}
+            target={{ kind: 'story', id: story.id }}
+            actions={<Reactions key={story.id} story={story} />}
+            reveal={reveal}
+            onRevealed={onRevealed}
+          />
+        </>
+      )}
+    </aside>
+  )
+}
+
+// /stories/$id. 날짜와 나이, 쓴 사람, 본문 전체, 사진 격자, 하트, 댓글(휴대폰은 아래 고정 줄과 시트, 데스크톱은 오른쪽 패널).
 export function StoryPage() {
   const { t, i18n } = useTranslation()
   const { id } = route.useParams()
@@ -242,7 +288,6 @@ export function StoryPage() {
   const timezone = useSettings()?.timezone
   const babies = useBabies().data
   const users = useUsers().data?.users ?? []
-  const commentsId = useId()
   const story = useQuery({
     ...storyQuery(id),
     refetchInterval: (q) =>
@@ -308,33 +353,24 @@ export function StoryPage() {
             ))}
           </ul>
         )}
-        <Reactions
-          key={s.id}
-          story={s}
-          onComments={
-            wide
-              ? undefined
-              : () => {
-                  setPanel(true)
-                }
-          }
-        />
-        {wide ? (
-          <section aria-labelledby={commentsId} className="-mx-4 grid gap-2">
-            <h2 id={commentsId} className="px-4 text-base font-bold">
-              {t('comments.title', { count: s.comment_count })}
-            </h2>
-            <CommentThread target={{ kind: 'story', id: s.id }} />
-          </section>
-        ) : (
-          <CommentSheet
-            key={`comments-${s.id}`}
-            target={{ kind: 'story', id: s.id }}
-            open={panel === 'comments'}
-            onOpenChange={setPanel}
-            count={s.comment_count}
-            likeCount={s.like_count}
-          />
+        {!wide && (
+          <>
+            <Reactions
+              key={s.id}
+              story={s}
+              onComments={() => {
+                setPanel(true)
+              }}
+            />
+            <CommentSheet
+              key={`comments-${s.id}`}
+              target={{ kind: 'story', id: s.id }}
+              open={panel === 'comments'}
+              onOpenChange={setPanel}
+              count={s.comment_count}
+              likeCount={s.like_count}
+            />
+          </>
         )}
       </>
     )
@@ -361,8 +397,8 @@ export function StoryPage() {
     )
   }
 
-  return (
-    <div className="-mt-4 grid gap-4 lg:mx-auto lg:max-w-[640px]">
+  const page = (
+    <div className="-mt-4 grid gap-4 lg:mx-auto lg:mt-0 lg:max-w-[672px] lg:px-4 lg:pb-8">
       <header className="sticky top-0 z-10 -mx-4 flex min-h-14 items-center gap-1 bg-background px-2 py-1">
         <Button
           variant="ghost"
@@ -381,6 +417,30 @@ export function StoryPage() {
         {s && <StoryMenu story={s} />}
       </header>
       {content}
+    </div>
+  )
+  if (!wide) return page
+  return (
+    // 창 대신 두 칸이 따로 스크롤. 높이는 셸이 창에 맞춤. id 는 사진을 보고 돌아올 때 위치 복원용(이야기마다 따로).
+    <div className="flex h-full">
+      <div
+        key={id}
+        data-scroll-restoration-id={`story-${id}`}
+        className="min-w-0 flex-1 overflow-y-auto"
+      >
+        {page}
+      </div>
+      {(s ?? !story.isError) && (
+        <StoryPanel
+          story={s}
+          reveal={panel === 'comments'}
+          onRevealed={() => {
+            // 다른 화면으로 이동하는 중이면 그 이동을 되돌리지 않게.
+            if (router.latestLocation.pathname === `/stories/${id}`)
+              setPanel(false)
+          }}
+        />
+      )}
     </div>
   )
 }

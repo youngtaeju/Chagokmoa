@@ -185,6 +185,10 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  /* 데스크톱 이야기 상세. 토스트가 댓글 패널(360px)의 입력칸을 가리지 않게 왼쪽으로. */
+  body:has([data-comment-panel]) [data-sonner-toaster] {
+    right: calc(360px + 1.5rem) !important;
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

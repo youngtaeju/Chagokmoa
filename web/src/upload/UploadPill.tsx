@@ -38,13 +38,13 @@ function Ring({ percent }: { percent: number }) {
 
 // 업로드 진행 알약. 휴대폰 탭 바 위 가운데, 데스크톱 오른쪽 아래. 누르면 업로드 목록.
 // besideFab: 휴대폰 떠 있는 (+) 표시 중. 버튼과 겹치지 않게 왼쪽 정렬.
-// aboveBar: 휴대폰 탭 바 위에 고정 줄이 있는 화면. 그 줄 위로.
+// storyDetail: 이야기 상세. 휴대폰은 고정된 하트 줄 위로, 데스크톱은 댓글 패널(360px) 왼쪽으로.
 export function UploadPill({
   besideFab = false,
-  aboveBar = false,
+  storyDetail = false,
 }: {
   besideFab?: boolean
-  aboveBar?: boolean
+  storyDetail?: boolean
 }) {
   const { t } = useTranslation()
   const pill = useUploadPill()
@@ -72,10 +72,10 @@ export function UploadPill({
       {pill && (
         <div
           className={cn(
-            'pointer-events-none fixed inset-x-0 z-30 flex px-4 lg:inset-x-auto lg:right-6 lg:bottom-6 lg:px-0',
-            aboveBar
-              ? 'bottom-[calc(7.75rem+env(safe-area-inset-bottom))]'
-              : 'bottom-[calc(4.25rem+env(safe-area-inset-bottom))]',
+            'pointer-events-none fixed inset-x-0 z-30 flex px-4 lg:inset-x-auto lg:bottom-6 lg:px-0',
+            storyDetail
+              ? 'bottom-[calc(7.75rem+env(safe-area-inset-bottom))] lg:right-[calc(360px+1.5rem)]'
+              : 'bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:right-6',
             // 오른쪽 여백 = 버튼 오른쪽 16px + 버튼 56px + 간격 8px.
             besideFab ? 'justify-start pr-20 lg:pr-0' : 'justify-center',
           )}

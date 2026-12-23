@@ -1,5 +1,5 @@
 import IconLiked from '~icons/material-symbols/favorite-rounded'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { hasRole, useMe } from '@/auth/session'
 import { FormError } from '@/components/Field'
@@ -31,7 +31,18 @@ import {
 const DRAG_PX = 30
 
 // 목록과 입력칸. 휴대폰 시트, 데스크톱 패널 공용.
-export function CommentThread({ target }: { target: ReactionTarget }) {
+// actions: 목록과 입력칸 사이 줄. reveal: 새 댓글까지 받은 뒤 목록 끝으로 한 번 이동하고 onRevealed.
+export function CommentThread({
+  target,
+  actions,
+  reveal = false,
+  onRevealed,
+}: {
+  target: ReactionTarget
+  actions?: ReactNode
+  reveal?: boolean
+  onRevealed?: () => void
+}) {
   const { t } = useTranslation()
   const { items, query } = useComments(target)
   const users = useUsers().data?.users ?? []
@@ -59,9 +70,21 @@ export function CommentThread({ target }: { target: ReactionTarget }) {
     toEnd.current = false
   }, [posted, items, hasNextPage])
 
+  const settled = items !== undefined && !hasNextPage && !query.isFetching
+  useEffect(() => {
+    const el = scroller.current
+    if (!reveal || !settled || !el) return
+    el.scrollTop = el.scrollHeight
+    onRevealed?.()
+  }, [reveal, settled, onRevealed])
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4">
+      <div
+        ref={scroller}
+        data-scroll-restoration-id={`comments-${target.id}`}
+        className="min-h-0 flex-1 overflow-y-auto px-4"
+      >
         {items ? (
           items.length > 0 ? (
             <CommentList
@@ -94,6 +117,7 @@ export function CommentThread({ target }: { target: ReactionTarget }) {
           </p>
         )}
       </div>
+      {actions}
       <CommentComposer
         key={editing?.id ?? 'new'}
         target={target}

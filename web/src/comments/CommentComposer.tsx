@@ -77,7 +77,7 @@ export function CommentComposer({
   }
 
   return (
-    <div className="relative shrink-0 border-t px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+    <div className="relative shrink-0 border-t border-border px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       {editing && (
         <div className="flex items-center gap-1 text-[13px] text-muted-foreground">
           <span>{t('comments.editing')}</span>

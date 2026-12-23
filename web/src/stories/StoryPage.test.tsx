@@ -1,6 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role, Story, StoryComment, User } from '@/api/types'
+import { meQueryKey } from '@/auth/session'
 import { initI18n } from '@/i18n'
 import ko from '@/locales/ko.json'
 import { json, mockFetch } from '@/test/fetch'
@@ -192,7 +193,7 @@ describe('StoryPage', () => {
     expect(
       screen.queryByRole('textbox', { name: ko.comments.input }),
     ).toBeNull()
-    expect(screen.queryByRole('region', { name: '댓글 1' })).toBeNull()
+    expect(screen.queryByRole('complementary')).toBeNull()
     const length = router.history.length
 
     await user.click(button)
@@ -238,15 +239,178 @@ describe('StoryPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('wide_keeps_inline_comments', async () => {
+  // 데스크톱. 하트와 댓글은 늘 열린 오른쪽 패널.
+  it('wide_shows_comment_panel', async () => {
     wideScreen()
-    setup(WITH_COMMENT)
-    const comments = await screen.findByRole('region', { name: '댓글 1' })
-    expect(await within(comments).findByText('귀여워요')).toBeInTheDocument()
+    setup({
+      ...WITH_COMMENT,
+      story: { ...WITH_COMMENT.story, like_count: 2 },
+    })
+    const panel = await screen.findByRole('complementary', { name: '댓글 1' })
+    expect(await within(panel).findByText('귀여워요')).toBeInTheDocument()
     expect(
-      within(comments).getByRole('textbox', { name: ko.comments.input }),
+      within(panel).getByRole('textbox', { name: ko.comments.input }),
     ).toBeInTheDocument()
+    expect(
+      within(panel).getByRole('button', { name: ko.reactions.like }),
+    ).toBeInTheDocument()
+    expect(
+      within(panel).getByRole('button', { name: /2명/ }),
+    ).toHaveTextContent('2')
     expect(screen.queryByRole('button', { name: /댓글 보기/ })).toBeNull()
+  })
+
+  // 받는 동안 자리 유지(본문이 옆으로 밀리지 않게), 못 찾으면 없음.
+  it('wide_no_panel_when_missing', async () => {
+    wideScreen()
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    setup({
+      extra: {
+        'GET /api/stories/s': async () => {
+          await held
+          return apiError(404, 'story.notFound')
+        },
+      },
+    })
+    expect(await screen.findByRole('complementary')).toBeInTheDocument()
+    release()
+    expect(
+      await screen.findByText(ko.errors.story.notFound),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('complementary')).toBeNull()
+  })
+
+  // 목록 스크롤 칸. 댓글 ul 의 부모.
+  const scroller = () => {
+    const el = screen.getByText('귀여워요').closest('ul')?.parentElement
+    if (!el) throw new Error('목록 없음')
+    return el
+  }
+
+  // 댓글 알림 진입. 댓글을 다 받은 뒤 목록 끝으로 내리고 주소에서 panel 제거.
+  it('wide_panel_scrolls_list_to_latest', async () => {
+    wideScreen()
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500)
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { router } = setup({
+      ...WITH_COMMENT,
+      path: '/stories/s?panel=comments',
+      extra: {
+        'GET /api/stories/s/comments': async () => {
+          await held
+          return json(200, { items: WITH_COMMENT.comments, next_cursor: null })
+        },
+      },
+    })
+    await screen.findByRole('complementary', { name: '댓글 1' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(router.state.location.search).toEqual({ panel: 'comments' })
+
+    release()
+    await waitFor(() => {
+      expect(router.state.location.href).toBe('/stories/s')
+    })
+    expect(scroller().scrollTop).toBe(500)
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // 보고 있는 중 같은 알림을 다시 누름.
+    scroller().scrollTop = 0
+    await act(() => router.navigate({ href: '/stories/s?panel=comments' }))
+    await waitFor(() => {
+      expect(scroller().scrollTop).toBe(500)
+    })
+  })
+
+  // 여러 쪽이면 마지막 쪽까지 받은 뒤.
+  it('wide_panel_waits_for_last_page', async () => {
+    wideScreen()
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() =>
+      screen.queryByText('마지막 쪽') ? 900 : 500,
+    )
+    const { router } = setup({
+      ...WITH_COMMENT,
+      path: '/stories/s?panel=comments',
+      extra: {
+        'GET /api/stories/s/comments': (r: Request) =>
+          json(
+            200,
+            new URL(r.url).searchParams.has('cursor')
+              ? {
+                  items: [storyCommentFixture('c2', { body: '마지막 쪽' })],
+                  next_cursor: null,
+                }
+              : { items: WITH_COMMENT.comments, next_cursor: 'x' },
+          ),
+      },
+    })
+    await waitFor(() => {
+      expect(router.state.location.href).toBe('/stories/s')
+    })
+    expect(scroller().scrollTop).toBe(900)
+  })
+
+  // 댓글을 받는 중 다른 화면으로 이동. 늦게 온 댓글이 이동을 되돌리지 않음.
+  it('wide_panel_keeps_pending_navigation', async () => {
+    wideScreen()
+    let releaseComments = () => {}
+    const comments = new Promise<void>((resolve) => {
+      releaseComments = resolve
+    })
+    let releaseMe = () => {}
+    let heldMe = Promise.resolve()
+    const { router, queryClient } = setup({
+      ...WITH_COMMENT,
+      path: '/stories/s?panel=comments',
+      extra: {
+        'GET /api/auth/me': async () => {
+          await heldMe
+          return json(200, { user: me('guardian') })
+        },
+        'GET /api/stories/s/comments': async () => {
+          await comments
+          return json(200, { items: WITH_COMMENT.comments, next_cursor: null })
+        },
+      },
+    })
+    await screen.findByRole('complementary', { name: '댓글 1' })
+    // 로그인 확인이 만료돼 이동이 응답을 기다리는 상태.
+    heldMe = new Promise<void>((resolve) => {
+      releaseMe = resolve
+    })
+    await act(() =>
+      queryClient.invalidateQueries({
+        queryKey: meQueryKey,
+        refetchType: 'none',
+      }),
+    )
+    act(() => {
+      void router.navigate({ to: '/' })
+    })
+    await waitFor(() => {
+      expect(router.latestLocation.pathname).toBe('/')
+    })
+    releaseComments()
+    expect(await screen.findByText('귀여워요')).toBeInTheDocument()
+    releaseMe()
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/')
+    })
+    expect(router.history.location.pathname).toBe('/')
+  })
+
+  it('wide_starts_at_first_comment_without_panel', async () => {
+    wideScreen()
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500)
+    setup(WITH_COMMENT)
+    expect(await screen.findByText('귀여워요')).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(scroller().scrollTop).toBe(0)
   })
 
   it('author_menu', async () => {

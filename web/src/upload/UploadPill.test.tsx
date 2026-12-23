@@ -129,11 +129,11 @@ describe('UploadPill', () => {
     expect(pill('이어서 올릴 사진 1개')).toBeInTheDocument()
   })
 
-  // 휴대폰 이야기 상세는 아래 고정된 하트 줄 위로.
+  // 이야기 상세: 휴대폰은 하트 줄 위, 데스크톱은 댓글 패널 왼쪽.
   it.each([
-    ['/', '4.25rem'],
-    ['/stories/s', '7.75rem'],
-  ])('raised_on_story_detail %s', async (path, bottom) => {
+    ['/', '4.25rem', 'lg:right-6'],
+    ['/stories/s', '7.75rem', 'lg:right-[calc(360px+1.5rem)]'],
+  ])('clears_story_detail_controls %s', async (path, bottom, right) => {
     await renderShell(path)
     act(() => {
       uploadStore.startRun()
@@ -141,6 +141,7 @@ describe('UploadPill', () => {
     })
     expect(pill('1개 올리는 중 · 50%').parentElement).toHaveClass(
       `bottom-[calc(${bottom}+env(safe-area-inset-bottom))]`,
+      right,
     )
   })
 
