@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role, Story, StoryComment, User } from '@/api/types'
 import { initI18n } from '@/i18n'
@@ -47,7 +47,21 @@ function me(role: Role): User {
   return { ...userFixture(role), display_name: '엄마' }
 }
 
+// 1024px 이상.
+function wideScreen() {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query: string) =>
+      ({
+        matches: query === '(min-width: 1024px)',
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }) as unknown as MediaQueryList,
+  )
+}
+
 function setup(opts: {
+  path?: string
   role?: Role
   story?: Story
   comments?: StoryComment[]
@@ -71,7 +85,14 @@ function setup(opts: {
       json(200, { items: opts.comments ?? [], next_cursor: null }),
     ...opts.extra,
   })
-  return renderApp('/stories/s')
+  return renderApp(opts.path ?? '/stories/s')
+}
+
+const WITH_COMMENT = {
+  story: storyFixture('s', { author_id: DAD.id, comment_count: 1 }),
+  comments: [
+    storyCommentFixture('c1', { author_id: GRANDMA.id, body: '귀여워요' }),
+  ],
 }
 
 describe('StoryPage', () => {
@@ -157,12 +178,75 @@ describe('StoryPage', () => {
     expect(sheet.closest('.dark')).toBeNull()
     await user.keyboard('{Escape}')
 
-    // 댓글은 같은 화면 안 목록 + 입력칸.
-    const comments = screen.getByRole('region', { name: '댓글 1' })
+    expect(
+      within(main).getByRole('button', { name: '댓글 보기, 1개' }),
+    ).toBeInTheDocument()
+  })
+
+  // 휴대폰. 시트 열림은 주소의 panel 기준, 방문 기록은 쌓지 않음.
+  it('comment_button_toggles_sheet', async () => {
+    const { user, router } = setup(WITH_COMMENT)
+    const button = await screen.findByRole('button', {
+      name: '댓글 보기, 1개',
+    })
+    expect(
+      screen.queryByRole('textbox', { name: ko.comments.input }),
+    ).toBeNull()
+    expect(screen.queryByRole('region', { name: '댓글 1' })).toBeNull()
+    const length = router.history.length
+
+    await user.click(button)
+    const sheet = await screen.findByRole('dialog', { name: '댓글 1' })
+    expect(await within(sheet).findByText('귀여워요')).toBeInTheDocument()
+    expect(router.state.location.search).toEqual({ panel: 'comments' })
+
+    await user.click(
+      within(sheet).getByRole('button', { name: ko.common.close }),
+    )
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(router.state.location.href).toBe('/stories/s')
+    expect(router.history.length).toBe(length)
+  })
+
+  it('panel_opens_sheet_on_entry', async () => {
+    setup({ ...WITH_COMMENT, path: '/stories/s?panel=comments' })
+    expect(
+      await screen.findByRole('dialog', { name: '댓글 1' }),
+    ).toBeInTheDocument()
+  })
+
+  // 보고 있는 이야기의 댓글 알림. 다시 마운트되지 않음.
+  it('panel_opens_sheet_while_viewing', async () => {
+    const { router } = setup(WITH_COMMENT)
+    await screen.findByRole('button', { name: '댓글 보기, 1개' })
+    await act(() => router.navigate({ href: '/stories/s?panel=comments' }))
+    expect(
+      await screen.findByRole('dialog', { name: '댓글 1' }),
+    ).toBeInTheDocument()
+  })
+
+  it('panel_ignored_when_missing', async () => {
+    setup({
+      path: '/stories/s?panel=comments',
+      extra: { 'GET /api/stories/s': () => apiError(404, 'story.notFound') },
+    })
+    expect(
+      await screen.findByText(ko.errors.story.notFound),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('wide_keeps_inline_comments', async () => {
+    wideScreen()
+    setup(WITH_COMMENT)
+    const comments = await screen.findByRole('region', { name: '댓글 1' })
     expect(await within(comments).findByText('귀여워요')).toBeInTheDocument()
     expect(
       within(comments).getByRole('textbox', { name: ko.comments.input }),
     ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /댓글 보기/ })).toBeNull()
   })
 
   it('author_menu', async () => {
@@ -248,7 +332,8 @@ describe('StoryPage', () => {
     expect(
       screen.getByRole('button', { name: ko.reactions.like }),
     ).toBeInTheDocument()
-    const box = screen.getByRole('textbox', { name: ko.comments.input })
+    await user.click(screen.getByRole('button', { name: /^댓글 보기/ }))
+    const box = await screen.findByRole('textbox', { name: ko.comments.input })
     await user.type(box, '좋아요')
     await user.click(screen.getByRole('button', { name: ko.comments.post }))
     await waitFor(() => {

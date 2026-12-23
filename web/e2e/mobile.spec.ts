@@ -516,7 +516,7 @@ test('story_screens_fit_width', async ({ ownerPage: page }) => {
   const res = await page.request.get('/api/babies')
   const babies = (await res.json()) as Baby[]
   // 띄어쓰기 없는 긴 낱말: 줄바꿈 누락 시 가로 넘침.
-  const body = `${'모래놀이'.repeat(40)} 바다에 다녀왔어요\n${'파도 소리 '.repeat(30)}`
+  const body = `${'모래놀이'.repeat(40)} 바다에 다녀왔어요\n${'파도 소리 '.repeat(200)}`
   const story = await createStory(page, {
     entry_date: video.local_date,
     body,
@@ -544,8 +544,43 @@ test('story_screens_fit_width', async ({ ownerPage: page }) => {
     await expect(
       page.getByRole('list', { name: '붙인 사진' }).locator('img'),
     ).toHaveCount(2)
-    await expect(page.getByRole('textbox', { name: '댓글 입력' })).toBeVisible()
+    // 긴 이야기에서도 스크롤 없이 하트 줄이 탭 바 위에 붙어 보임. 끝까지 내려도 같음.
+    const comments = page.getByRole('button', { name: '댓글 보기, 0개' })
+    await expect(comments).toBeInViewport({ ratio: 1 })
+    const layout = () =>
+      page.evaluate(() => {
+        const tabs = document.querySelector('[data-testid="tab-bar"]')
+        const bar = document.querySelector(
+          'main [aria-label^="댓글 보기"]',
+        )?.parentElement
+        if (!tabs || !bar) throw new Error('하트 줄 없음')
+        return {
+          screens: document.documentElement.scrollHeight / window.innerHeight,
+          gap: Math.abs(
+            tabs.getBoundingClientRect().top -
+              bar.getBoundingClientRect().bottom,
+          ),
+        }
+      })
+    const before = await layout()
+    expect(before.screens).toBeGreaterThan(1.5)
+    expect(before.gap).toBeLessThanOrEqual(1)
+    await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight)
+    })
+    expect((await layout()).gap).toBeLessThanOrEqual(1)
     await expectNoHorizontalOverflow(page)
+
+    // 사진과 같은 댓글 시트.
+    await comments.click()
+    const sheet = page.getByRole('dialog', { name: /^댓글/ })
+    await sheet.getByRole('textbox', { name: '댓글 입력' }).fill('파도 좋다')
+    await sheet.getByRole('button', { name: '올리기' }).click()
+    await expect(sheet.getByText('파도 좋다')).toBeVisible()
+    await expectNoHorizontalOverflow(page)
+    await sheet.getByRole('button', { name: '닫기' }).click()
+    await expect(sheet).toHaveCount(0)
+    await expect(page).toHaveURL(new RegExp(`/stories/${story.id}$`))
 
     // 그날 화면(사진 그리드 뒤 이야기 전체).
     await page.goto(`/days/${video.local_date}`)

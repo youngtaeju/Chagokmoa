@@ -140,6 +140,10 @@ export function AppShell() {
   const fullScreen = useRouterState({
     select: (s) => /^\/stories\/(new|[^/]+\/edit)$/.test(s.location.pathname),
   })
+  // 이야기 상세. 휴대폰은 탭 바 위에 하트 줄 고정.
+  const storyDetail = useRouterState({
+    select: (s) => /^\/stories\/(?!new$)[^/]+$/.test(s.location.pathname),
+  })
   const showsFab = useShowsFab()
   const scrolled = useScrolled()
   const queueOpen = useQueueOpen()
@@ -200,7 +204,7 @@ export function AppShell() {
         {showsFab && <AddFab onClick={openAdd} />}
         <ShellAddSheet open={addOpen} onOpenChange={setAddOpen} />
         {/* 모든 탭 공용. 탭 이동에도 유지. */}
-        <UploadPill besideFab={showsFab} />
+        <UploadPill besideFab={showsFab} aboveBar={storyDetail} />
         {queueOpen && (
           <Suspense>
             <UploadQueueSheet />

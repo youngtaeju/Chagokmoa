@@ -6,6 +6,7 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import IconBack from '~icons/material-symbols/arrow-back-rounded'
+import IconComment from '~icons/material-symbols/chat-bubble-outline-rounded'
 import IconLike from '~icons/material-symbols/favorite-outline-rounded'
 import IconLiked from '~icons/material-symbols/favorite-rounded'
 import IconMore from '~icons/material-symbols/more-vert-rounded'
@@ -17,7 +18,7 @@ import { api, call } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import type { Story } from '@/api/types'
 import { hasRole, useMe } from '@/auth/session'
-import { CommentThread } from '@/comments/Comments'
+import { CommentSheet, CommentThread } from '@/comments/Comments'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import {
@@ -31,6 +32,7 @@ import {
 import { AgeLine, ageParts } from '@/feed/dayMeta'
 import { errorMessage } from '@/i18n'
 import { formatDay, formatDayWithYear } from '@/lib/dates'
+import { useMediaQuery, WIDE } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useUsers } from '@/members/useUsers'
 import { useBrowserOnline } from '@/pwa/OfflineBanner'
@@ -158,13 +160,21 @@ function StoryMenu({ story }: { story: Story }) {
   )
 }
 
-function Reactions({ story }: { story: Story }) {
+// onComments: 휴대폰 댓글 시트 열기. 데스크톱은 아래에 펼친 댓글이 있어 없음.
+function Reactions({
+  story,
+  onComments,
+}: {
+  story: Story
+  onComments: (() => void) | undefined
+}) {
   const { t } = useTranslation()
   const online = useBrowserOnline()
   const like = useToggleLike({ kind: 'story', id: story.id })
   const [likersOpen, setLikersOpen] = useState(false)
   return (
-    <div className="flex items-center gap-1 border-y py-1">
+    // 휴대폰은 하단 탭(h-14 + 테두리) 위에 고정. 음수 아래 여백은 셸 본문 여백(5rem)에서 탭 높이를 뺀 값(끝까지 내려도 탭에 붙음).
+    <div className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-10 -mx-4 -mb-[calc(1.5rem-1px)] flex items-center border-t border-border bg-background px-2 py-1 lg:static lg:z-auto lg:mx-0 lg:mb-0 lg:border-b lg:px-0">
       <Button
         variant="ghost"
         size="icon"
@@ -186,17 +196,29 @@ function Reactions({ story }: { story: Story }) {
           <IconLike aria-hidden className="size-6" />
         )}
       </Button>
-      {/* 0 이면 볼 사람 없음. */}
+      {/* 0 이면 볼 사람 없음. 음수 왼쪽 여백은 하트 버튼 안쪽 여백만큼 당겨 사진 화면과 같은 간격(6px). */}
       {story.like_count > 0 && (
         <Button
           variant="ghost"
-          className="h-11 min-w-11 px-2 text-sm font-semibold tabular-nums"
+          className="-ml-1.5 h-11 min-w-0 pr-4 pl-0.5 text-sm font-semibold tabular-nums"
           aria-label={t('reactions.likers', { count: story.like_count })}
           onClick={() => {
             setLikersOpen(true)
           }}
         >
           {story.like_count}
+        </Button>
+      )}
+      {onComments && (
+        <Button
+          variant="ghost"
+          className="h-11 min-w-11 gap-1 px-2 text-sm font-semibold tabular-nums"
+          aria-label={t('reactions.comments', { count: story.comment_count })}
+          aria-haspopup="dialog"
+          onClick={onComments}
+        >
+          <IconComment aria-hidden className="size-6" />
+          {story.comment_count > 0 && story.comment_count}
         </Button>
       )}
       <LikersSheet
@@ -208,10 +230,12 @@ function Reactions({ story }: { story: Story }) {
   )
 }
 
-// /stories/$id. 날짜와 나이, 쓴 사람, 본문 전체, 사진 격자, 하트, 댓글(같은 화면 안 목록).
+// /stories/$id. 날짜와 나이, 쓴 사람, 본문 전체, 사진 격자, 하트, 댓글(휴대폰은 시트, 데스크톱은 같은 화면 안 목록).
 export function StoryPage() {
   const { t, i18n } = useTranslation()
   const { id } = route.useParams()
+  const { panel } = route.useSearch()
+  const wide = useMediaQuery(WIDE)
   const router = useRouter()
   const canGoBack = useCanGoBack()
   const today = useToday()
@@ -227,6 +251,16 @@ export function StoryPage() {
         ? POLL_MS
         : false,
   })
+  // 시트 열림은 주소 기준. 보고 있는 이야기의 댓글 알림을 눌러도 열림.
+  function setPanel(open: boolean) {
+    void router.navigate({
+      to: '/stories/$id',
+      params: { id },
+      search: open ? { panel: 'comments' } : {},
+      replace: true,
+      resetScroll: false,
+    })
+  }
   // 다른 곳에서 지워진 이야기. 이전 응답이 남아 있어도 찾을 수 없음으로.
   const missing = story.error instanceof ApiError && story.error.status === 404
   const s = missing ? undefined : story.data
@@ -274,13 +308,34 @@ export function StoryPage() {
             ))}
           </ul>
         )}
-        <Reactions story={s} />
-        <section aria-labelledby={commentsId} className="-mx-4 grid gap-2">
-          <h2 id={commentsId} className="px-4 text-base font-bold">
-            {t('comments.title', { count: s.comment_count })}
-          </h2>
-          <CommentThread target={{ kind: 'story', id: s.id }} />
-        </section>
+        <Reactions
+          key={s.id}
+          story={s}
+          onComments={
+            wide
+              ? undefined
+              : () => {
+                  setPanel(true)
+                }
+          }
+        />
+        {wide ? (
+          <section aria-labelledby={commentsId} className="-mx-4 grid gap-2">
+            <h2 id={commentsId} className="px-4 text-base font-bold">
+              {t('comments.title', { count: s.comment_count })}
+            </h2>
+            <CommentThread target={{ kind: 'story', id: s.id }} />
+          </section>
+        ) : (
+          <CommentSheet
+            key={`comments-${s.id}`}
+            target={{ kind: 'story', id: s.id }}
+            open={panel === 'comments'}
+            onOpenChange={setPanel}
+            count={s.comment_count}
+            likeCount={s.like_count}
+          />
+        )}
       </>
     )
   } else if (story.isError) {
