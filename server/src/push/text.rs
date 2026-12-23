@@ -197,6 +197,10 @@ pub fn url(n: &Notification, delta: i32) -> Option<String> {
         }
         NotificationKind::Comment | NotificationKind::Mention => match (&n.asset, &n.story) {
             (Some(a), _) => Some(format!("/photos/{}?panel=comments", a.id)),
+            // 댓글이 없으면 이야기 본문 멘션.
+            (None, Some(s)) if n.comment.is_some() => {
+                Some(format!("/stories/{}?panel=comments", s.id))
+            }
             (None, Some(s)) => Some(format!("/stories/{}", s.id)),
             _ => None,
         },
@@ -435,6 +439,8 @@ mod tests {
                 cover: None,
             });
             assert_eq!(url(&n, 1), Some(format!("/stories/{sid}")));
+            comment(&mut n, "좋아요");
+            assert_eq!(url(&n, 1), Some(format!("/stories/{sid}?panel=comments")));
             n.story = None;
             assert_eq!(url(&n, 1), None);
         }

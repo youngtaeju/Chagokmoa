@@ -228,6 +228,119 @@ describe('StoryPage', () => {
     ).toBeInTheDocument()
   })
 
+  // 보고 있는 이야기의 댓글 푸시. 다시 마운트되지 않아 받아 둔 목록이 남는 경우.
+  describe('push_while_viewing', () => {
+    const URL_COMMENTS = '/stories/s?panel=comments'
+    let sw: EventTarget
+    beforeEach(() => {
+      sw = Object.assign(new EventTarget(), {
+        controller: null,
+        ready: new Promise(() => undefined),
+        getRegistration: () => Promise.resolve(undefined),
+      })
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: sw,
+      })
+    })
+    afterEach(() => {
+      cleanup()
+      Reflect.deleteProperty(navigator, 'serviceWorker')
+    })
+    const push = () => {
+      act(() => {
+        sw.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'cgm.navigate', url: URL_COMMENTS },
+          }),
+        )
+      })
+    }
+
+    it.each([false, true])('shows_new_comment wide=%s', async (wide) => {
+      if (wide) wideScreen()
+      const items = [...WITH_COMMENT.comments]
+      const { router } = setup({
+        ...WITH_COMMENT,
+        path: wide ? '/stories/s' : URL_COMMENTS,
+        extra: {
+          'GET /api/stories/s': () =>
+            json(200, { ...WITH_COMMENT.story, comment_count: items.length }),
+          'GET /api/stories/s/comments': () =>
+            json(200, { items, next_cursor: null }),
+        },
+      })
+      expect(await screen.findByText('귀여워요')).toBeInTheDocument()
+      items.push(storyCommentFixture('c2', { body: '방금 단 댓글' }))
+      // 보던 위치 유지, 뒤로 가기에 같은 이야기가 두 번 남지 않음.
+      const length = router.history.length
+      const scrollTo = vi.spyOn(window, 'scrollTo')
+      push()
+      expect(await screen.findByText('방금 단 댓글')).toBeInTheDocument()
+      expect(router.history.length).toBe(length)
+      expect(scrollTo).not.toHaveBeenCalled()
+      expect(
+        await screen.findByRole('heading', { name: '댓글 2' }),
+      ).toBeInTheDocument()
+    })
+
+    // 데스크톱. 받아 둔 옛 목록이 아니라 새 댓글까지 받은 뒤 끝으로.
+    it('wide_waits_for_new_comment', async () => {
+      wideScreen()
+      const items = [...WITH_COMMENT.comments]
+      let release = () => {}
+      let held = Promise.resolve()
+      const { router } = setup({
+        ...WITH_COMMENT,
+        extra: {
+          'GET /api/stories/s/comments': async () => {
+            await held
+            return json(200, { items, next_cursor: null })
+          },
+        },
+      })
+      expect(await screen.findByText('귀여워요')).toBeInTheDocument()
+      held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      items.push(storyCommentFixture('c2', { body: '방금 단 댓글' }))
+      push()
+      await waitFor(() => {
+        expect(router.state.location.search).toEqual({ panel: 'comments' })
+      })
+      await new Promise((r) => setTimeout(r, 50))
+      expect(router.state.location.search).toEqual({ panel: 'comments' })
+      release()
+      await waitFor(() => {
+        expect(router.state.location.href).toBe('/stories/s')
+      })
+      expect(screen.getByText('방금 단 댓글')).toBeInTheDocument()
+    })
+
+    it('deleted_story_shows_not_found', async () => {
+      let gone = false
+      setup({
+        extra: {
+          'GET /api/stories/s': () =>
+            gone
+              ? apiError(404, 'story.notFound')
+              : json(200, WITH_COMMENT.story),
+          'GET /api/stories/s/comments': () =>
+            gone
+              ? apiError(404, 'story.notFound')
+              : json(200, { items: [], next_cursor: null }),
+        },
+      })
+      await screen.findByRole('button', { name: '댓글 보기, 1개' })
+      gone = true
+      push()
+      expect(
+        await screen.findByRole('link', { name: ko.day.home }),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+  })
+
   it('panel_ignored_when_missing', async () => {
     setup({
       path: '/stories/s?panel=comments',

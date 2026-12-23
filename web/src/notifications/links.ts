@@ -9,7 +9,11 @@ export type NotificationLink =
       search?: { panel: 'comments' }
     }
   | { to: '/days/$date'; params: { date: string } }
-  | { to: '/stories/$id'; params: { id: string } }
+  | {
+      to: '/stories/$id'
+      params: { id: string }
+      search?: { panel: 'comments' }
+    }
   | { to: '/milestones/$id'; params: { id: string } }
   | { to: '/settings/backup' }
 
@@ -31,7 +35,13 @@ export function notificationLink(n: AppNotification): NotificationLink | null {
           search: { panel: 'comments' },
         }
       }
-      return n.story ? { to: '/stories/$id', params: { id: n.story.id } } : null
+      if (!n.story) return null
+      // comment 가 없으면 이야기 본문 멘션.
+      return {
+        to: '/stories/$id',
+        params: { id: n.story.id },
+        ...(n.comment && { search: { panel: 'comments' } }),
+      }
     case 'story':
       return n.story ? { to: '/stories/$id', params: { id: n.story.id } } : null
     case 'milestone':

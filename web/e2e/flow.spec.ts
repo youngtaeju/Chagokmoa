@@ -613,11 +613,95 @@ test('story_round_trip', async ({
     await expect(
       guest.getByRole('button', { name: '이야기 메뉴' }),
     ).toHaveCount(0)
-    const comments = guest.getByRole('region', { name: /^댓글/ })
+    // 앞선 댓글로 목록이 패널 안에서 스크롤되게.
+    const storyPath = new URL(storyUrl).pathname
+    for (let i = 1; i <= 10; i++) {
+      const res = await page.request.post(`/api${storyPath}/comments`, {
+        headers: { 'X-Requested-With': 'Chagokmoa' },
+        data: { body: `앞선 댓글 ${String(i)}` },
+      })
+      expect(res.status(), await res.text()).toBe(201)
+    }
+    await guest.reload()
+    const comments = guest.getByRole('complementary', { name: /^댓글/ })
     await comments.getByRole('textbox', { name: '댓글 입력' }).fill('좋았겠다')
     await comments.getByRole('button', { name: '올리기' }).click()
-    await expect(comments.getByText('좋았겠다')).toBeVisible()
-    await expect(guest.getByRole('region', { name: '댓글 1' })).toBeVisible()
+    await expect(comments.getByText('좋았겠다')).toBeInViewport()
+    await expect(
+      guest.getByRole('complementary', { name: '댓글 11' }),
+    ).toBeVisible()
+
+    // 소유자: 낮은 창에서도 스크롤 없이 하트와 입력칸이 보임. 목록은 처음부터.
+    await page.setViewportSize({ width: 1280, height: 420 })
+    await page.goto(storyUrl)
+    const panel = page.getByRole('complementary', { name: '댓글 11' })
+    await expect(
+      panel.getByText('앞선 댓글 1', { exact: true }),
+    ).toBeInViewport()
+    await expect(panel.getByText('좋았겠다')).not.toBeInViewport()
+    await expect(
+      panel.getByRole('button', { name: '하트', exact: true }),
+    ).toBeInViewport({ ratio: 1 })
+    await expect(
+      panel.getByRole('textbox', { name: '댓글 입력' }),
+    ).toBeInViewport({ ratio: 1 })
+
+    // 댓글 알림 → 패널 목록만 최근 댓글로. 화면은 그대로.
+    await page.getByRole('link', { name: /^알림/ }).click()
+    await expect(page).toHaveURL(/\/notifications$/)
+    await page
+      .getByRole('main')
+      .getByRole('link', { name: /이야기에 댓글을 남겼어요: "좋았겠다"/ })
+      .first()
+      .click()
+    await expect(page).toHaveURL(storyUrl)
+    await expect(panel.getByText('좋았겠다')).toBeInViewport()
+
+    // 두 칸은 따로 스크롤. 한쪽이 끝에 닿아도 다른 쪽과 창은 그대로.
+    const lines = Array.from({ length: 20 }, (_, i) => `줄 ${String(i + 1)}`)
+    const longer = await page.request.patch(`/api${storyPath}`, {
+      headers: { 'X-Requested-With': 'Chagokmoa' },
+      data: { body: [body, ...lines].join('\n') },
+    })
+    expect(longer.status(), await longer.text()).toBe(200)
+    await page.setViewportSize({ width: 1280, height: 500 })
+    await page.goto(storyUrl)
+    const offsets = () =>
+      page.evaluate(() => {
+        const top = (id: string) =>
+          Math.round(
+            document.querySelector(`[data-scroll-restoration-id^="${id}-"]`)
+              ?.scrollTop ?? -1,
+          )
+        return [Math.round(window.scrollY), top('story'), top('comments')]
+      })
+    await expect(panel.getByText('앞선 댓글 1', { exact: true })).toBeVisible()
+    await expect(photo).toBeAttached()
+    await panel.getByText('앞선 댓글 1', { exact: true }).hover()
+    await page.mouse.wheel(0, 2000)
+    await expect(panel.getByText('좋았겠다')).toBeInViewport()
+    await page.mouse.wheel(0, 200)
+    await panel.getByRole('heading', { name: '댓글 11' }).hover()
+    await page.mouse.wheel(0, 200)
+    // 움직이지 않음을 확인할 시간.
+    await page.waitForTimeout(300)
+    const [win, story, list = 0] = await offsets()
+    expect([win, story]).toEqual([0, 0])
+    expect(list).toBeGreaterThan(0)
+    await page.getByText(body).hover()
+    await page.mouse.wheel(0, 2000)
+    await expect(photo).toBeInViewport({ ratio: 1 })
+    const scrolled = await offsets()
+    expect(scrolled[1]).toBeGreaterThan(0)
+    expect(scrolled).toEqual([0, scrolled[1], list])
+
+    // 사진을 보고 돌아오면 두 칸 모두 보던 위치.
+    await photo.click()
+    await expect(page).toHaveURL(/\/photos\//)
+    await expect(page.getByRole('button', { name: '닫기' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(storyUrl)
+    await expect.poll(offsets).toEqual(scrolled)
   } finally {
     await close()
     // 뒤 테스트(홈 사진 3장, 하루 묶음 수) 전제 유지.
