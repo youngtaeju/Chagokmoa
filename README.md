@@ -55,12 +55,13 @@
 
 - 웹 브라우저를 지원하는 디지털 액자나 쓰지 않는 태블릿에서 사진을 슬라이드쇼로 볼 수 있습니다([액자 연결](docs/operations.md#디지털-액자)).
 - 날짜와 시각, 아이의 이름과 촬영 당시 나이를 함께 보여 주고, 밤에는 사진 대신 날짜와 시각만 어둡게 표시합니다.
-- 액자마다 보여 줄 사진을 전체, 아기별, 앨범 중에서 고를 수 있습니다.
+- 비슷한 사진은 한 장씩만 보여 주고, 새로 올린 사진과 1년 전 오늘의 추억이 먼저 나옵니다.
+- 액자마다 보여 줄 사진을 전체, 아기별, 앨범 중에서 고르고, 액자에 나오지 않았으면 하는 사진은 따로 제외할 수 있습니다.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/ko/frame-day.webp" alt="액자 화면. 산책 사진 위에 오늘 날짜와 시각, 아이 이름과 촬영 당시 나이"></td>
-    <td width="50%"><img src="docs/assets/screenshots/ko/frame-night.webp" alt="밤의 액자 화면. 검은 바탕 가운데 날짜와 시각"></td>
+    <td width="50%" align="center"><img src="docs/assets/screenshots/ko/frame-day.webp" width="280" alt="액자 화면. 담요 위에서 잠든 아기 사진 위에 오늘 날짜와 시각, 아이 이름과 촬영 당시 나이"></td>
+    <td width="50%" align="center"><img src="docs/assets/screenshots/ko/frame-night.webp" width="280" alt="밤의 액자 화면. 검은 바탕 가운데 날짜와 시각"></td>
   </tr>
   <tr>
     <td align="center">낮: 사진 위에 날짜와 시각, 아이 이름과 촬영 당시 나이</td>

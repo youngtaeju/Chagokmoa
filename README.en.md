@@ -55,12 +55,13 @@
 
 - Show photos as a slideshow on a spare tablet or a digital photo frame with a web browser ([setup guide, in Korean](docs/operations.md#디지털-액자)).
 - The frame shows the date and time with your child's name and age in each photo, and at night it dims to just the date and time.
-- For each frame, choose which photos to show: all photos, selected children, or one album.
+- Only one of several similar photos appears at a time, and new uploads and memories from this day in past years come first.
+- For each frame, choose which photos to show: all photos, selected children, or one album. You can also hide individual photos from every frame.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/en/frame-day.webp" alt="Frame screen. A walk photo overlaid with today's date and time, the child's name, and their age in the photo"></td>
-    <td width="50%"><img src="docs/assets/screenshots/en/frame-night.webp" alt="Frame screen at night. The date and time centered on a black background"></td>
+    <td width="50%" align="center"><img src="docs/assets/screenshots/en/frame-day.webp" width="280" alt="Frame screen. A photo of a baby asleep on a blanket, overlaid with today's date and time, the child's name, and their age in the photo"></td>
+    <td width="50%" align="center"><img src="docs/assets/screenshots/en/frame-night.webp" width="280" alt="Frame screen at night. The date and time centered on a black background"></td>
   </tr>
   <tr>
     <td align="center">Day: date and time, with the child's name and age in the photo</td>
