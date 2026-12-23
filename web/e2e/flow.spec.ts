@@ -1211,22 +1211,25 @@ test('push_settings_flow', async ({ ownerPage: page }) => {
   await expect(page).toHaveURL(/\/settings\/notifications$/)
 
   const mention = page.getByRole('switch', { name: '멘션' })
+  // 스위치는 저장 전에 먼저 바뀜. 응답을 기다려야 새로 고침이나 종료가 저장을 끊지 않음.
+  const toggle = async () => {
+    const saved = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'PATCH' && r.url().endsWith('/api/push/prefs'),
+    )
+    await mention.click()
+    expect((await saved).ok()).toBe(true)
+  }
   await expect(mention).toHaveAttribute('aria-checked', 'true')
   try {
-    await mention.click()
+    await toggle()
     await expect(mention).toHaveAttribute('aria-checked', 'false')
     await page.reload()
-    await expect(page.getByRole('switch', { name: '멘션' })).toHaveAttribute(
-      'aria-checked',
-      'false',
-    )
+    await expect(mention).toHaveAttribute('aria-checked', 'false')
   } finally {
     // 사용자별 DB 설정이라 다른 테스트를 위해 원복.
-    const restored = page.getByRole('switch', { name: '멘션' })
-    if ((await restored.getAttribute('aria-checked')) === 'false') {
-      await restored.click()
-    }
-    await expect(restored).toHaveAttribute('aria-checked', 'true')
+    if ((await mention.getAttribute('aria-checked')) === 'false') await toggle()
+    await expect(mention).toHaveAttribute('aria-checked', 'true')
   }
 })
 
