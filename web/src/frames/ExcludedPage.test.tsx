@@ -186,9 +186,8 @@ describe('ExcludedPage', () => {
     })
     expect(await tiles('link')).toHaveLength(1)
     const { sheet, items } = await openPicker(user)
-    expect(pickerQueries).toEqual([
-      { limit: '100', kind: 'photo', frame_excluded: 'false' },
-    ])
+    // 영상도 후보.
+    expect(pickerQueries).toEqual([{ limit: '100', frame_excluded: 'false' }])
     const [x, , z] = items
     if (!x || !z) throw new Error('타일 없음')
     await user.click(x)

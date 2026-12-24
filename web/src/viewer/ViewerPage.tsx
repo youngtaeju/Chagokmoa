@@ -742,7 +742,7 @@ export function ViewerPage() {
               : null
           }
           frames={
-            canEdit && detail?.kind === 'photo' && !detail.deleted_at
+            canEdit && detail && !detail.deleted_at
               ? {
                   excluded: detail.frame_excluded,
                   pending: exclude.isPending || include.isPending,

@@ -967,6 +967,8 @@
     "showInfoHint": "Shows the date and time, baby's name and age, and \"1 year ago today\". When off, the screen is black while photos are off at night.",
     "blurFill": "Blur the margins",
     "blurFillHint": "When a photo is narrower or shorter than the screen, fill the leftover space with a blurred copy of the photo. When off, it is filled with the photo's main color.",
+    "showVideos": "Show videos",
+    "showVideosHint": "Play videos silently between photos, up to 20 seconds each. When you first turn this on, short clips are prepared for the frame, so videos appear as they become ready.",
     "saved": "Frame settings saved",
     "disconnect": "Disconnect",
     "disconnectTitle": "Disconnect this frame?",
@@ -981,7 +983,7 @@
     "similarExcluded_one": "{{count}} similar photo hidden too",
     "similarExcluded_other": "{{count}} similar photos hidden too",
     "excludedTitle": "Hidden photos",
-    "excludedIntro": "These photos don't appear on any frame. You can still see them in the app.",
+    "excludedIntro": "These photos and videos don't appear on any frame. You can still see them in the app.",
     "excludedPick": "Choose photos to hide",
     "excludedEmpty": "No hidden photos",
     "includeSelected": "Show on frames again ({{count}})"
