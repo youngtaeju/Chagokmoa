@@ -19,6 +19,7 @@ function photo(
     memory: memory ? { kind: 'years', n: 1 } : null,
     scene: id,
     blurhash: null,
+    clip: null,
   }
 }
 const land = (id: string, memory = false) => photo(id, 400, 300, memory)

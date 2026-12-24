@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id FROM assets a\n           WHERE a.kind = 'video' AND a.frame_clips IS NOT NULL\n             AND a.status = 'ready' AND a.deleted_at IS NULL\n             AND a.frame_excluded_at IS NULL\n             AND a.derivatives->'preview'->'formats' ? 'webp'\n             AND ($2::text = 'all'\n                  OR ($2 = 'babies' AND EXISTS (\n                        SELECT 1 FROM asset_babies ab\n                        WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))\n                  OR ($2 = 'album' AND EXISTS (\n                        SELECT 1 FROM album_assets aa\n                        WHERE aa.asset_id = a.id AND aa.album_id = $4)))\n             AND (a.taken_at AT TIME ZONE $1)::date = $5\n             AND a.id <> ALL($6::uuid[])\n           ORDER BY random()\n           LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "UuidArray",
+        "Uuid",
+        "Date",
+        "UuidArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bda2f69a3fbe0f1afe083cc998ebdd7c33291c74b2fb2366b19a3a42586aab80"
+}

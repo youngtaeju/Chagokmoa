@@ -1,0 +1,103 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH pick AS (\n               SELECT DISTINCT ON (COALESCE(a.scene_id, a.id)) a.id\n               FROM assets a\n               WHERE a.kind = $6 AND (a.kind = 'photo' OR a.frame_clips IS NOT NULL)\n                 AND a.status = 'ready' AND a.deleted_at IS NULL\n                 AND a.frame_excluded_at IS NULL\n                 AND a.derivatives->'preview'->'formats' ? 'webp'\n                 AND ($2::text = 'all'\n                      OR ($2 = 'babies' AND EXISTS (\n                            SELECT 1 FROM asset_babies ab\n                            WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))\n                      OR ($2 = 'album' AND EXISTS (\n                            SELECT 1 FROM album_assets aa\n                            WHERE aa.asset_id = a.id AND aa.album_id = $4)))\n                 AND (a.scene_id = ANY($5::uuid[]) OR (a.scene_id IS NULL AND a.id = ANY($5)))\n               ORDER BY COALESCE(a.scene_id, a.id), random()\n           )\n           SELECT a.id, COALESCE(a.scene_id, a.id) AS \"scene!\",\n                  (a.taken_at AT TIME ZONE $1)::date AS \"local_date!\",\n                  a.width, a.height, a.dominant_color, a.caption, a.blurhash,\n                  ARRAY(SELECT b.name FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                        WHERE ab.asset_id = a.id\n                        ORDER BY b.sort_order, b.created_at, b.id) AS \"baby_names!\",\n                  ARRAY(SELECT b.birth_date FROM asset_babies ab JOIN babies b ON b.id = ab.baby_id\n                        WHERE ab.asset_id = a.id\n                        ORDER BY b.sort_order, b.created_at, b.id) AS \"baby_births!\",\n                  NULL::int AS \"months_ago?\",\n                  CASE WHEN a.kind = 'video'\n                       THEN 1 + floor(random() * a.frame_clips)::int END AS \"clip?\"\n           FROM pick JOIN assets a ON a.id = pick.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "scene!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "local_date!",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "width",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "height",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "dominant_color",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "caption",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "blurhash",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "baby_names!",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 9,
+        "name": "baby_births!",
+        "type_info": "DateArray"
+      },
+      {
+        "ordinal": 10,
+        "name": "months_ago?",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 11,
+        "name": "clip?",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "UuidArray",
+        "Uuid",
+        "UuidArray",
+        {
+          "Custom": {
+            "name": "asset_kind",
+            "kind": {
+              "Enum": [
+                "photo",
+                "video"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9e560b89890602c5157f49ce66c9bb88191ef83fdc68f81564237a9c633b0719"
+}

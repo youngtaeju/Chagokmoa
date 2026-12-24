@@ -36,6 +36,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(frame_state))
         .routes(routes!(frame_photos))
         .routes(routes!(frame_photo_image))
+        .routes(routes!(frame_video_clip))
         .routes(routes!(list_frames, approve_frame))
         .routes(routes!(update_frame, delete_frame))
         .routes(routes!(list_excluded_photos, exclude_photos))
@@ -205,7 +206,7 @@ struct PhotosQuery {
     path = "/api/frame/photos",
     params(PhotosQuery),
     responses(
-        (status = 200, description = "사진 묶음. 새 사진, 추억, 바퀴(최근 60일, 전체) 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음", body = FramePhotos),
+        (status = 200, description = "사진 묶음. 새 사진, 추억, 바퀴(최근 60일, 전체) 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음. 영상 표시를 켜면 10개마다 영상 최대 하나를 고르게 배치", body = FramePhotos),
         (status = 400, description = "쿼리 오류 (`request.invalidQuery`)", body = ErrorBody),
         (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
     )
@@ -240,7 +241,7 @@ async fn frame_photos(
         (status = 304, description = "조건부 요청, 변경 없음"),
         (status = 400, description = "ID 형식 오류", body = ErrorBody),
         (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
-        (status = 404, description = "범위 밖, 제외한 사진, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)", body = ErrorBody),
+        (status = 404, description = "범위 밖, 제외한 사진, 휴지통, 처리 안 됨, 영상 표시를 끈 액자의 영상 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)", body = ErrorBody),
     )
 )]
 async fn frame_photo_image(
@@ -249,11 +250,41 @@ async fn frame_photo_image(
     Path(id): Path<Uuid>,
     req: Request,
 ) -> AppResult<Response> {
-    if !photos::is_visible(&state.pool, &device, id).await? {
-        return Err(AppError::NotFound("asset.notFound"));
-    }
+    photos::visible_clips(&state.pool, &device, id)
+        .await?
+        .ok_or(AppError::NotFound("asset.notFound"))?;
     let path = storage::derivative_dir(&state.config.data_dir, id).join("preview.webp");
     serve(path, req, None, None, true).await
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/frame/photos/{id}/clips/{n}",
+    params(
+        ("id" = Uuid, Path, description = "자산 ID"),
+        ("n" = i32, Path, description = "묶음 항목의 `clip`"),
+    ),
+    responses(
+        (status = 200, description = "소리 없는 짧은 영상 (Range, 조건부 요청 지원)", content_type = "video/mp4", body = BinaryBody),
+        (status = 206, description = "Range 응답", content_type = "video/mp4", body = BinaryBody),
+        (status = 304, description = "조건부 요청, 변경 없음"),
+        (status = 400, description = "경로 형식 오류", body = ErrorBody),
+        (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
+        (status = 404, description = "이미지와 같은 노출 조건, 영상 표시 꺼짐, 없는 번호 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)", body = ErrorBody),
+    )
+)]
+async fn frame_video_clip(
+    State(state): State<AppState>,
+    device: FrameDevice,
+    Path((id, n)): Path<(Uuid, i32)>,
+    req: Request,
+) -> AppResult<Response> {
+    photos::visible_clips(&state.pool, &device, id)
+        .await?
+        .filter(|&count| (1..=count).contains(&n))
+        .ok_or(AppError::NotFound("asset.notFound"))?;
+    let path = storage::derivative_dir(&state.config.data_dir, id).join(clips::file_name(n));
+    serve(path, req, Some("video/mp4"), None, true).await
 }
 
 #[utoipa::path(
@@ -368,7 +399,7 @@ async fn delete_frame(
     path = "/api/frames/excluded",
     params(ExcludedQuery),
     responses(
-        (status = 200, description = "모든 액자에서 제외한 사진. 제외한 시각 최신순, 휴지통 제외", body = Page<ExcludedItem>),
+        (status = 200, description = "모든 액자에서 제외한 사진과 영상. 제외한 시각 최신순, 휴지통 제외", body = Page<ExcludedItem>),
         (status = 400, description = "쿼리 오류 (`request.invalidQuery`, `asset.invalidCursor`)", body = ErrorBody),
         (status = 401, description = "인증 필요", body = ErrorBody),
         (status = 403, description = "owner 아님", body = ErrorBody),
@@ -407,7 +438,7 @@ async fn list_excluded_photos(
         (status = 400, description = "사진 개수 오류 (`request.invalidBody`)", body = ErrorBody),
         (status = 401, description = "인증 필요", body = ErrorBody),
         (status = 403, description = "guardian 이상 아님 또는 CSRF 헤더 누락", body = ErrorBody),
-        (status = 404, description = "사진 없음, 휴지통, 영상 (`asset.notFound`). 하나라도 있으면 아무것도 제외하지 않음", body = ErrorBody),
+        (status = 404, description = "사진 없음, 휴지통 (`asset.notFound`). 하나라도 있으면 아무것도 제외하지 않음", body = ErrorBody),
     )
 )]
 async fn exclude_photos(

@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT scene AS \"scene!\", key AS \"key!\"\n               FROM (\n                   SELECT d.scene, md5($6::uuid::text || d.scene::text) COLLATE \"C\" AS key\n                   FROM (\n                       SELECT DISTINCT COALESCE(a.scene_id, a.id) AS scene\n                       FROM assets a\n                       WHERE a.kind = $9 AND (a.kind = 'photo' OR a.frame_clips IS NOT NULL)\n                         AND a.status = 'ready' AND a.deleted_at IS NULL\n                         AND a.frame_excluded_at IS NULL\n                         AND a.derivatives->'preview'->'formats' ? 'webp'\n                         AND ($2::text = 'all'\n                              OR ($2 = 'babies' AND EXISTS (\n                                    SELECT 1 FROM asset_babies ab\n                                    WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))\n                              OR ($2 = 'album' AND EXISTS (\n                                    SELECT 1 FROM album_assets aa\n                                    WHERE aa.asset_id = a.id AND aa.album_id = $4)))\n                         AND ($5::date IS NULL OR (a.taken_at AT TIME ZONE $1)::date >= $5)\n                   ) d\n               ) k\n               WHERE $7::text IS NULL OR key > $7\n               ORDER BY key\n               LIMIT $8",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scene!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "key!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "UuidArray",
+        "Uuid",
+        "Date",
+        "Uuid",
+        "Text",
+        "Int8",
+        {
+          "Custom": {
+            "name": "asset_kind",
+            "kind": {
+              "Enum": [
+                "photo",
+                "video"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "22e15c582c28198762d4871bd3d0e5fed602be9d37e5ecbb269803ae6b6e3c90"
+}

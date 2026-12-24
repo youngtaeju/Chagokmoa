@@ -147,9 +147,8 @@ async fn exclude_rejects_whole_request(pool: PgPool) {
     let by = app.user.id;
     let good = photo(&pool, by).await;
     let trashed = photo_with(&pool, by, |s| s.deleted_at = Some(Utc::now())).await;
-    let video = photo_with(&pool, by, |s| s.kind = "video").await;
 
-    for bad in [Uuid::now_v7(), trashed, video] {
+    for bad in [Uuid::now_v7(), trashed] {
         assert_error(
             &post(&app.server, EXCLUDE, &[good, bad]).await,
             StatusCode::NOT_FOUND,
@@ -157,6 +156,14 @@ async fn exclude_rejects_whole_request(pool: PgPool) {
         );
         assert_eq!(excluded_at(&pool, good).await, None);
     }
+}
+
+#[sqlx::test]
+async fn videos_can_be_excluded(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    let video = photo_with(&pool, app.user.id, |s| s.kind = "video").await;
+    assert_eq!(exclude(&app.server, &[video]).await, Vec::<Uuid>::new());
+    assert_eq!(list(&app.server, "").await.0, [video]);
 }
 
 #[sqlx::test]

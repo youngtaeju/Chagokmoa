@@ -14,6 +14,7 @@ function photo(over: Partial<FramePhoto> = {}): FramePhoto {
     memory: null,
     scene: 'x',
     blurhash: null,
+    clip: null,
     ...over,
   }
 }

@@ -17,6 +17,7 @@ export function framePhoto(
     memory: null,
     scene: id,
     blurhash: null,
+    clip: null,
     ...over,
   }
 }

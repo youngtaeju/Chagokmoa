@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM assets\n         WHERE id = ANY($1) AND kind = 'photo' AND deleted_at IS NULL\n         ORDER BY id FOR NO KEY UPDATE",
+  "query": "SELECT id FROM assets\n         WHERE id = ANY($1) AND deleted_at IS NULL\n         ORDER BY id FOR NO KEY UPDATE",
   "describe": {
     "columns": [
       {
@@ -18,5 +18,5 @@
       false
     ]
   },
-  "hash": "349333b8267f5b1d8117dc28b099d7b1abfd87ac847211d229124c3020b46837"
+  "hash": "ddc875fe2b543d503b72856767873ca4c5a98dd9c59294c7aac177336d03a526"
 }

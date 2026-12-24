@@ -323,7 +323,8 @@ pub async fn update(
         {
             sqlx::query!(
                 "UPDATE frames
-                 SET recent_seed = NULL, recent_cursor = NULL, all_seed = NULL, all_cursor = NULL
+                 SET recent_seed = NULL, recent_cursor = NULL, all_seed = NULL, all_cursor = NULL,
+                     video_seed = NULL, video_cursor = NULL
                  WHERE id = $1",
                 id,
             )

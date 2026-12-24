@@ -4029,7 +4029,7 @@
         ],
         "responses": {
           "200": {
-            "description": "사진 묶음. 새 사진, 추억, 바퀴(최근 60일, 전체) 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음",
+            "description": "사진 묶음. 새 사진, 추억, 바퀴(최근 60일, 전체) 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음. 영상 표시를 켜면 10개마다 영상 최대 하나를 고르게 배치",
             "content": {
               "application/json": {
                 "schema": {
@@ -4050,6 +4050,88 @@
           },
           "401": {
             "description": "승인된 액자 아님 (`frame.notConnected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frame/photos/{id}/clips/{n}": {
+      "get": {
+        "operationId": "frame_video_clip",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "자산 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "description": "묶음 항목의 `clip`",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "소리 없는 짧은 영상 (Range, 조건부 요청 지원)",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Range 응답",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBody"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "조건부 요청, 변경 없음"
+          },
+          "400": {
+            "description": "경로 형식 오류",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "승인된 액자 아님 (`frame.notConnected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "이미지와 같은 노출 조건, 영상 표시 꺼짐, 없는 번호 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4121,7 +4203,7 @@
             }
           },
           "404": {
-            "description": "범위 밖, 제외한 사진, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)",
+            "description": "범위 밖, 제외한 사진, 휴지통, 처리 안 됨, 영상 표시를 끈 액자의 영상 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4288,7 +4370,7 @@
         ],
         "responses": {
           "200": {
-            "description": "모든 액자에서 제외한 사진. 제외한 시각 최신순, 휴지통 제외",
+            "description": "모든 액자에서 제외한 사진과 영상. 제외한 시각 최신순, 휴지통 제외",
             "content": {
               "application/json": {
                 "schema": {
@@ -4383,7 +4465,7 @@
             }
           },
           "404": {
-            "description": "사진 없음, 휴지통, 영상 (`asset.notFound`). 하나라도 있으면 아무것도 제외하지 않음",
+            "description": "사진 없음, 휴지통 (`asset.notFound`). 하나라도 있으면 아무것도 제외하지 않음",
             "content": {
               "application/json": {
                 "schema": {
@@ -9409,7 +9491,8 @@
           "caption",
           "blurhash",
           "babies",
-          "memory"
+          "memory",
+          "clip"
         ],
         "properties": {
           "babies": {
@@ -9431,6 +9514,14 @@
               "string",
               "null"
             ]
+          },
+          "clip": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "영상이면 이번에 재생할 짧은 영상 번호(1부터). 사진은 `null`."
           },
           "dominant_color": {
             "type": [
