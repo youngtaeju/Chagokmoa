@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assets SET frame_clips = $2 WHERE id = $1 AND kind = 'video' AND status = 'ready'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "abefe2496a981adbde847f55f910e89a2955b137df211f29402753bc2e914edf"
+}

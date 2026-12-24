@@ -43,6 +43,7 @@ function frameFixture(over: Partial<Frame> = {}): Frame {
       night_end: '07:00',
       show_info: true,
       blur_fill: true,
+      show_videos: false,
     },
     ...over,
   }
@@ -302,6 +303,7 @@ describe('frame list and editor', () => {
             night_end: '07:00',
             show_info: true,
             blur_fill: true,
+            show_videos: false,
           },
         },
       ])

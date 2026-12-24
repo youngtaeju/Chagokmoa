@@ -2102,6 +2102,8 @@ export interface components {
             night_start: string;
             scope: components["schemas"]["FrameScope"];
             show_info: boolean;
+            /** @description 사진 사이에 영상도 소리 없이 짧게 표시. 생략 시 `false`(옛 관리 화면 호환). */
+            show_videos: boolean;
         };
         /** @description 액자 페이지가 폴링하는 상태. */
         FrameState: {

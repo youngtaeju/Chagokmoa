@@ -199,6 +199,7 @@ async fn run_next(state: &AppState) -> AppResult<bool> {
         Job::ProcessAsset { .. }
         | Job::RegenerateDerivatives { .. }
         | Job::ComputeSignature { .. }
+        | Job::MakeFrameClips { .. }
         | Job::RegroupScenes => {
             jobs::fail(&state.pool, id, "unexpected job kind").await?;
             return Ok(true);

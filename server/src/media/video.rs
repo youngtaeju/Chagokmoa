@@ -12,6 +12,14 @@ use super::sniff::MediaType;
 
 const MAX_LONG_SIDE: u32 = 1920;
 
+/// 액자용 짧은 영상의 긴 변. 액자 화면 해상도 수준.
+const CLIP_LONG_SIDE: u32 = 1280;
+/// 액자용 짧은 영상 하나의 최대 길이.
+const CLIP_MS: i64 = 20_000;
+/// 이보다 길면 여러 구간으로.
+const CLIP_SPLIT_MS: i64 = 60_000;
+const CLIP_SPLIT: i64 = 3;
+
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const POSTER_TIMEOUT: Duration = Duration::from_secs(60);
 /// 길이를 모를 때 상한.
@@ -260,18 +268,40 @@ pub async fn extract_poster(path: &Path, probe: &Probe) -> Result<RgbImage> {
         .context("poster decode failed")
 }
 
-/// 변환용 비디오 필터. 긴 변 1920 이하로만 축소, 짝수 크기 유지.
+/// 변환용 비디오 필터. 긴 변 `long_side` 이하로만 축소, 짝수 크기 유지.
 /// HDR 은 축소 후 톤매핑(float 단계가 원본 해상도에서 돌지 않게). SDR 은 bt709 태그에 맞게 행렬 변환.
-fn transcode_filter(probe: &Probe, tonemap_ok: bool) -> String {
+fn transcode_filter(probe: &Probe, tonemap_ok: bool, long_side: u32) -> String {
     let scale = format!(
         "scale=w='if(gt(iw,ih),min({m},trunc(iw/2)*2),-2)':h='if(gt(iw,ih),-2,min({m},trunc(ih/2)*2))'",
-        m = MAX_LONG_SIDE
+        m = long_side
     );
     if probe.is_hdr() && tonemap_ok {
         format!("{scale},{TONEMAP_FILTER}")
     } else {
         format!("{scale}:out_color_matrix=bt709:out_range=tv")
     }
+}
+
+/// H.264 SDR 인코딩 인자. 재생본과 액자용 짧은 영상 공용.
+fn h264_args(vf: &str) -> Vec<OsString> {
+    os_args(&[
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-pix_fmt",
+        "yuv420p",
+        "-vf",
+        vf,
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+        "-colorspace",
+        "bt709",
+    ])
 }
 
 pub async fn make_playback(src: &Path, dst: &Path, plan: Playback, probe: &Probe) -> Result<()> {
@@ -285,34 +315,44 @@ pub async fn make_playback(src: &Path, dst: &Path, plan: Playback, probe: &Probe
         Playback::Remux => args.extend(os_args(&["-c", "copy"])),
         Playback::Transcode => {
             timeout = transcode_timeout(probe.duration_ms);
-            let vf = transcode_filter(probe, tonemap_available().await);
-            args.extend(os_args(&[
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "23",
-                "-pix_fmt",
-                "yuv420p",
-                "-vf",
-                &vf,
-                "-color_primaries",
-                "bt709",
-                "-color_trc",
-                "bt709",
-                "-colorspace",
-                "bt709",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "128k",
-            ]));
+            let vf = transcode_filter(probe, tonemap_available().await, MAX_LONG_SIDE);
+            args.extend(h264_args(&vf));
+            args.extend(os_args(&["-c:a", "aac", "-b:a", "128k"]));
         }
     }
     args.extend(os_args(&["-movflags", "+faststart", "-f", "mp4"]));
     args.push(dst.into());
     run("ffmpeg", args, timeout).await.map(|_| ())
+}
+
+/// 액자용 짧은 영상들의 시작 위치(ms). 짧은 영상은 처음부터, 1분 이하는 가운데,
+/// 더 길면 같은 길이로 나눈 구간마다 가운데.
+pub fn clip_starts(duration_ms: Option<i64>) -> Vec<i64> {
+    match duration_ms {
+        Some(d) if d > CLIP_SPLIT_MS => (0..CLIP_SPLIT)
+            .map(|i| d * (2 * i + 1) / (2 * CLIP_SPLIT) - CLIP_MS / 2)
+            .collect(),
+        Some(d) if d > CLIP_MS => vec![(d - CLIP_MS) / 2],
+        _ => vec![0],
+    }
+}
+
+/// `start_ms` 부터 최대 20초. 소리와 메타데이터(촬영 위치 등) 제외, 초당 30장 이하.
+pub async fn make_clip(src: &Path, dst: &Path, start_ms: i64, probe: &Probe) -> Result<()> {
+    let secs = |ms: i64| format!("{}.{:03}", ms / 1000, ms % 1000);
+    let mut args = os_args(&["-v", "error", "-y", "-ss", &secs(start_ms), "-i"]);
+    args.push(src.into());
+    args.extend(os_args(&["-t", &secs(CLIP_MS), "-map", "0:v:0"]));
+    args.extend(os_args(&["-map_metadata", "-1"]));
+    let vf = transcode_filter(probe, tonemap_available().await, CLIP_LONG_SIDE);
+    args.extend(h264_args(&vf));
+    args.extend(os_args(&["-maxrate", "3M", "-bufsize", "6M"]));
+    args.extend(os_args(&["-fpsmax", "30"]));
+    args.extend(os_args(&["-movflags", "+faststart", "-f", "mp4"]));
+    args.push(dst.into());
+    run("ffmpeg", args, transcode_timeout(Some(CLIP_MS)))
+        .await
+        .map(|_| ())
 }
 
 #[cfg(test)]
@@ -400,7 +440,7 @@ mod tests {
 
     #[test]
     fn transcode_filter_cases() {
-        let f = transcode_filter(&hdr_probe(Some("bt2020")), true);
+        let f = transcode_filter(&hdr_probe(Some("bt2020")), true, 1920);
         let (scale, rest) = f.split_once(",zscale").unwrap();
         assert!(scale.starts_with("scale="));
         assert!(!scale.contains("out_color_matrix"));
@@ -411,13 +451,24 @@ mod tests {
             ..hdr_probe(Some("bt709"))
         };
         for f in [
-            transcode_filter(&sdr, true),
-            transcode_filter(&hdr_probe(None), true),
-            transcode_filter(&hdr_probe(Some("bt2020")), false),
+            transcode_filter(&sdr, true, 1920),
+            transcode_filter(&hdr_probe(None), true, 1920),
+            transcode_filter(&hdr_probe(Some("bt2020")), false, 1920),
         ] {
             assert!(f.contains("out_color_matrix=bt709"), "{f}");
             assert!(!f.contains("zscale"), "{f}");
         }
+    }
+
+    #[test]
+    fn clip_start_positions() {
+        assert_eq!(clip_starts(None), [0]);
+        assert_eq!(clip_starts(Some(8_000)), [0]);
+        assert_eq!(clip_starts(Some(20_000)), [0]);
+        assert_eq!(clip_starts(Some(30_000)), [5_000]);
+        assert_eq!(clip_starts(Some(60_000)), [20_000]);
+        assert_eq!(clip_starts(Some(60_001)), [0, 20_000, 40_000]);
+        assert_eq!(clip_starts(Some(90_000)), [5_000, 35_000, 65_000]);
     }
 
     #[tokio::test]

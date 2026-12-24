@@ -10,6 +10,7 @@ use crate::{
     error::{AppError, AppResult},
 };
 
+pub mod clips;
 pub mod device;
 pub mod excluded;
 pub mod photos;
@@ -56,6 +57,10 @@ pub struct FrameSettings {
     #[serde(default = "default_blur_fill")]
     #[schema(required = true)]
     pub blur_fill: bool,
+    /// 사진 사이에 영상도 소리 없이 짧게 표시. 생략 시 `false`(옛 관리 화면 호환).
+    #[serde(default)]
+    #[schema(required = true)]
+    pub show_videos: bool,
 }
 
 fn default_blur_fill() -> bool {
@@ -99,6 +104,7 @@ pub struct ValidSettings {
     pub night_end: NaiveTime,
     pub show_info: bool,
     pub blur_fill: bool,
+    pub show_videos: bool,
 }
 
 /// 앞뒤 공백 제거 후 1~50자. 위반 시 400 `frame.nameInvalid`.
@@ -168,6 +174,7 @@ impl FrameSettings {
             night_end,
             show_info: self.show_info,
             blur_fill: self.blur_fill,
+            show_videos: self.show_videos,
         })
     }
 }
@@ -187,6 +194,7 @@ mod tests {
             night_end: "07:00".into(),
             show_info: true,
             blur_fill: true,
+            show_videos: false,
         }
     }
 

@@ -9519,7 +9519,8 @@
           "night_start",
           "night_end",
           "show_info",
-          "blur_fill"
+          "blur_fill",
+          "show_videos"
         ],
         "properties": {
           "album_id": {
@@ -9563,6 +9564,10 @@
           },
           "show_info": {
             "type": "boolean"
+          },
+          "show_videos": {
+            "type": "boolean",
+            "description": "사진 사이에 영상도 소리 없이 짧게 표시. 생략 시 `false`(옛 관리 화면 호환)."
           }
         }
       },

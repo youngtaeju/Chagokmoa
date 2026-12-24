@@ -40,6 +40,7 @@ export function frameSettings(
     scope: 'all',
     show_info: true,
     blur_fill: true,
+    show_videos: false,
     ...over,
   }
 }

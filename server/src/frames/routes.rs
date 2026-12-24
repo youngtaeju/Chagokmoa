@@ -12,7 +12,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use super::{
-    ExcludedItem, Frame, FrameScope, FrameSettings,
+    ExcludedItem, Frame, FrameScope, FrameSettings, clips,
     device::{self, FrameDevice},
     excluded, normalize_name,
     photos::{self, DEFAULT_LIMIT, FramePhotos, MAX_LIMIT},
@@ -331,6 +331,14 @@ async fn update_frame(
         .map(FrameSettings::validate)
         .transpose()?;
     let frame = queries::update(&state.pool, id, name, settings.as_ref()).await?;
+    // 켠 뒤 준비가 덜 된 영상. 실패해도 저장은 끝났고 서버 시작 때 다시 등록.
+    if settings.is_some_and(|s| s.show_videos) {
+        match clips::enqueue_missing(&state.pool).await {
+            Ok(0) => {}
+            Ok(_) => state.jobs_wake.notify_one(),
+            Err(err) => tracing::warn!(%err, "frame clips enqueue failed"),
+        }
+    }
     Ok(AxumJson(frame))
 }
 

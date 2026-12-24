@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM assets a\n         WHERE kind = 'video' AND status = 'ready' AND frame_clips IS NULL\n           AND deleted_at IS NULL\n           AND EXISTS (SELECT 1 FROM frames WHERE approved_at IS NOT NULL AND show_videos)\n           AND NOT EXISTS (SELECT 1 FROM jobs j\n                           WHERE j.kind = 'make_frame_clips'\n                             AND j.status IN ('queued', 'running')\n                             AND j.payload ->> 'asset_id' = a.id::text)\n         ORDER BY taken_at DESC, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1cb08fb6adde860097a8db97f05a508d765abe7c1b0c09e5414dd564f3c25f5b"
+}
