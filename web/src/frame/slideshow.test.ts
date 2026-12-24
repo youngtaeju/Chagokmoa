@@ -6,6 +6,7 @@ import {
   framePhoto,
   frameSettings,
   mockDecode,
+  mockVideo,
   notConnected,
   photoList,
   shownIds,
@@ -229,6 +230,188 @@ describe('Slideshow', () => {
       decode.set(() => Promise.resolve())
       await seconds(60)
       expect(shownIds(show.el)).toHaveLength(1)
+    })
+  })
+
+  describe('video', () => {
+    let video: ReturnType<typeof mockVideo>
+    const clip = (id: string, over: Partial<FramePhoto> = {}) =>
+      framePhoto(id, { clip: 2, ...over })
+    const elements = () => show.el.querySelectorAll('video')
+
+    beforeEach(() => {
+      video = mockVideo()
+      respond = () =>
+        batch({ items: [clip('v1'), ...photoList('a', 5), clip('v2')] })
+    })
+    afterEach(() => {
+      show.stop()
+      expect(video.playing.size).toBe(0)
+      expect(elements()).toHaveLength(0)
+      video.restore()
+    })
+
+    it('plays_once_muted_then_moves_on', async () => {
+      await start({ interval_seconds: 300 })
+      expect(shownIds(show.el)).toEqual(['v1'])
+      expect(video.opened).toEqual(['/api/frame/photos/v1/clips/2'])
+      expect(video.playing.size).toBe(1)
+      const el = elements()[0]
+      expect(el?.muted).toBe(true)
+      expect(el?.playsInline).toBe(true)
+      await seconds(20)
+      expect(shownIds(show.el)).toEqual(['v1'])
+      video.fire('ended')
+      await flush()
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(video.playing.size).toBe(0)
+      // 전환이 끝나면 영상 요소 제거. 사진은 원래 간격대로
+      await seconds(1)
+      expect(elements()).toHaveLength(0)
+      await seconds(298)
+      expect(shownIds(show.el)).toEqual(['a1'])
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['a2'])
+    })
+
+    it('short_clip_repeats_until_ten_seconds', async () => {
+      await start()
+      await seconds(4)
+      video.fire('ended')
+      expect(video.playing.size).toBe(1)
+      await seconds(4)
+      video.fire('ended')
+      expect(video.playing.size).toBe(1)
+      await seconds(4)
+      video.fire('ended')
+      await flush()
+      expect(shownIds(show.el)).toEqual(['a1'])
+    })
+
+    it('interval_shorter_than_clip_does_not_cut_it', async () => {
+      await start({ interval_seconds: 10 })
+      await seconds(19)
+      expect(shownIds(show.el)).toEqual(['v1'])
+    })
+
+    it('stuck_playback_moves_on_after_thirty_seconds', async () => {
+      await start({ interval_seconds: 300 })
+      await seconds(29)
+      expect(shownIds(show.el)).toEqual(['v1'])
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['a1'])
+    })
+
+    it.each(['error', 'blocked'] as const)(
+      '%s_shows_poster_like_a_photo',
+      async (result) => {
+        video.set(() => result)
+        await start()
+        expect(shownIds(show.el)).toEqual(['v1'])
+        expect(elements()).toHaveLength(0)
+        await seconds(29)
+        expect(shownIds(show.el)).toEqual(['v1'])
+        await seconds(1)
+        expect(shownIds(show.el)).toEqual(['a1'])
+      },
+    )
+
+    it('clip_that_never_loads_falls_back_to_poster', async () => {
+      video.set(() => 'stall')
+      await start()
+      await seconds(19)
+      expect(shownIds(show.el)).toEqual([])
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['v1'])
+      expect(elements()).toHaveLength(0)
+    })
+
+    it('failure_during_playback_leaves_poster_for_the_interval', async () => {
+      await start()
+      await seconds(5)
+      video.fire('error')
+      await flush()
+      expect(shownIds(show.el)).toEqual(['v1'])
+      expect(elements()).toHaveLength(0)
+      await seconds(24)
+      expect(shownIds(show.el)).toEqual(['v1'])
+      await seconds(1)
+      expect(shownIds(show.el)).toEqual(['a1'])
+    })
+
+    it('missing_poster_is_skipped', async () => {
+      decode.set((src) =>
+        src.includes('/v1/') ? Promise.reject(new Error()) : Promise.resolve(),
+      )
+      await start()
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(elements()).toHaveLength(0)
+    })
+
+    it('tap_during_playback_and_back_replays', async () => {
+      await start()
+      await tap('right')
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(video.playing.size).toBe(0)
+      // 이전 영상을 치우기 전에 되돌아가도 새로 연 영상은 그대로
+      await seconds(0.9)
+      show.el.dispatchEvent(new MouseEvent('click', { clientX: 10 }))
+      await flush()
+      expect(shownIds(show.el)).toEqual(['v1'])
+      expect(video.playing.size).toBe(1)
+      await seconds(2)
+      expect(video.playing.size).toBe(1)
+      expect(elements()).toHaveLength(1)
+    })
+
+    it('night_stops_playback', async () => {
+      await start({ night_enabled: true })
+      expect(video.playing.size).toBe(1)
+      clock.sync('2026-12-19T13:00:00Z', 540)
+      show.unreachable()
+      expect(stageHidden()).toBe(true)
+      expect(video.playing.size).toBe(0)
+      expect(elements()).toHaveLength(0)
+      clock.sync('2026-12-19T22:00:00Z', 540)
+      show.unreachable()
+      await flush()
+      expect(shownIds(show.el)).toEqual(['a1'])
+    })
+
+    it('turning_videos_off_starts_over', async () => {
+      await start({ show_videos: true })
+      expect(shownIds(show.el)).toEqual(['v1'])
+      respond = () => batch({ items: photoList('b', 5) })
+      show.update(frameSettings({ show_videos: false }), 'ko')
+      await flush()
+      expect(shownIds(show.el)).toEqual(['b1'])
+    })
+
+    it('empty_answer_stops_playback', async () => {
+      await start({ show_videos: true })
+      respond = () => batch({ items: [] })
+      show.update(frameSettings({ show_videos: false }), 'ko')
+      await flush()
+      expect(notice()?.hidden).toBe(false)
+      expect(video.playing.size).toBe(0)
+    })
+
+    it('video_beside_photo_ends_the_slide', async () => {
+      const tall = { width: 300, height: 400 }
+      respond = () =>
+        batch({
+          items: [
+            clip('v1', tall),
+            framePhoto('p1', tall),
+            ...photoList('a', 5),
+          ],
+        })
+      await start()
+      expect(shownIds(show.el)).toEqual(['v1', 'p1'])
+      await seconds(20)
+      video.fire('ended')
+      await flush()
+      expect(shownIds(show.el)).toEqual(['a1'])
     })
   })
 

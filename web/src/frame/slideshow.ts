@@ -1,6 +1,14 @@
 import { decode } from 'blurhash'
 import type { FramePhoto, FramePhotos, FrameSettings } from '@/api/types'
-import { Backoff, getPhotos, imageUrl, NotConnected, Unavailable } from './api'
+import {
+  Backoff,
+  clipUrl,
+  getPhotos,
+  imageUrl,
+  NotConnected,
+  Unavailable,
+} from './api'
+import { Clip } from './clip'
 import { isNight, type ServerClock } from './clock'
 import { fitFor } from './fit'
 import { toSlides } from './layout'
@@ -19,6 +27,10 @@ const FADE_MS = 800
 const MIN_DELAY_MS = 1000
 // 응답이 오다 멈춘 사진이 슬라이드쇼를 세우지 않게.
 const IMAGE_TIMEOUT_MS = 30_000
+// 이보다 일찍 끝난 영상은 다시 재생.
+const MIN_CLIP_MS = 10_000
+// 재생이 멈춘 영상이 슬라이드쇼를 세우지 않게. 가장 긴 영상(20초)보다 넉넉히.
+const MAX_CLIP_MS = 30_000
 const MAX_FAILURES = 5
 const MAX_HISTORY = 20
 const MAX_QUEUE = 100
@@ -47,7 +59,7 @@ type Options = {
 }
 
 function scopeKey(s: FrameSettings): string {
-  return JSON.stringify([s.scope, s.album_id, s.baby_ids])
+  return JSON.stringify([s.scope, s.album_id, s.baby_ids, s.show_videos])
 }
 
 function without(photos: FramePhoto[], gone: FramePhoto[]): FramePhoto[] {
@@ -82,7 +94,7 @@ function personLine({ name, age }: Person): HTMLElement {
   return line
 }
 
-// 사진 한 칸. 사진이 바뀌어도 칸은 그대로.
+// 사진 한 칸. 사진이 바뀌어도 칸은 그대로. 영상은 포스터 사진 위에 겹쳐 재생.
 class Cell {
   private readonly el: HTMLElement
   private readonly backdrop = document.createElement('canvas')
@@ -93,8 +105,14 @@ class Cell {
   private drawn: string | null = null
   private readonly memory: HTMLElement
   private readonly people: HTMLElement
+  private readonly onEnd: (cell: Cell, failed: boolean) => void
+  private clip: Clip | null = null
 
-  constructor(layer: HTMLElement) {
+  constructor(
+    layer: HTMLElement,
+    onEnd: (cell: Cell, failed: boolean) => void,
+  ) {
+    this.onEnd = onEnd
     this.el = child(layer, 'cell')
     this.backdrop.className = 'backdrop'
     this.backdrop.width = BLUR_SIZE
@@ -110,8 +128,9 @@ class Cell {
     this.people = child(info, 'people')
   }
 
-  // 디코드까지 끝나면 true.
+  // 디코드까지 끝나면 true. 영상은 재생 준비까지 기다리고, 안 되면 포스터만.
   load(photo: FramePhoto, locale: string, today: string): Promise<boolean> {
+    this.closeClip()
     this.photo = photo
     this.el.hidden = false
     this.el.style.backgroundColor = backdrop(photo.dominant_color)
@@ -120,10 +139,50 @@ class Cell {
     this.people.replaceChildren(...text.people.map(personLine))
     this.dropOldMemory(today)
     this.img.src = imageUrl(photo.id)
-    return this.img.decode().then(
+    const image = this.img.decode().then(
       () => true,
       () => false,
     )
+    return photo.clip
+      ? this.loadClip(clipUrl(photo.id, photo.clip), image)
+      : image
+  }
+
+  private async loadClip(
+    url: string,
+    image: Promise<boolean>,
+  ): Promise<boolean> {
+    const clip = new Clip(url, (failed) => {
+      this.onEnd(this, failed)
+    })
+    this.clip = clip
+    this.img.after(clip.el)
+    const [shown, ready] = await Promise.all([image, clip.ready])
+    // 그 사이 다른 사진이 들어왔으면 이미 닫힌 영상.
+    if (this.clip === clip) {
+      if (ready) this.img.hidden = true
+      else this.closeClip()
+    }
+    return shown
+  }
+
+  get hasClip(): boolean {
+    return this.clip !== null
+  }
+
+  play(): void {
+    this.clip?.play()
+  }
+
+  pause(): void {
+    this.clip?.pause()
+  }
+
+  // 영상 자리에 포스터가 다시 보임.
+  closeClip(): void {
+    this.clip?.close()
+    this.clip = null
+    this.img.hidden = false
   }
 
   // 칸의 실제 크기로 채움 방식 결정. 보이는 칸이 정해진 뒤 호출.
@@ -135,10 +194,12 @@ class Cell {
     // 밤에 숨긴 무대는 크기 0. 다시 보일 때까지 그대로.
     if (width === 0 || height === 0) return
     const fit = fitFor(width, height, photo)
-    const { style } = this.img
-    style.setProperty('object-fit', fit.mode)
-    if (fit.mode === 'cover') style.setProperty('object-position', fit.position)
-    else style.removeProperty('object-position')
+    for (const { style } of this.clip ? [this.img, this.clip.el] : [this.img]) {
+      style.setProperty('object-fit', fit.mode)
+      if (fit.mode === 'cover')
+        style.setProperty('object-position', fit.position)
+      else style.removeProperty('object-position')
+    }
     const hash = fit.mode === 'contain' && blurFill ? photo.blurhash : null
     const blurred = hash ? this.draw(hash) : false
     this.backdrop.hidden = !blurred
@@ -170,6 +231,7 @@ class Cell {
 
   // 받던 사진도 중단.
   clear(): void {
+    this.closeClip()
     this.el.hidden = true
     this.img.removeAttribute('src')
   }
@@ -179,9 +241,20 @@ class Layer {
   readonly el: HTMLElement
   readonly cells: readonly [Cell, Cell]
 
-  constructor(parent: HTMLElement) {
+  constructor(
+    parent: HTMLElement,
+    onEnd: (cell: Cell, failed: boolean) => void,
+  ) {
     this.el = child(parent, 'layer')
-    this.cells = [new Cell(this.el), new Cell(this.el)]
+    this.cells = [new Cell(this.el, onEnd), new Cell(this.el, onEnd)]
+  }
+
+  get hasClip(): boolean {
+    return this.cells.some((c) => c.hasClip)
+  }
+
+  closeClips(): void {
+    for (const cell of this.cells) cell.closeClip()
   }
 }
 
@@ -212,6 +285,8 @@ export class Slideshow {
   private turn: object | null = null
   private slideTimer: Timer
   private imageTimer: Timer
+  // 전환이 끝나 가려진 층의 영상 정리.
+  private clipTimer: Timer
   private shownAt = 0
   // 큐의 사진이 안 열리는 상태. probeAt 까지는 보여 준 사진만 되풀이.
   private failing = false
@@ -244,8 +319,11 @@ export class Slideshow {
     this.locale = opts.locale
     this.el.className = 'slideshow'
     this.stage = child(this.el, 'stage')
-    this.back = new Layer(this.stage)
-    this.top = new Layer(this.stage)
+    const onEnd = (cell: Cell, failed: boolean) => {
+      this.onClipEnd(cell, failed)
+    }
+    this.back = new Layer(this.stage, onEnd)
+    this.top = new Layer(this.stage, onEnd)
     this.notice = child(this.stage, 'notice message late')
     this.notice.textContent = frameText(this.locale).connecting
     this.clock = child(this.el, 'clock')
@@ -269,6 +347,7 @@ export class Slideshow {
     window.removeEventListener('resize', this.refit)
     clearTimeout(this.clockTimer)
     this.pause()
+    this.top.closeClips()
   }
 
   update(settings: FrameSettings, locale: string): void {
@@ -348,6 +427,7 @@ export class Slideshow {
     this.stage.hidden = night
     if (night) {
       this.pause()
+      this.top.closeClips()
       return
     }
     // 밤 동안 크기 0 이라 건너뛴 회전, 설정 변경 반영.
@@ -370,6 +450,7 @@ export class Slideshow {
     this.turn = null
     clearTimeout(this.slideTimer)
     clearTimeout(this.imageTimer)
+    clearTimeout(this.clipTimer)
     this.back.cells.forEach((c) => {
       c.clear()
     })
@@ -398,6 +479,16 @@ export class Slideshow {
     if (this.stopped || this.night || this.turn || !this.current) return
     if (performance.now() - this.shownAt < FADE_MS) return
     void (next ? this.advance() : this.goBack())
+  }
+
+  // 보이는 영상이 끝남. 도중에 실패하면 포스터를 사진처럼 원래 간격까지.
+  private onClipEnd(cell: Cell, failed: boolean): void {
+    if (!this.top.cells.includes(cell)) return
+    if (failed) {
+      cell.closeClip()
+      if (this.current && !this.turn) this.schedule()
+    } else if (performance.now() - this.shownAt < MIN_CLIP_MS) cell.play()
+    else void this.advance()
   }
 
   private slides(photos: FramePhoto[]): FramePhoto[][] {
@@ -511,6 +602,8 @@ export class Slideshow {
 
   // 뒤층에 사진을 올림. 디코드까지 끝난 사진만 반환.
   private async load(slide: FramePhoto[], turn: object): Promise<FramePhoto[]> {
+    // 곧 새 사진으로 바뀌는 층이라 따로 정리할 필요 없음.
+    clearTimeout(this.clipTimer)
     const { cells } = this.back
     const today = this.opts.clock.localDate()
     const limit = new Promise<false>((resolve) => {
@@ -549,6 +642,13 @@ export class Slideshow {
     next.el.className = 'layer enter'
     next.el.getBoundingClientRect()
     next.el.className = 'layer top'
+    for (const cell of this.back.cells) cell.pause()
+    for (const cell of next.cells) cell.play()
+    if (this.back.hasClip) {
+      this.clipTimer = setTimeout(() => {
+        this.back.closeClips()
+      }, MIN_DELAY_MS)
+    }
     this.notice.hidden = true
     this.showClock()
 
@@ -559,10 +659,13 @@ export class Slideshow {
     this.schedule()
   }
 
-  // 사진이 보이기 시작한 시점부터 간격 계산.
+  // 사진이 보이기 시작한 시점부터 간격 계산. 영상은 끝나면 넘어가므로 멈췄을 때 대비만.
   private schedule(): void {
     const elapsed = performance.now() - this.shownAt
-    this.arm(this.settings.interval_seconds * 1000 - elapsed)
+    const length = this.top.hasClip
+      ? MAX_CLIP_MS
+      : this.settings.interval_seconds * 1000
+    this.arm(length - elapsed)
   }
 
   // 넘김 타이머는 여기서만 설정.
@@ -628,6 +731,7 @@ export class Slideshow {
   private accept({ items }: FramePhotos, hasNew: boolean): void {
     if (items.length === 0) {
       this.pause()
+      this.top.closeClips()
       this.forget()
       this.notice.className = 'notice message'
       this.notice.textContent = frameText(this.locale).noPhotos
