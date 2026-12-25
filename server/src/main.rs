@@ -5,7 +5,9 @@ use chagokmoa::{
     app::{build_router, openapi},
     backup,
     config::{self, Config},
-    db, jobs, maintenance,
+    db,
+    frames::clips,
+    jobs, maintenance,
     media::{regen, storage, video},
     push, scenes,
     shutdown::{forced, shutdown_signal},
@@ -130,6 +132,11 @@ async fn main() -> anyhow::Result<()> {
             }
             if let Err(err) = scenes::repair_ungrouped(&state.pool).await {
                 tracing::warn!(%err, "scene repair enqueue failed");
+            }
+            match clips::enqueue_missing(&state.pool).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!(count, "queued frame clips"),
+                Err(err) => tracing::warn!(%err, "frame clips enqueue failed"),
             }
             let concurrency = state.config.worker_concurrency;
             let workers = jobs::worker::spawn(state.clone(), concurrency, stop.clone());

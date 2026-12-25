@@ -61,6 +61,22 @@ impl Fx {
         album_id: Option<Uuid>,
         interval: i32,
     ) {
+        self.save(scope, baby_ids, album_id, interval, false).await;
+    }
+
+    /// 전체 범위에서 영상 표시만 변경.
+    async fn show_videos(&self, on: bool) {
+        self.save("all", &[], None, 30, on).await;
+    }
+
+    async fn save(
+        &self,
+        scope: &str,
+        baby_ids: &[Uuid],
+        album_id: Option<Uuid>,
+        interval: i32,
+        show_videos: bool,
+    ) {
         let res = self
             .app
             .server
@@ -75,9 +91,39 @@ impl Fx {
                 "night_start": "22:00",
                 "night_end": "07:00",
                 "show_info": true,
+                "show_videos": show_videos,
             }}))
             .await;
         res.assert_status_ok();
+    }
+
+    /// 액자용 영상까지 준비된 영상.
+    async fn video(&self) -> Uuid {
+        self.video_with(1, |_| {}).await
+    }
+
+    async fn video_with(&self, clips: i16, edit: impl FnOnce(&mut AssetSeed)) -> Uuid {
+        let id = self
+            .photo_with(|s| {
+                s.kind = "video";
+                edit(s);
+            })
+            .await;
+        sqlx::query!(
+            "UPDATE assets SET frame_clips = $2 WHERE id = $1",
+            id,
+            clips
+        )
+        .execute(&self.app.state.pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn clip(&self, id: Uuid, n: &str) -> TestResponse {
+        self.device
+            .get(&format!("/api/frame/photos/{id}/clips/{n}"))
+            .await
     }
 
     async fn photos(&self, query: &str) -> Value {
@@ -163,7 +209,8 @@ impl Fx {
         let id: Uuid = self.frame_id.parse().unwrap();
         sqlx::query_as!(
             Laps,
-            "SELECT recent_seed, recent_cursor, all_seed, all_cursor FROM frames WHERE id = $1",
+            "SELECT recent_seed, recent_cursor, all_seed, all_cursor, video_seed, video_cursor
+             FROM frames WHERE id = $1",
             id
         )
         .fetch_one(&self.app.state.pool)
@@ -184,6 +231,8 @@ struct Laps {
     recent_cursor: Option<String>,
     all_seed: Option<Uuid>,
     all_cursor: Option<String>,
+    video_seed: Option<Uuid>,
+    video_cursor: Option<String>,
 }
 
 /// 장면 직접 지정. 대표는 가장 작은 ID.
@@ -1016,10 +1065,13 @@ async fn scope_change_restarts_laps(pool: PgPool) {
     let fx = fx(&pool).await;
     let baby = fx.baby("a").await;
     fx.photo().await;
+    fx.video().await;
+    fx.show_videos(true).await;
     fx.photos("").await;
     let before = fx.laps().await;
     assert!(before.recent_seed.is_some() && before.recent_cursor.is_some());
     assert!(before.all_seed.is_some() && before.all_cursor.is_some());
+    assert!(before.video_seed.is_some() && before.video_cursor.is_some());
 
     // 간격만 바꾸면 유지
     fx.settings("all", &[], None, 60).await;
@@ -1033,6 +1085,8 @@ async fn scope_change_restarts_laps(pool: PgPool) {
             recent_cursor: None,
             all_seed: None,
             all_cursor: None,
+            video_seed: None,
+            video_cursor: None,
         }
     );
 }
@@ -1171,6 +1225,7 @@ async fn no_private_fields(pool: PgPool) {
             "babies",
             "blurhash",
             "caption",
+            "clip",
             "dominant_color",
             "height",
             "id",
@@ -1233,7 +1288,11 @@ fn fixture(name: &str) -> Vec<u8> {
 }
 
 async fn ingest_processed(app: &MediaApp) -> Uuid {
-    let upload = upload_bytes(app, &fixture("plain.png"), "a.png").await;
+    ingest(app, &fixture("plain.png"), "a.png").await
+}
+
+async fn ingest(app: &MediaApp, bytes: &[u8], name: &str) -> Uuid {
+    let upload = upload_bytes(app, bytes, name).await;
     let res = app
         .server
         .post(&format!("/api/uploads/{upload}/finalize"))
@@ -1381,4 +1440,259 @@ async fn excluded_processing_photo_does_not_block_new(pool: PgPool) {
     assert_eq!(newest(fx.photos(&q).await), since);
     exclude(&pool, &[processing]).await;
     assert_eq!(newest(fx.photos(&q).await), ready_at);
+}
+
+/// 영상 항목의 (순서, ID).
+fn videos(body: &Value) -> Vec<(usize, String)> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| !i["clip"].is_null())
+        .map(|(at, i)| (at, i["id"].as_str().unwrap().to_string()))
+        .collect()
+}
+
+#[sqlx::test]
+async fn videos_only_when_turned_on(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let photo = fx.photo().await;
+    let video = fx.video().await;
+    let unprepared = fx.photo_with(|s| s.kind = "video").await;
+
+    assert_eq!(id_set(&fx.photos("").await), strs(&[photo]));
+    assert_error(
+        &fx.image(video).await,
+        StatusCode::NOT_FOUND,
+        "asset.notFound",
+    );
+    fx.show_videos(true).await;
+    let body = fx.photos("").await;
+    assert_eq!(id_set(&body), strs(&[photo, video]));
+    assert!(!id_set(&body).contains(&unprepared.to_string()));
+    for item in body["items"].as_array().unwrap() {
+        let is_video = item["id"] == json!(video);
+        assert_eq!(item["clip"], if is_video { json!(1) } else { json!(null) });
+    }
+    fx.show_videos(false).await;
+    assert_eq!(id_set(&fx.photos("").await), strs(&[photo]));
+}
+
+#[sqlx::test]
+async fn one_video_per_ten_items_spread_out(pool: PgPool) {
+    let fx = fx(&pool).await;
+    for _ in 0..40 {
+        fx.photo().await;
+    }
+    let mut all = vec![];
+    for _ in 0..7 {
+        all.push(fx.video().await);
+    }
+    fx.show_videos(true).await;
+
+    // 한 바퀴를 다 돌기 전에는 같은 영상이 다시 안 나옴.
+    let mut seen = vec![];
+    for _ in 0..2 {
+        let body = fx.photos("?limit=30").await;
+        assert_eq!(ids(&body).len(), 30);
+        let found = videos(&body);
+        assert_eq!(found.len(), 3);
+        for pair in found.windows(2) {
+            assert!(pair[1].0 - pair[0].0 >= 5, "{found:?}");
+        }
+        assert!(found[0].0 >= 5 && found[2].0 <= 25, "{found:?}");
+        seen.extend(found.into_iter().map(|(_, id)| id));
+    }
+    let body = fx.photos("?limit=10").await;
+    assert_eq!(videos(&body).len(), 1);
+    seen.push(videos(&body)[0].1.clone());
+    assert_eq!(seen.len(), 7);
+    assert_eq!(seen.into_iter().collect::<HashSet<_>>(), strs(&all));
+}
+
+#[sqlx::test]
+async fn videos_do_not_change_photo_lap(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let mut photos = vec![];
+    for _ in 0..54 {
+        photos.push(fx.photo().await);
+    }
+    for _ in 0..3 {
+        fx.video().await;
+    }
+    fx.show_videos(true).await;
+    let mut seen: Vec<String> = vec![];
+    for _ in 0..2 {
+        let body = fx.photos("?limit=30").await;
+        let skip: HashSet<String> = videos(&body).into_iter().map(|(_, id)| id).collect();
+        seen.extend(ids(&body).into_iter().filter(|id| !skip.contains(id)));
+    }
+    assert_eq!(seen.len(), 54);
+}
+
+#[sqlx::test]
+async fn only_videos_still_play(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let mut all = vec![];
+    for _ in 0..5 {
+        all.push(fx.video().await);
+    }
+    fx.show_videos(true).await;
+    let mut seen = id_set(&fx.photos("").await);
+    assert_eq!(seen.len(), 3);
+    seen.extend(id_set(&fx.photos("").await));
+    assert_eq!(seen, strs(&all));
+}
+
+#[sqlx::test]
+async fn new_videos_come_first_once(pool: PgPool) {
+    let fx = fx(&pool).await;
+    for _ in 0..40 {
+        fx.photo().await;
+    }
+    let mut old = vec![];
+    for _ in 0..20 {
+        old.push(
+            fx.video_with(1, |s| s.created_at = Utc::now() - Duration::days(1))
+                .await,
+        );
+    }
+    fx.show_videos(true).await;
+    let mut fresh = vec![];
+    for _ in 0..4 {
+        fresh.push(fx.video().await);
+    }
+    // 올린 순서대로. 개수 제한에 걸린 영상은 다음 묶음에서.
+    let first = videos(&fx.photos("").await);
+    let first: Vec<String> = first.into_iter().map(|(_, id)| id).collect();
+    let expected: Vec<String> = fresh.iter().map(|id| id.to_string()).collect();
+    assert_eq!(first, expected[..3]);
+    let body = fx.photos("").await;
+    let second = videos(&body);
+    assert_eq!(second.len(), 3);
+    assert_eq!(second[0], (0, expected[3].clone()));
+
+    // 껐다 켜면 그 전 영상은 새 영상 아님.
+    let since = |pool: PgPool| async move {
+        sqlx::query_scalar!(r#"SELECT video_since AS "at!" FROM frames"#)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = since(pool.clone()).await;
+    fx.show_videos(true).await;
+    assert_eq!(since(pool.clone()).await, before);
+    fx.show_videos(false).await;
+    fx.show_videos(true).await;
+    assert!(since(pool.clone()).await > before);
+}
+
+#[sqlx::test]
+async fn memory_day_includes_its_videos(pool: PgPool) {
+    let fx = fx(&pool).await;
+    fx.show_videos(true).await;
+    on_stable_day(&fx, |fx, today| async move {
+        let (day, _) = memory_day(today, 0);
+        let photo = fx.photo_with(|s| s.taken_at = morning(day)).await;
+        let video = fx
+            .video_with(1, |s| {
+                s.taken_at = morning(day);
+                s.created_at = morning(day);
+            })
+            .await;
+        let body = fx.photos("?memory=true").await;
+        if !same_day(fx, today).await {
+            return false;
+        }
+        assert_eq!(id_set(&body), strs(&[photo, video]));
+        assert_eq!(ids(&body).len(), 2);
+        assert!(!memory_of(&body, photo).is_null());
+        assert_eq!(memory_of(&body, video), memory_of(&body, photo));
+        true
+    })
+    .await;
+}
+
+#[sqlx::test]
+async fn videos_follow_scope_and_exclusion(pool: PgPool) {
+    let fx = fx(&pool).await;
+    let photo = fx.photo().await;
+    let inside = fx.video().await;
+    let outside = fx.video().await;
+    let excluded = fx.video().await;
+    let trashed = fx.video_with(1, |s| s.deleted_at = Some(Utc::now())).await;
+    let album = fx.album(&[photo, inside, excluded, trashed]).await;
+    exclude(&pool, &[excluded]).await;
+    fx.save("album", &[], Some(album), 30, true).await;
+    assert_eq!(id_set(&fx.photos("").await), strs(&[photo, inside]));
+    for hidden in [outside, excluded, trashed] {
+        assert_error(
+            &fx.clip(hidden, "1").await,
+            StatusCode::NOT_FOUND,
+            "asset.notFound",
+        );
+    }
+}
+
+/// 65초 영상은 세 조각. 번호 하나가 무작위로 나오고 모두 재생 가능.
+#[sqlx::test]
+async fn clip_served(pool: PgPool) {
+    let fx = fx(&pool).await;
+    fx.show_videos(true).await;
+    let dir = tempfile::TempDir::new().unwrap();
+    let src = dir.path().join("long.mp4");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .arg("testsrc=size=64x48:rate=10:duration=65")
+        .args(["-c:v", "libx264", "-preset", "ultrafast"])
+        .args(["-pix_fmt", "yuv420p"])
+        .arg(&src)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let id = ingest(&fx.app, &std::fs::read(&src).unwrap(), "long.mp4").await;
+
+    for n in ["1", "2", "3"] {
+        let res = fx.clip(id, n).await;
+        res.assert_status_ok();
+        assert_eq!(res.header(header::CONTENT_TYPE), "video/mp4");
+        assert_eq!(res.header(header::CACHE_CONTROL), "private, max-age=86400");
+        assert_eq!(&res.as_bytes()[4..8], b"ftyp");
+    }
+    for n in ["0", "4", "-1"] {
+        assert_error(
+            &fx.clip(id, n).await,
+            StatusCode::NOT_FOUND,
+            "asset.notFound",
+        );
+    }
+    let part = fx
+        .device
+        .get(&format!("/api/frame/photos/{id}/clips/1"))
+        .add_header(header::RANGE, "bytes=0-9")
+        .await;
+    part.assert_status(StatusCode::PARTIAL_CONTENT);
+    fx.image(id).await.assert_status_ok();
+
+    let mut seen = HashSet::new();
+    for _ in 0..60 {
+        let body = fx.photos("").await;
+        seen.insert(body["items"][0]["clip"].as_i64().unwrap());
+    }
+    assert_eq!(seen, HashSet::from([1, 2, 3]));
+
+    // 사진에는 조각 없음. 끄면 바로 막힘.
+    let photo = ingest_processed(&fx.app).await;
+    assert_error(
+        &fx.clip(photo, "1").await,
+        StatusCode::NOT_FOUND,
+        "asset.notFound",
+    );
+    fx.show_videos(false).await;
+    assert_error(
+        &fx.clip(id, "1").await,
+        StatusCode::NOT_FOUND,
+        "asset.notFound",
+    );
 }

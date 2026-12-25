@@ -19,6 +19,7 @@ function photo(
     memory: memory ? { kind: 'years', n: 1 } : null,
     scene: id,
     blurhash: null,
+    clip: null,
   }
 }
 const land = (id: string, memory = false) => photo(id, 400, 300, memory)
@@ -54,6 +55,12 @@ describe('toSlides', () => {
       true,
     )
     expect(ids(out)).toEqual([['s1'], ['s2'], ['u1']])
+  })
+
+  it('two_videos_are_not_paired', () => {
+    const video = (id: string) => ({ ...port(id), clip: 1 })
+    const out = toSlides([video('v1'), video('v2'), port('p1')], true)
+    expect(ids(out)).toEqual([['v1', 'p1'], ['v2']])
   })
 
   it('same_scene_is_not_paired', () => {

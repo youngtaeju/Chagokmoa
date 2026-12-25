@@ -56,7 +56,8 @@
 - Show photos as a slideshow on a spare tablet or a digital photo frame with a web browser ([setup guide, in Korean](docs/operations.md#디지털-액자)).
 - The frame shows the date and time with your child's name and age in each photo, and at night it dims to just the date and time.
 - Only one of several similar photos appears at a time, and new uploads and memories from this day in past years come first.
-- For each frame, choose which photos to show: all photos, selected children, or one album. You can also hide individual photos from every frame.
+- Turn on videos to mix short, silent clips in with the photos. Longer videos are cut to 20 seconds.
+- For each frame, choose which photos to show: all photos, selected children, or one album. You can also hide individual photos and videos from every frame.
 
 <table>
   <tr>

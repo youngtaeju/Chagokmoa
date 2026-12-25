@@ -73,6 +73,7 @@ fn settings_body() -> Value {
         "night_end": "06:15",
         "show_info": false,
         "blur_fill": true,
+        "show_videos": false,
     })
 }
 
@@ -462,6 +463,7 @@ fn default_settings_with(scope: &str, baby_ids: Value, album_id: Value) -> Value
         "night_end": "07:00",
         "show_info": true,
         "blur_fill": true,
+        "show_videos": false,
     })
 }
 
@@ -592,6 +594,30 @@ async fn blur_fill_defaults_on_and_saves(pool: PgPool) {
     assert_eq!(list["frames"][0]["settings"]["blur_fill"], false);
     let state: Value = device.get("/api/frame/state").await.json();
     assert_eq!(state["settings"]["blur_fill"], false);
+}
+
+#[sqlx::test]
+async fn show_videos_defaults_off_and_saves(pool: PgPool) {
+    let (owner, _) = server_as(&pool, "mom", Role::Owner).await;
+    let (device, frame) = connected(&pool, &owner, "거실").await;
+    let id = frame["id"].as_str().expect("id");
+    assert_eq!(frame["settings"]["show_videos"], false);
+
+    let res = patch(&owner, id, with(json!({ "show_videos": true }))).await;
+    res.assert_status_ok();
+    assert_eq!(res.json::<Value>()["settings"]["show_videos"], true);
+    let state: Value = device.get("/api/frame/state").await.json();
+    assert_eq!(state["settings"]["show_videos"], true);
+
+    // 옛 관리 화면은 보내지 않음.
+    let mut body = with(json!({}));
+    body["settings"]
+        .as_object_mut()
+        .expect("settings")
+        .remove("show_videos");
+    let res = patch(&owner, id, body).await;
+    res.assert_status_ok();
+    assert_eq!(res.json::<Value>()["settings"]["show_videos"], false);
 }
 
 /// 옛 관리 화면은 `blur_fill` 을 보내지 않음.

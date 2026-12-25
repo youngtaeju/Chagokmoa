@@ -1651,6 +1651,63 @@ test('frame_connect_with_scope', async ({
   }
 })
 
+test('frame_shows_videos', async ({ ownerPage: owner, browser, baseURL }) => {
+  const name = '영상 액자'
+  await disconnectFrames(owner, name)
+  const { context, frame } = await newFrameContext(browser, baseURL)
+  try {
+    await frame.goto('/frame')
+    await connectFrame(owner, await readFrameCode(frame), name)
+    const videos = owner.getByRole('switch', { name: '영상 표시' })
+    await expect(videos).not.toBeChecked()
+    await videos.click()
+    const saved = owner.waitForResponse(
+      (r) =>
+        r.request().method() === 'PATCH' && r.url().includes('/api/frames/'),
+    )
+    await owner.getByRole('button', { name: '저장', exact: true }).click()
+    expect((await saved).ok()).toBe(true)
+
+    // 짧은 영상이 준비되면 묶음에 포함.
+    const findClip = async () => {
+      const res = await frame.request.get('/api/frame/photos')
+      expect(res.status()).toBe(200)
+      const { items } = (await res.json()) as {
+        items: { id: string; clip: number | null }[]
+      }
+      return items.find((i) => i.clip !== null)
+    }
+    await expect.poll(findClip, { timeout: 60_000 }).toBeDefined()
+    const item = await findClip()
+    const clip = await frame.request.get(
+      `/api/frame/photos/${item?.id ?? ''}/clips/${String(item?.clip)}`,
+    )
+    expect(clip.status()).toBe(200)
+    expect(clip.headers()['content-type']).toBe('video/mp4')
+
+    // 사진을 넘기다 보면 영상 재생.
+    await frame.reload()
+    await expectFramePhoto(frame)
+    await expect(async () => {
+      await frame.mouse.click(1200, 400)
+      await expect
+        .poll(
+          () =>
+            frame
+              .locator('.layer.top video')
+              .evaluateAll((els) =>
+                els.some((v) => (v as HTMLVideoElement).currentTime > 0),
+              ),
+          { timeout: 1_500 },
+        )
+        .toBe(true)
+    }).toPass({ timeout: 60_000 })
+  } finally {
+    await context.close()
+    await disconnectFrames(owner, name)
+  }
+})
+
 test('frame_exclude_and_restore', async ({ ownerPage: page }) => {
   await resetExcluded(page)
   try {

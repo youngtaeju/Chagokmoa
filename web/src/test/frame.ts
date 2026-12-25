@@ -17,6 +17,7 @@ export function framePhoto(
     memory: null,
     scene: id,
     blurhash: null,
+    clip: null,
     ...over,
   }
 }
@@ -40,6 +41,7 @@ export function frameSettings(
     scope: 'all',
     show_info: true,
     blur_fill: true,
+    show_videos: false,
     ...over,
   }
 }
@@ -76,6 +78,60 @@ export function mockDecode(): { set: (fn: Decode) => void; calls: string[] } {
     },
   })
   return { set: (fn) => (decode = fn), calls }
+}
+
+type VideoPlan = 'ready' | 'error' | 'stall' | 'blocked'
+
+// jsdom 은 영상 미구현. 주소별 결과 지정, 재생과 멈춤 기록.
+// blocked 는 받기는 되지만 재생 거절.
+export function mockVideo() {
+  let plan: (src: string) => VideoPlan = () => 'ready'
+  const opened: string[] = []
+  const playing = new Set<HTMLMediaElement>()
+  const proto = HTMLMediaElement.prototype
+  const src = (el: HTMLMediaElement) => el.getAttribute('src') ?? ''
+  const load = vi.spyOn(proto, 'load').mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    playing.delete(this)
+    const url = src(this)
+    if (url === '') return
+    opened.push(url)
+    const result = plan(url)
+    if (result === 'stall') return
+    void Promise.resolve().then(() => {
+      if (src(this) !== url) return
+      this.dispatchEvent(
+        new Event(result === 'error' ? 'error' : 'canplaythrough'),
+      )
+    })
+  })
+  const play = vi.spyOn(proto, 'play').mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    if (plan(src(this)) === 'blocked') return Promise.reject(new Error())
+    playing.add(this)
+    return Promise.resolve()
+  })
+  const pause = vi.spyOn(proto, 'pause').mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    playing.delete(this)
+  })
+  return {
+    set: (fn: typeof plan) => (plan = fn),
+    opened,
+    playing,
+    fire: (type: 'ended' | 'error') => {
+      for (const el of [...playing]) {
+        playing.delete(el)
+        el.dispatchEvent(new Event(type))
+      }
+    },
+    restore: () => {
+      for (const spy of [load, play, pause]) spy.mockRestore()
+    },
+  }
 }
 
 // 걸린 타이머의 지연 기록. 가짜 타이머를 켠 뒤 호출, 끄기 전에 restore.

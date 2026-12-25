@@ -1,4 +1,4 @@
-//! 모든 액자에서 제외한 사진.
+//! 모든 액자에서 제외한 사진과 영상.
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgExecutor, PgPool};
@@ -15,7 +15,8 @@ use crate::{
 const MAX_SIMILAR: i64 = 500;
 
 /// 제외 후 비슷한 사진(같은 장면의 아직 제외 안 한 ready 사진) 반환. 이미 제외한 사진은 처음 시각 유지.
-/// 개수 오류 400 `request.invalidBody`, 없는 사진, 휴지통, 영상이 하나라도 있으면 404 `asset.notFound`.
+/// 영상은 비슷한 사진 없음.
+/// 개수 오류 400 `request.invalidBody`, 없는 항목이나 휴지통이 하나라도 있으면 404 `asset.notFound`.
 pub async fn exclude(pool: &PgPool, ids: &[Uuid]) -> AppResult<Vec<Uuid>> {
     check_count(ids)?;
     let ids = links::dedup(ids);
@@ -23,7 +24,7 @@ pub async fn exclude(pool: &PgPool, ids: &[Uuid]) -> AppResult<Vec<Uuid>> {
     // 장면 묶기와 같은 ID 순 잠금. 교착 방지.
     let locked = sqlx::query_scalar!(
         "SELECT id FROM assets
-         WHERE id = ANY($1) AND kind = 'photo' AND deleted_at IS NULL
+         WHERE id = ANY($1) AND deleted_at IS NULL
          ORDER BY id FOR NO KEY UPDATE",
         &ids,
     )

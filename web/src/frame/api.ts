@@ -125,6 +125,10 @@ export async function getPhotos(
   return body as FramePhotos
 }
 
+export function clipUrl(id: string, clip: number): string {
+  return `/api/frame/photos/${encodeURIComponent(id)}/clips/${String(clip)}`
+}
+
 export function imageUrl(id: string): string {
   return `/api/frame/photos/${encodeURIComponent(id)}/image`
 }

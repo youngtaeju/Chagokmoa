@@ -2122,7 +2122,6 @@ describe('ViewerPage', () => {
 
   it.each<[string, Role, Partial<Asset>]>([
     ['family', 'family', {}],
-    ['video', 'guardian', { kind: 'video' }],
     ['trashed', 'guardian', { deleted_at: '2024-05-11T00:00:00Z' }],
   ])('exclude_menu_hidden_when_not_applicable %s', async (_, role, over) => {
     for (const frame_excluded of [false, true]) {
@@ -2141,6 +2140,17 @@ describe('ViewerPage', () => {
       expect(menu.queryByRole('menuitem', { name: FRAME_MENU })).toBeNull()
       cleanup()
     }
+  })
+
+  it('video_can_be_excluded_from_frames', async () => {
+    const { user } = renderViewer({
+      path: '/photos/a',
+      ids: ['a'],
+      role: 'guardian',
+      assets: { a: assetFixture('a', { kind: 'video' }) },
+    })
+    await screen.findByRole('button', { name: ko.viewer.info })
+    expect(await frameMenuItem(user)).toHaveTextContent(ko.frames.exclude)
   })
 
   it('exclude_menu_blocked_offline_and_pending', async () => {

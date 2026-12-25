@@ -11,6 +11,7 @@ use super::{ClaimedJob, Job};
 use crate::{
     assets,
     error::AppResult,
+    frames::clips,
     media::{process, regen},
     scenes,
     state::AppState,
@@ -26,20 +27,32 @@ const MAX_ATTEMPTS: i32 = 3;
 /// `processing_error`·`last_error` 최대 길이(문자).
 const ERROR_MAX_CHARS: usize = 500;
 
+/// 처리하는 작업 종류. 액자용 짧은 영상은 맨 끝.
+const KINDS: [&str; 5] = [
+    "process_asset",
+    "regenerate_derivatives",
+    "compute_signature",
+    "regroup_scenes",
+    "make_frame_clips",
+];
+
+/// 워커별 작업 종류. 짧은 영상은 첫 워커만 만들어 한 번에 하나, 나머지는 새 업로드를 바로 처리.
+fn kinds(worker: usize) -> &'static [&'static str] {
+    if worker == 0 {
+        &KINDS
+    } else {
+        &KINDS[..KINDS.len() - 1]
+    }
+}
+
 /// 작업 1개 처리. 큐가 비었으면 `false`.
 /// 작업 자체 실패·패닉은 자산·작업 행에 기록하고 `Ok(true)`. `Err` 는 큐·DB 오류.
 pub async fn run_next(state: &AppState) -> AppResult<bool> {
-    let Some(ClaimedJob { id, job, attempts }) = super::claim(
-        &state.pool,
-        &[
-            "process_asset",
-            "regenerate_derivatives",
-            "compute_signature",
-            "regroup_scenes",
-        ],
-    )
-    .await?
-    else {
+    run_one(state, &KINDS).await
+}
+
+async fn run_one(state: &AppState, kinds: &[&str]) -> AppResult<bool> {
+    let Some(ClaimedJob { id, job, attempts }) = super::claim(&state.pool, kinds).await? else {
         return Ok(false);
     };
     let kind = job.kind();
@@ -58,7 +71,9 @@ pub async fn run_next(state: &AppState) -> AppResult<bool> {
             }
         }
         // 아래 종류의 실패는 작업 행에만 기록. 자산 상태와 기존 파생물은 그대로.
-        Job::RegenerateDerivatives { asset_id } | Job::ComputeSignature { asset_id }
+        Job::RegenerateDerivatives { asset_id }
+        | Job::ComputeSignature { asset_id }
+        | Job::MakeFrameClips { asset_id }
             if attempts > MAX_ATTEMPTS =>
         {
             let err = anyhow!("{kind} interrupted repeatedly (attempts {attempts})");
@@ -74,6 +89,10 @@ pub async fn run_next(state: &AppState) -> AppResult<bool> {
         }
         Job::ComputeSignature { asset_id } => {
             let run = scenes::compute_for(state, asset_id);
+            finish_or_record(state, id, kind, Some(asset_id), run).await?
+        }
+        Job::MakeFrameClips { asset_id } => {
+            let run = clips::make_for(state, asset_id);
             finish_or_record(state, id, kind, Some(asset_id), run).await?
         }
         Job::RegroupScenes => {
@@ -173,12 +192,12 @@ fn error_message(err: &anyhow::Error, data_dir: &Path) -> String {
 /// 종료 신호 후 새 작업을 집지 않고 반환. 진행 중 작업은 끝까지 처리.
 pub fn spawn(state: AppState, n: usize, shutdown: watch::Receiver<bool>) -> Vec<JoinHandle<()>> {
     (0..n)
-        .map(|_| {
+        .map(|worker| {
             let state = state.clone();
             let mut shutdown = shutdown.clone();
             tokio::spawn(async move {
                 while !*shutdown.borrow() {
-                    let idle = match run_next(&state).await {
+                    let idle = match run_one(&state, kinds(worker)).await {
                         Ok(ran) => !ran,
                         Err(err) => {
                             // DB 장애 시 바쁜 재시도 방지. 유휴와 같은 대기.
@@ -203,6 +222,16 @@ pub fn spawn(state: AppState, n: usize, shutdown: watch::Receiver<bool>) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_first_worker_makes_clips() {
+        assert!(kinds(0).contains(&"make_frame_clips"));
+        for worker in [1, 15] {
+            assert!(!kinds(worker).contains(&"make_frame_clips"));
+            assert!(kinds(worker).contains(&"process_asset"));
+            assert_eq!(kinds(worker).len(), KINDS.len() - 1);
+        }
+    }
 
     #[test]
     fn error_message_is_single_bounded_line() {

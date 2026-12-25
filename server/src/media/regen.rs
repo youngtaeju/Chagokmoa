@@ -17,6 +17,7 @@ use crate::{
     assets::{AssetKind, AssetStatus},
     auth::extract::CurrentUser,
     error::{AppError, AppResult, ErrorBody},
+    frames::clips,
     request::Json,
     scenes, settings,
     state::AppState,
@@ -159,7 +160,8 @@ pub async fn run(state: &AppState, asset_id: Uuid) -> anyhow::Result<()> {
     let sig_changed = sqlx::query_scalar!(
         r#"WITH old AS (SELECT visual_sig FROM assets WHERE id = $1 FOR UPDATE)
            UPDATE assets a SET width = $2, height = $3, duration_ms = $4,
-               blurhash = $5, dominant_color = $6, derivatives = $7, visual_sig = $8
+               blurhash = $5, dominant_color = $6, derivatives = $7, visual_sig = $8,
+               frame_clips = NULL
            FROM old
            WHERE a.id = $1 AND a.status = 'ready'
            RETURNING old.visual_sig IS DISTINCT FROM a.visual_sig AS "changed!""#,
@@ -188,6 +190,9 @@ pub async fn run(state: &AppState, asset_id: Uuid) -> anyhow::Result<()> {
             if let Err(err) = scenes::regroup_asset_day(&state.pool, asset_id).await {
                 tracing::warn!(%err, %asset_id, "scene regroup failed");
             }
+        }
+        Some(_) if src.kind == AssetKind::Video => {
+            clips::enqueue_for(&state.pool, asset_id).await;
         }
         Some(_) => {}
     }

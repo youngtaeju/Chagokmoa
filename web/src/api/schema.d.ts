@@ -820,6 +820,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/frame/photos/{id}/clips/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["frame_video_clip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/frame/photos/{id}/image": {
         parameters: {
             query?: never;
@@ -2050,6 +2066,11 @@ export interface components {
             /** @description 여백 채우기용 흐린 미리보기. 없으면 `null`. */
             blurhash: string | null;
             caption: string | null;
+            /**
+             * Format: int32
+             * @description 영상이면 이번에 재생할 짧은 영상 번호(1부터). 사진은 `null`.
+             */
+            clip: number | null;
             dominant_color: string | null;
             /** Format: int32 */
             height: number | null;
@@ -2102,6 +2123,8 @@ export interface components {
             night_start: string;
             scope: components["schemas"]["FrameScope"];
             show_info: boolean;
+            /** @description 사진 사이에 영상도 소리 없이 짧게 표시. 생략 시 `false`(옛 관리 화면 호환). */
+            show_videos: boolean;
         };
         /** @description 액자 페이지가 폴링하는 상태. */
         FrameState: {
@@ -6422,7 +6445,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 사진 묶음. 새 사진, 추억, 바퀴(최근 60일, 전체) 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음 */
+            /** @description 사진 묶음. 새 사진, 추억, 바퀴(최근 60일, 전체) 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음. 영상 표시를 켜면 10개마다 영상 최대 하나를 고르게 배치 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6442,6 +6465,74 @@ export interface operations {
             };
             /** @description 승인된 액자 아님 (`frame.notConnected`) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    frame_video_clip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 자산 ID */
+                id: string;
+                /** @description 묶음 항목의 `clip` */
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 소리 없는 짧은 영상 (Range, 조건부 요청 지원) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description Range 응답 */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": components["schemas"]["BinaryBody"];
+                };
+            };
+            /** @description 조건부 요청, 변경 없음 */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 경로 형식 오류 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 승인된 액자 아님 (`frame.notConnected`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description 이미지와 같은 노출 조건, 영상 표시 꺼짐, 없는 번호 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6506,7 +6597,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description 범위 밖, 제외한 사진, 휴지통, 사진 아님, 처리 안 됨 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`) */
+            /** @description 범위 밖, 제외한 사진, 휴지통, 처리 안 됨, 영상 표시를 끈 액자의 영상 (`asset.notFound`), 파일 없음 (`asset.fileNotFound`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6658,7 +6749,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 모든 액자에서 제외한 사진. 제외한 시각 최신순, 휴지통 제외 */
+            /** @description 모든 액자에서 제외한 사진과 영상. 제외한 시각 최신순, 휴지통 제외 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6745,7 +6836,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description 사진 없음, 휴지통, 영상 (`asset.notFound`). 하나라도 있으면 아무것도 제외하지 않음 */
+            /** @description 사진 없음, 휴지통 (`asset.notFound`). 하나라도 있으면 아무것도 제외하지 않음 */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.id, f.name, f.scope AS \"scope: FrameScope\",\n                  ARRAY(SELECT baby_id FROM frame_babies WHERE frame_id = f.id\n                        ORDER BY baby_id) AS \"baby_ids!\",\n                  f.album_id, f.interval_seconds, f.night_enabled,\n                  to_char(f.night_start, 'HH24:MI') AS \"night_start!\",\n                  to_char(f.night_end, 'HH24:MI') AS \"night_end!\",\n                  f.show_info, f.blur_fill, f.created_at, f.last_seen_at\n           FROM frames f\n           WHERE f.approved_at IS NOT NULL\n             AND ($1::uuid IS NULL OR f.id = $1)\n             AND ($2::bytea IS NULL OR f.token_hash = $2)\n           ORDER BY f.created_at, f.id",
+  "query": "SELECT f.id, f.name, f.scope AS \"scope: FrameScope\",\n                  ARRAY(SELECT baby_id FROM frame_babies WHERE frame_id = f.id\n                        ORDER BY baby_id) AS \"baby_ids!\",\n                  f.album_id, f.interval_seconds, f.night_enabled,\n                  to_char(f.night_start, 'HH24:MI') AS \"night_start!\",\n                  to_char(f.night_end, 'HH24:MI') AS \"night_end!\",\n                  f.show_info, f.blur_fill, f.show_videos, f.created_at, f.last_seen_at\n           FROM frames f\n           WHERE f.approved_at IS NOT NULL\n             AND ($1::uuid IS NULL OR f.id = $1)\n             AND ($2::bytea IS NULL OR f.token_hash = $2)\n           ORDER BY f.created_at, f.id",
   "describe": {
     "columns": [
       {
@@ -71,11 +71,16 @@
       },
       {
         "ordinal": 11,
+        "name": "show_videos",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "last_seen_at",
         "type_info": "Timestamptz"
       }
@@ -99,8 +104,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "f96f7b9837bf40e67b344586cd5bfc9e163f1ec4dfd6c7340f7af086583577cf"
+  "hash": "df72e7ce20026b3799425db18e71cc615582e6fc0e99731cd63768d4feb73d1b"
 }

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO jobs (id, kind, payload, run_after)\n         SELECT job_id, 'make_frame_clips', jsonb_build_object('asset_id', asset_id),\n                now() + ord * interval '1 microsecond'\n         FROM UNNEST($1::uuid[], $2::uuid[]) WITH ORDINALITY AS t(job_id, asset_id, ord)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "35b8eed4cfa0cf0fe2c2469bb50e78125036fd2183f7d4498a9dc37997b3259c"
+}

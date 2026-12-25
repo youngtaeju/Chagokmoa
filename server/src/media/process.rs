@@ -19,6 +19,7 @@ use super::{
 };
 use crate::{
     assets::{self, AssetKind, TakenAtSource},
+    frames::clips,
     scenes, settings,
     state::AppState,
 };
@@ -73,6 +74,9 @@ pub async fn process_asset(state: &AppState, asset_id: Uuid) -> anyhow::Result<(
         && let Err(err) = scenes::regroup_asset_day(&state.pool, asset_id).await
     {
         tracing::warn!(%err, %asset_id, "scene regroup failed");
+    }
+    if src.kind == AssetKind::Video {
+        clips::enqueue_for(&state.pool, asset_id).await;
     }
     Ok(())
 }
@@ -217,6 +221,7 @@ async fn mark_ready(
              status = 'ready', processing_error = NULL,
              width = $2, height = $3, duration_ms = $4,
              blurhash = $5, dominant_color = $6, derivatives = $7, visual_sig = $16,
+             frame_clips = NULL,
              gps_lat = $8, gps_lon = $9, camera_make = $10, camera_model = $11,
              taken_at = CASE
                WHEN taken_at_source IN ('import', 'manual') THEN taken_at
@@ -256,7 +261,7 @@ pub(super) async fn remove_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// 없으면 무시.
-async fn remove_file(path: &Path) -> io::Result<()> {
+pub(crate) async fn remove_file(path: &Path) -> io::Result<()> {
     match tokio::fs::remove_file(path).await {
         Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
         _ => Ok(()),
