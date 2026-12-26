@@ -458,6 +458,125 @@ describe('startFrame', () => {
     })
   })
 
+  describe('new server version', () => {
+    const serve = (version: string, iso?: string, over = {}) => {
+      state = () => json(200, { ...activeState(over, iso), version })
+    }
+
+    it('reloads_once_at_the_next_check', async () => {
+      await start()
+      await seconds(120)
+      expect(reload).not.toHaveBeenCalled()
+      serve('99.0.0')
+      await seconds(59)
+      expect(reload).not.toHaveBeenCalled()
+      await seconds(1)
+      expect(reload).toHaveBeenCalledTimes(1)
+      await seconds(600)
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it('page_that_stays_old_tries_again_only_in_the_next_hour', async () => {
+      serve('99.0.0', '2026-12-19T03:10:00Z')
+      await start()
+      expect(reload).toHaveBeenCalledTimes(1)
+      // 새로 고쳤는데 저장된 옛 페이지가 다시 열림
+      stop()
+      serve('99.0.0', '2026-12-19T03:59:30Z')
+      await start()
+      await seconds(60)
+      expect(reload).toHaveBeenCalledTimes(1)
+      serve('99.0.0', '2026-12-19T04:00:30Z')
+      await seconds(120)
+      expect(reload).toHaveBeenCalledTimes(2)
+      // 다음 날 같은 시에 다시 켜짐
+      stop()
+      serve('99.0.0', '2026-12-20T04:00:30Z')
+      await start()
+      await seconds(120)
+      expect(reload).toHaveBeenCalledTimes(3)
+    })
+
+    it('page_about_to_reload_asks_for_no_photos', async () => {
+      serve('99.0.0')
+      await start()
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(count.photos).toBe(0)
+      expect(connecting()).toBe(true)
+      // 이번 시간에 이미 새로 고친 옛 페이지는 사진 표시
+      await seconds(60)
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(shownIds(root)).toEqual(['a1'])
+    })
+
+    it('another_version_in_the_same_hour_is_followed', async () => {
+      serve('99.0.0')
+      await start()
+      serve('99.0.1')
+      await seconds(120)
+      expect(reload).toHaveBeenCalledTimes(2)
+    })
+
+    it('waits_five_minutes_after_entering_the_code', async () => {
+      state = notConnected
+      await start()
+      serve('99.0.0')
+      await seconds(3)
+      expect(shownIds(root)).toEqual(['a1'])
+      await seconds(290)
+      expect(reload).not.toHaveBeenCalled()
+      await seconds(70)
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it('never_reloads_when_storage_is_blocked', async () => {
+      const set = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(() => {
+          throw new DOMException('denied', 'SecurityError')
+        })
+      serve('99.0.0')
+      await start()
+      await seconds(120)
+      expect(set).toHaveBeenCalled()
+      expect(reload).not.toHaveBeenCalled()
+      expect(shownIds(root)).toHaveLength(1)
+    })
+
+    it('works_at_night_without_showing_photos', async () => {
+      const night = { night_enabled: true }
+      serve(__APP_VERSION__, '2026-12-19T14:00:00Z', night)
+      await start()
+      serve('99.0.0', '2026-12-19T14:01:00Z', night)
+      await seconds(60)
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(root.querySelector('.stage')).toHaveProperty('hidden', true)
+      expect(count.photos).toBe(0)
+    })
+
+    it('does_not_reload_twice_when_night_begins_at_the_same_check', async () => {
+      const night = { night_enabled: true }
+      serve(__APP_VERSION__, '2026-12-19T12:59:30Z', night)
+      await start()
+      serve('99.0.0', '2026-12-19T13:00:30Z', night)
+      await seconds(60)
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it('daily_reload_goes_on_while_the_version_stays_different', async () => {
+      const night = { night_enabled: true, night_start: '22:30' }
+      serve('99.0.0', '2026-12-19T13:29:30Z', night)
+      await start()
+      expect(reload).toHaveBeenCalledTimes(1)
+      serve('99.0.0', '2026-12-19T13:29:50Z', night)
+      await seconds(60)
+      expect(reload).toHaveBeenCalledTimes(1)
+      serve('99.0.0', '2026-12-19T13:30:30Z', night)
+      await seconds(60)
+      expect(reload).toHaveBeenCalledTimes(2)
+    })
+  })
+
   describe('first five minutes after entering the code', () => {
     const offline: Reply = () => Promise.reject(new TypeError('offline'))
     const noPhotos: Reply = () =>
