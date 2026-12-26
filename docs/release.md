@@ -19,13 +19,13 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-태그는 반드시 `server/Cargo.toml` 의 버전과 일치해야 합니다. 다르면 워크플로가 이미지를 만들기 전에 실패합니다.
+태그는 반드시 `server/Cargo.toml`, `web/package.json` 의 버전과 일치해야 합니다. 다르면 워크플로가 이미지를 만들기 전에 실패합니다.
 
 `latest` 는 가장 마지막에 push 된 릴리스를 가리킵니다. 더 새로운 버전 뒤에 이전 버전 태그(백포트)를 push 하면 `latest` 가 이전 버전으로 되돌아갑니다.
 
 ## 워크플로가 하는 일
 
-1. 태그 형식(`vX.Y.Z`)과 `server/Cargo.toml` 버전 일치 검사
+1. 태그 형식(`vX.Y.Z`)과 `server/Cargo.toml`, `web/package.json` 버전 일치 검사
 2. `docker/Dockerfile` 로 `linux/amd64` 이미지를 한 번 빌드해 `ghcr.io/youngtaeju/chagokmoa` 에 태그 없이 digest 로 push (OCI 라벨: source, version, licenses=AGPL-3.0-only)
 3. 그 digest 를 받아 `docker/smoke.sh` 로 스모크 검사
 4. 통과하면 같은 digest 에 `X.Y.Z`, `X.Y`, `latest` 태그. 스모크한 이미지와 배포되는 이미지가 같습니다. 실패하면 태그 없는 버전 하나가 패키지에 남고 배포되지 않습니다(필요하면 GitHub 패키지 설정에서 삭제).
