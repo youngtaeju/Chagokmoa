@@ -2072,6 +2072,8 @@ export interface components {
              */
             clip: number | null;
             dominant_color: string | null;
+            /** @description 새로 올라와 먼저 보일 사진과 영상. */
+            fresh: boolean;
             /** Format: int32 */
             height: number | null;
             /** Format: uuid */
@@ -2150,6 +2152,8 @@ export interface components {
              * @description 인스턴스 시간대의 현재 UTC 오프셋(분).
              */
             utc_offset_minutes: number;
+            /** @description 서버 버전. 액자 페이지와 다르면 페이지가 스스로 새로 고침. */
+            version: string;
         };
         FramesResponse: {
             frames: components["schemas"]["Frame"][];

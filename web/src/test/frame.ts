@@ -18,6 +18,7 @@ export function framePhoto(
     scene: id,
     blurhash: null,
     clip: null,
+    fresh: false,
     ...over,
   }
 }
@@ -58,6 +59,7 @@ export function activeState(
     server_now: serverNow,
     utc_offset_minutes: 540,
     settings: frameSettings(settings),
+    version: __APP_VERSION__,
   }
 }
 

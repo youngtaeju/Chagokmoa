@@ -9492,7 +9492,8 @@
           "blurhash",
           "babies",
           "memory",
-          "clip"
+          "clip",
+          "fresh"
         ],
         "properties": {
           "babies": {
@@ -9528,6 +9529,10 @@
               "string",
               "null"
             ]
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "새로 올라와 먼저 보일 사진과 영상."
           },
           "height": {
             "type": [
@@ -9696,6 +9701,7 @@
               "server_now",
               "utc_offset_minutes",
               "locale",
+              "version",
               "status"
             ],
             "properties": {
@@ -9724,6 +9730,10 @@
                 "type": "integer",
                 "format": "int32",
                 "description": "인스턴스 시간대의 현재 UTC 오프셋(분)."
+              },
+              "version": {
+                "type": "string",
+                "description": "서버 버전. 액자 페이지와 다르면 페이지가 스스로 새로 고침."
               }
             }
           }

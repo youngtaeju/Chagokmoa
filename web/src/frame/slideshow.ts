@@ -3,6 +3,7 @@ import type { FramePhoto, FramePhotos, FrameSettings } from '@/api/types'
 import {
   Backoff,
   clipUrl,
+  field,
   getPhotos,
   imageUrl,
   NotConnected,
@@ -65,6 +66,30 @@ function scopeKey(s: FrameSettings): string {
 function without(photos: FramePhoto[], gone: FramePhoto[]): FramePhoto[] {
   const ids = new Set(gone.map((p) => p.id))
   return photos.filter((p) => !ids.has(p.id))
+}
+
+// 화면에 그릴 때 없으면 멈추는 값만 확인.
+function isPhoto(item: unknown): item is FramePhoto {
+  const babies = field(item, 'babies')
+  return (
+    typeof field(item, 'id') === 'string' &&
+    typeof field(item, 'local_date') === 'string' &&
+    Array.isArray(babies) &&
+    babies.every((b) => typeof field(b, 'birth_date') === 'string')
+  )
+}
+
+// 저장해 둔 안 나온 사진. 범위가 다르거나 깨진 값은 빈 목록.
+function parseUnseen(saved: string | null, scope: string): FramePhoto[] {
+  if (saved === null) return []
+  try {
+    const body: unknown = JSON.parse(saved)
+    const items = field(body, 'items')
+    if (field(body, 'scope') !== scope || !Array.isArray(items)) return []
+    return items.filter(isPhoto)
+  } catch {
+    return []
+  }
 }
 
 // 사진 대표 색을 어둡게. #rrggbb 가 아니면 빈 값(CSS 기본 검정).
@@ -275,7 +300,9 @@ export class Slideshow {
   private clockTimer: Timer
 
   // 앞으로 보일 사진. 짝짓기는 꺼낼 때 계산해 화면 방향이 바뀌어도 맞음.
+  // 바꿀 때는 setQueue 로.
   private queue: FramePhoto[] = []
+  private restored = false
   // 보여 준 사진, 오래된 것부터. 다음 사진을 못 받는 동안 브라우저 캐시로 되풀이.
   private seen: FramePhoto[] = []
   private history: FramePhoto[][] = []
@@ -463,8 +490,43 @@ export class Slideshow {
     this.probeAt = 0
   }
 
+  // 아직 안 나온 새 사진이나 추억. 되돌아가기로 큐에 다시 들어온 사진은 제외.
+  // 예전에 바퀴 사진으로 나온 것이 추억으로 다시 올 수 있어 ID 가 아니라 항목으로 비교.
+  private isUnseen(photo: FramePhoto): boolean {
+    return (photo.fresh || photo.memory !== null) && !this.seen.includes(photo)
+  }
+
+  // 서버가 다시 주지 않는 사진(새 사진, 추억)은 새로 고침이나 정전 뒤에도 이어지게 저장.
+  // 기기 저장소가 닳지 않게 달라졌을 때만.
+  private setQueue(queue: FramePhoto[]): void {
+    this.queue = queue
+    const { store } = this.opts
+    const items = queue.filter((p) => this.isUnseen(p))
+    const saved = store.get('cgm-frame-unseen')
+    if (items.length === 0) {
+      if (saved !== null) store.remove('cgm-frame-unseen')
+      return
+    }
+    const value = JSON.stringify({ scope: scopeKey(this.settings), items })
+    if (value !== saved) store.set('cgm-frame-unseen', value)
+  }
+
+  // 첫 사진을 띄울 때 한 번. 밤에 켜지면 아침이라 추억도 그날 기준.
+  private restore(): void {
+    if (this.restored) return
+    this.restored = true
+    const { clock, store } = this.opts
+    const today = clock.localDate()
+    this.setQueue(
+      parseUnseen(
+        store.get('cgm-frame-unseen'),
+        scopeKey(this.settings),
+      ).filter((p) => p.fresh || isMemoryToday(p, today)),
+    )
+  }
+
   private forget(): void {
-    this.queue = []
+    this.setQueue([])
     this.seen = []
     this.history = []
     this.current = null
@@ -498,6 +560,7 @@ export class Slideshow {
   // 다음 슬라이드로. 큐의 사진이 안 열리면 보여 준 사진으로, 그것도 안 되면 현재 화면 유지.
   private async advance(): Promise<void> {
     if (this.turn) return
+    this.restore()
     clearTimeout(this.slideTimer)
     const turn = (this.turn = {})
     let shown: FramePhoto[] = []
@@ -556,7 +619,7 @@ export class Slideshow {
 
   // 큐의 사진이 열림. 끊겼다 돌아온 것이면 미뤄 둔 묶음 요청도 바로.
   private dequeue(done: FramePhoto[]): void {
-    this.queue = without(this.queue, done)
+    this.setQueue(without(this.queue, done))
     this.slideRetry.reset()
     if (!this.failing) return
     this.failing = false
@@ -570,7 +633,7 @@ export class Slideshow {
       if (at === undefined) this.failedAt.set(p, this.requested)
       return at === undefined || this.answered <= at
     })
-    this.queue = [...without(this.queue, failed), ...keep]
+    this.setQueue([...without(this.queue, failed), ...keep])
     this.failing = true
     void this.refill()
   }
@@ -596,7 +659,7 @@ export class Slideshow {
     }
     this.history.pop()
     const current = this.current ?? []
-    this.queue = [...current, ...without(this.queue, current)]
+    this.setQueue([...current, ...without(this.queue, current)])
     this.reveal(shown)
   }
 
@@ -708,6 +771,7 @@ export class Slideshow {
     this.request = null
     this.batchRetry.reset()
     this.answered = order
+    // 안 나온 사진 저장이 먼저. 중간에 꺼지면 잃는 대신 다시 나오게.
     this.accept(batch, since !== null && batch.newest_at !== since)
     store.set('cgm-frame-since', batch.newest_at)
     if (memory) store.set('cgm-frame-memory-date', today)
@@ -740,12 +804,49 @@ export class Slideshow {
       this.refillAfter(EMPTY_RETRY_MS)
       return
     }
-    this.queue =
-      hasNew || this.failing
-        ? [...items, ...without(this.queue, items)]
-        : [...this.queue, ...without(items, this.queue)]
-    if (this.queue.length > MAX_QUEUE) this.queue.length = MAX_QUEUE
+    this.setQueue(this.trim(this.merge(items, hasNew)))
     // 실패 뒤에는 재시도 타이머가 이어받음. 여기서 바로 부르면 이미지만 실패할 때 쉼 없이 반복.
     if (!this.current && !this.failing) void this.advance()
+  }
+
+  // 새 사진이 있는 묶음은 안 나온 것 바로 뒤, 없으면 맨 뒤.
+  // 사진이 안 열리는 동안에는 새 묶음이 먼저.
+  private merge(items: FramePhoto[], hasNew: boolean): FramePhoto[] {
+    if (!hasNew && !this.failing) {
+      return [...this.queue, ...without(items, this.queue)]
+    }
+    const batch = items.map((p) => this.keepMarks(p))
+    const first = this.failing ? [] : this.queue.filter((p) => this.isUnseen(p))
+    return [
+      ...first,
+      ...without(batch, first),
+      ...without(this.queue, [...first, ...batch]),
+    ]
+  }
+
+  // 큐에 있던 새 사진이나 추억이 바퀴 사진으로 또 오면 큐의 것 그대로.
+  private keepMarks(photo: FramePhoto): FramePhoto {
+    const held = this.queue.find((p) => p.id === photo.id)
+    if (!held || (!held.fresh && !held.memory)) return photo
+    if (photo.fresh || photo.memory) {
+      return {
+        ...photo,
+        fresh: photo.fresh || held.fresh,
+        memory: photo.memory ?? held.memory,
+      }
+    }
+    // 서버가 다시 준 사진은 지워진 사진이 아님.
+    this.failedAt.delete(held)
+    return held
+  }
+
+  // 바퀴 사진부터 뒤에서 버리고, 그래도 넘치면 뒤에서 자름.
+  private trim(queue: FramePhoto[]): FramePhoto[] {
+    let extra = queue.length - MAX_QUEUE
+    return queue
+      .reverse()
+      .filter((p) => this.isUnseen(p) || extra-- <= 0)
+      .reverse()
+      .slice(0, MAX_QUEUE)
   }
 }

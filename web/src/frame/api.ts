@@ -37,7 +37,7 @@ export class Backoff {
   }
 }
 
-function field(body: unknown, key: string): unknown {
+export function field(body: unknown, key: string): unknown {
   return typeof body === 'object' && body !== null
     ? (body as Record<string, unknown>)[key]
     : undefined

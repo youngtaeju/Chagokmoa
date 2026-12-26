@@ -1,4 +1,9 @@
-type Key = 'cgm-frame-since' | 'cgm-frame-memory-date' | 'cgm-frame-reload-date'
+type Key =
+  | 'cgm-frame-since'
+  | 'cgm-frame-memory-date'
+  | 'cgm-frame-unseen'
+  | 'cgm-frame-reload-date'
+  | 'cgm-frame-reload-version'
 
 // localStorage. 막혀 있으면 페이지가 떠 있는 동안만 메모리에 보관.
 export class FrameStore {

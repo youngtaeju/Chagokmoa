@@ -105,6 +105,10 @@ class FrameApp {
     this.clock.sync(state.server_now, state.utc_offset_minutes)
     this.locale = state.locale
     document.documentElement.lang = state.locale
+    // 곧 사라질 페이지가 사진을 받아 가지 않게 먼저. 코드 화면에서 막 연결됐으면 사진부터.
+    if (this.screen !== 'code' && this.reloadForVersion(state.version)) {
+      return ACTIVE_POLL_MS
+    }
     this.showPhotos(state.settings)
     this.reloadDaily(state.settings)
     return ACTIVE_POLL_MS
@@ -185,7 +189,21 @@ class FrameApp {
     if (!this.abort.signal.aborted) this.showConnecting()
   }
 
-  // 하루 한 번 새 버전 반영과 메모리 정리. 떠 있는 동안 그 시각을 지났고 방금 서버에 닿았을 때만.
+  // 서버가 이 페이지와 다른 버전이면 새로 고침. 연결 직후 5분은 미룸.
+  // 옛 페이지가 다시 열려도 반복되지 않게 버전마다 한 시간에 한 번.
+  private reloadForVersion(version: string): boolean {
+    if (version === __APP_VERSION__) return false
+    if (performance.now() < this.previewUntil) return false
+    const hour = Math.floor(this.clock.localMinutes() / 60)
+    const mark = `${version} ${this.clock.localDate()} ${String(hour)}`
+    if (this.store.get('cgm-frame-reload-version') === mark) return false
+    // 남기지 못하면 반복될 수 있어 새로 고침 안 함.
+    if (!this.store.set('cgm-frame-reload-version', mark)) return false
+    this.reload()
+    return true
+  }
+
+  // 하루 한 번 메모리 정리와 버전이 같은 재배포 반영. 떠 있는 동안 그 시각을 지났고 방금 서버에 닿았을 때만.
   private reloadDaily(settings: FrameSettings): void {
     const now =
       Date.parse(this.clock.localDate()) / 60_000 + this.clock.localMinutes()

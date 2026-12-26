@@ -27,6 +27,7 @@ use crate::{
     request::{Json, Path, Query},
     settings,
     state::AppState,
+    update,
     users::Role,
 };
 
@@ -68,6 +69,8 @@ pub enum FrameState {
         utc_offset_minutes: i32,
         /// 인스턴스 기본 언어.
         locale: String,
+        /// 서버 버전. 액자 페이지와 다르면 페이지가 스스로 새로 고침.
+        version: String,
     },
 }
 
@@ -183,6 +186,7 @@ async fn frame_state(
                 server_now,
                 utc_offset_minutes,
                 locale: instance.default_locale,
+                version: update::CURRENT.to_string(),
             }),
         ));
     }

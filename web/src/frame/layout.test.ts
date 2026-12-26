@@ -20,6 +20,7 @@ function photo(
     scene: id,
     blurhash: null,
     clip: null,
+    fresh: false,
   }
 }
 const land = (id: string, memory = false) => photo(id, 400, 300, memory)

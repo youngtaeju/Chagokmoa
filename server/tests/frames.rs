@@ -105,6 +105,7 @@ async fn pairing_flow(pool: PgPool) {
     let state: Value = device.get("/api/frame/state").await.json();
     assert_eq!(state["status"], "pending");
     assert_eq!(state["code"], code);
+    assert!(state.get("version").is_none());
 
     let res = approve(&owner, &code, "  할머니 댁 ").await;
     res.assert_status(StatusCode::CREATED);
@@ -126,6 +127,7 @@ async fn pairing_flow(pool: PgPool) {
     assert_eq!(state["utc_offset_minutes"], 540);
     assert_eq!(state["locale"], "ko");
     assert!(state["server_now"].is_string());
+    assert_eq!(state["version"], env!("CARGO_PKG_VERSION"));
     // 쿠키 재발급으로 수명 연장.
     assert_eq!(
         res.cookie(COOKIE).max_age().map(|d| d.whole_days()),
