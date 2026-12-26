@@ -2072,6 +2072,8 @@ export interface components {
              */
             clip: number | null;
             dominant_color: string | null;
+            /** @description 새로 올라와 먼저 보일 사진과 영상. */
+            fresh: boolean;
             /** Format: int32 */
             height: number | null;
             /** Format: uuid */

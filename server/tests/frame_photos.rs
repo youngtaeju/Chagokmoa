@@ -285,6 +285,17 @@ fn ids(body: &Value) -> Vec<String> {
         .collect()
 }
 
+/// 새 사진과 새 영상으로 표시된 항목.
+fn fresh_ids(body: &Value) -> Vec<String> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["fresh"].as_bool().unwrap())
+        .map(|i| i["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
 fn id_set(body: &Value) -> HashSet<String> {
     ids(body).into_iter().collect()
 }
@@ -402,6 +413,7 @@ async fn new_photos_first(pool: PgPool) {
         &new.iter().map(|u| u.to_string()).collect::<Vec<_>>()[..]
     );
     assert_eq!(got.len(), 7);
+    assert_eq!(fresh_ids(&body), got[..3]);
     let newest: DateTime<Utc> = body["newest_at"].as_str().unwrap().parse().unwrap();
     assert_eq!(newest, base + Duration::microseconds(3_000_369));
 
@@ -411,6 +423,7 @@ async fn new_photos_first(pool: PgPool) {
         .await;
     assert_eq!(again["newest_at"], body["newest_at"]);
     assert_eq!(ids(&again).len(), 7);
+    assert!(fresh_ids(&again).is_empty());
 }
 
 #[sqlx::test]
@@ -1227,6 +1240,7 @@ async fn no_private_fields(pool: PgPool) {
             "caption",
             "clip",
             "dominant_color",
+            "fresh",
             "height",
             "id",
             "local_date",
@@ -1564,14 +1578,17 @@ async fn new_videos_come_first_once(pool: PgPool) {
         fresh.push(fx.video().await);
     }
     // 올린 순서대로. 개수 제한에 걸린 영상은 다음 묶음에서.
-    let first = videos(&fx.photos("").await);
+    let body = fx.photos("").await;
+    let first = videos(&body);
     let first: Vec<String> = first.into_iter().map(|(_, id)| id).collect();
     let expected: Vec<String> = fresh.iter().map(|id| id.to_string()).collect();
     assert_eq!(first, expected[..3]);
+    assert_eq!(fresh_ids(&body), first);
     let body = fx.photos("").await;
     let second = videos(&body);
     assert_eq!(second.len(), 3);
     assert_eq!(second[0], (0, expected[3].clone()));
+    assert_eq!(fresh_ids(&body), expected[3..]);
 
     // 껐다 켜면 그 전 영상은 새 영상 아님.
     let since = |pool: PgPool| async move {
@@ -1609,6 +1626,7 @@ async fn memory_day_includes_its_videos(pool: PgPool) {
         assert_eq!(ids(&body).len(), 2);
         assert!(!memory_of(&body, photo).is_null());
         assert_eq!(memory_of(&body, video), memory_of(&body, photo));
+        assert!(fresh_ids(&body).is_empty());
         true
     })
     .await;

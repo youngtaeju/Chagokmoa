@@ -388,6 +388,37 @@ describe('startFrame', () => {
       expect(reload).toHaveBeenCalledTimes(2)
     })
 
+    it('new_photos_left_at_the_night_reload_come_first_in_the_morning', async () => {
+      photos = () =>
+        json(200, {
+          items: [
+            ...photoList('new', 20).map((p) => ({ ...p, fresh: true })),
+            ...photoList('a', 10),
+          ],
+          newest_at: '2026-12-19T02:00:00Z',
+        })
+      at('2026-12-19T12:58:00Z')
+      await start()
+      at('2026-12-19T12:59:30Z')
+      await seconds(60)
+      expect(shownIds(root)).toEqual(['new3'])
+      at('2026-12-19T13:00:30Z')
+      await seconds(60)
+      expect(reload).toHaveBeenCalledTimes(1)
+
+      stop()
+      photos = () =>
+        json(200, {
+          items: photoList('b', 30),
+          newest_at: '2026-12-19T02:00:00Z',
+        })
+      await start()
+      expect(root.querySelector('.stage')).toHaveProperty('hidden', true)
+      at('2026-12-19T22:00:30Z')
+      await seconds(60)
+      expect(shownIds(root)).toEqual(['new4'])
+    })
+
     it('opening_after_the_moment_does_not_reload', async () => {
       at('2026-12-19T13:05:00Z')
       await start()

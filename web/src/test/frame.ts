@@ -18,6 +18,7 @@ export function framePhoto(
     scene: id,
     blurhash: null,
     clip: null,
+    fresh: false,
     ...over,
   }
 }

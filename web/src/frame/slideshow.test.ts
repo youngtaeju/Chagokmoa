@@ -703,11 +703,13 @@ describe('Slideshow', () => {
       const set = vi
         .spyOn(Storage.prototype, 'setItem')
         .mockImplementation(blocked)
-      respond = () => batch({ items: photoList('a', 4) })
+      respond = () =>
+        batch({ items: photoList('a', 4).map((p) => ({ ...p, fresh: true })) })
       await start()
       await seconds(30)
       expect(requests[1]?.get('since')).toBe(NEWEST)
       expect(requests[1]?.has('memory')).toBe(false)
+      expect(shownIds(show.el)).toEqual(['a2'])
       get.mockRestore()
       set.mockRestore()
     })
@@ -730,6 +732,295 @@ describe('Slideshow', () => {
       respond = notConnected
       await start()
       expect(onNotConnected).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('unseen photos after restart', () => {
+    const UNSEEN = 'cgm-frame-unseen'
+    const memory = { kind: 'years', n: 1 } as const
+    const fresh = (count: number) =>
+      photoList('new', count).map((p) => ({ ...p, fresh: true }))
+    const memories = (count: number) =>
+      photoList('mem', count).map((p) => ({
+        ...p,
+        memory,
+        local_date: '2025-12-19',
+      }))
+    const savedIds = () => {
+      const saved = localStorage.getItem(UNSEEN)
+      if (saved === null) return null
+      return (JSON.parse(saved) as { items: FramePhoto[] }).items.map(
+        (p) => p.id,
+      )
+    }
+    // 새로 고침이나 정전 뒤. 서버는 이미 준 새 사진과 추억을 다시 주지 않음.
+    async function restart(over: Partial<FrameSettings> = {}) {
+      show.stop()
+      respond = () => batch({ items: photoList('b', 30) })
+      await start(over)
+    }
+    async function shownFor(slides: number) {
+      const shown: string[] = []
+      for (let i = 0; i < slides; i++) {
+        shown.push(...shownIds(show.el))
+        await seconds(30)
+      }
+      return shown
+    }
+
+    it('continues_with_the_rest_and_never_repeats_shown_ones', async () => {
+      respond = () => batch({ items: [...fresh(6), ...photoList('a', 20)] })
+      await start()
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['new2'])
+      await restart()
+      expect(await shownFor(6)).toEqual([
+        'new3',
+        'new4',
+        'new5',
+        'new6',
+        'b1',
+        'b2',
+      ])
+      expect(savedIds()).toBeNull()
+    })
+
+    it('restored_photos_do_not_ask_early', async () => {
+      respond = () => batch({ items: fresh(10) })
+      await start()
+      const asked = requests.length
+      await restart()
+      expect(requests).toHaveLength(asked)
+      await seconds(30 * 4)
+      expect(requests).toHaveLength(asked)
+      await seconds(30)
+      expect(requests).toHaveLength(asked + 1)
+    })
+
+    it('is_saved_before_the_server_stops_sending_them', async () => {
+      const set = vi.spyOn(Storage.prototype, 'setItem')
+      respond = () => batch({ items: [...fresh(2), ...photoList('a', 20)] })
+      await start()
+      const keys = set.mock.calls.map(([key]) => key)
+      set.mockRestore()
+      expect(keys[0]).toBe(UNSEEN)
+      expect(keys).toContain('cgm-frame-since')
+      expect(keys).toContain('cgm-frame-memory-date')
+    })
+
+    it('is_written_only_when_the_list_changes', async () => {
+      respond = () => batch({ items: [...fresh(2), ...photoList('a', 20)] })
+      await start()
+      await seconds(30)
+      expect(savedIds()).toBeNull()
+      const set = vi.spyOn(Storage.prototype, 'setItem')
+      const remove = vi.spyOn(Storage.prototype, 'removeItem')
+      await seconds(30 * 10)
+      expect(shownIds(show.el)).toEqual(['a10'])
+      expect(set).not.toHaveBeenCalled()
+      expect(remove).not.toHaveBeenCalled()
+      set.mockRestore()
+      remove.mockRestore()
+    })
+
+    it('memories_stay_for_the_same_day', async () => {
+      respond = () => batch({ items: [...memories(6), ...photoList('a', 9)] })
+      await start()
+      await restart()
+      expect(shownIds(show.el)).toEqual(['mem2'])
+      expect(text('.memory')).toBe('1년 전 오늘')
+    })
+
+    it('memories_are_dropped_the_next_day_but_fresh_ones_stay', async () => {
+      respond = () =>
+        batch({
+          items: [
+            ...memories(5),
+            framePhoto('both', {
+              memory,
+              local_date: '2025-12-19',
+              fresh: true,
+            }),
+            ...photoList('a', 9),
+          ],
+        })
+      await start()
+      clock.sync('2026-12-19T22:00:00Z', 540)
+      await restart()
+      expect(shownIds(show.el)).toEqual(['both'])
+      expect(text('.memory')).toBe('')
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['b1'])
+    })
+
+    it('starting_at_night_judges_memories_in_the_morning', async () => {
+      respond = () =>
+        batch({ items: [...memories(5), ...fresh(5), ...photoList('a', 9)] })
+      await start()
+      clock.sync('2026-12-19T14:00:00Z', 540)
+      await restart({ night_enabled: true })
+      expect(stageHidden()).toBe(true)
+      expect(savedIds()).toHaveLength(9)
+      clock.sync('2026-12-19T22:00:00Z', 540)
+      show.unreachable()
+      await flush()
+      expect(shownIds(show.el)).toEqual(['new1'])
+    })
+
+    it('other_scope_drops_them', async () => {
+      respond = () => batch({ items: [...fresh(6), ...photoList('a', 9)] })
+      await start()
+      await restart({ scope: 'album', album_id: 'x' })
+      expect(shownIds(show.el)).toEqual(['b1'])
+      expect(savedIds()).toBeNull()
+    })
+
+    it('scope_change_while_running_clears_them', async () => {
+      respond = () => batch({ items: [...fresh(6), ...photoList('a', 9)] })
+      await start()
+      expect(savedIds()).toHaveLength(5)
+      respond = () => json(503, {})
+      show.update(frameSettings({ scope: 'album', album_id: 'x' }), 'ko')
+      expect(savedIds()).toBeNull()
+    })
+
+    const scope = JSON.stringify(['all', null, [], false])
+    it.each([
+      ['not_json', '{"scope":'],
+      ['null', 'null'],
+      ['no_items', JSON.stringify({ scope })],
+      ['broken_items', JSON.stringify({ scope, items: [null, 1, {}] })],
+      [
+        'old_shape',
+        JSON.stringify({ scope, items: [{ id: 'x', fresh: true }] }),
+      ],
+      [
+        'broken_babies',
+        JSON.stringify({
+          scope,
+          items: [{ ...framePhoto('x'), fresh: true, babies: [{}] }],
+        }),
+      ],
+    ])('broken_value_is_ignored_%s', async (_name, value) => {
+      localStorage.setItem(UNSEEN, value)
+      await start()
+      expect(shownIds(show.el)).toEqual(['a1'])
+      expect(savedIds()).toBeNull()
+    })
+
+    it('rest_goes_before_a_batch_with_newer_photos', async () => {
+      respond = () =>
+        batch({ items: [...fresh(2), ...memories(1), ...photoList('a', 2)] })
+      await start()
+      // 남은 새 사진이 바퀴 사진으로 또 옴
+      respond = (q) =>
+        q.get('since') === NEWEST
+          ? batch({
+              items: [
+                framePhoto('late', { fresh: true }),
+                framePhoto('b1'),
+                framePhoto('mem1'),
+                framePhoto('a2'),
+                ...photoList('c', 9),
+              ],
+              newest_at: '2026-12-19T03:30:00Z',
+            })
+          : batch({ items: photoList('d', 30) })
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['new2'])
+      expect(savedIds()).toEqual(['mem1', 'late'])
+      await seconds(30)
+      expect(text('.memory')).toBe('1년 전 오늘')
+      expect(await shownFor(5)).toEqual(['mem1', 'late', 'b1', 'a2', 'c1'])
+    })
+
+    it('repeated_as_ordinary_while_images_fail_stays_saved', async () => {
+      respond = () => batch({ items: [...fresh(6), ...photoList('a', 9)] })
+      await start()
+      decode.set(() => Promise.reject(new Error()))
+      respond = () =>
+        batch({ items: [...photoList('b', 5), ...photoList('new', 6)] })
+      await seconds(30)
+      // 안 열리는 사진보다 새 묶음이 먼저
+      expect(savedIds()?.sort()).toEqual([
+        'new2',
+        'new3',
+        'new4',
+        'new5',
+        'new6',
+      ])
+      decode.set(() => Promise.resolve())
+      await seconds(5)
+      expect(shownIds(show.el)).toEqual(['b1'])
+      await seconds(600)
+      expect(savedIds()).toBeNull()
+    })
+
+    it('going_back_does_not_save_shown_photos_again', async () => {
+      respond = () => batch({ items: [...fresh(6), ...photoList('a', 9)] })
+      await start()
+      await tap('right')
+      await tap('right')
+      await tap('left')
+      await tap('left')
+      expect(shownIds(show.el)).toEqual(['new1'])
+      expect(savedIds()).toEqual(['new4', 'new5', 'new6'])
+      await tap('right')
+      expect(shownIds(show.el)).toEqual(['new2'])
+      await tap('right')
+      expect(shownIds(show.el)).toEqual(['new3'])
+      expect(savedIds()).toEqual(['new4', 'new5', 'new6'])
+    })
+
+    it('memory_shown_earlier_as_ordinary_is_still_saved', async () => {
+      respond = () =>
+        batch({ items: [...photoList('mem', 2), ...photoList('a', 9)] })
+      await start()
+      respond = () => batch({ items: [...memories(2), ...photoList('b', 9)] })
+      await seconds(30 * 7)
+      expect(requests).toHaveLength(2)
+      expect(savedIds()).toEqual(['mem1', 'mem2'])
+    })
+
+    it('ordinary_photos_are_cut_first_when_the_queue_is_full', async () => {
+      respond = () => batch({ items: [...fresh(20), ...photoList('a', 10)] })
+      await start()
+      decode.set(() => Promise.reject(new Error()))
+      let n = 0
+      respond = () => batch({ items: photoList(`b${String(n++)}-`, 30) })
+      await seconds(600)
+      expect(n).toBeGreaterThan(5)
+      expect(savedIds()).toHaveLength(19)
+    })
+
+    it('saved_photos_are_bounded', async () => {
+      await start()
+      decode.set(() => Promise.reject(new Error()))
+      let n = 0
+      respond = () =>
+        batch({
+          items: photoList(`n${String(n++)}-`, 30).map((p) => ({
+            ...p,
+            fresh: true,
+          })),
+        })
+      await seconds(600)
+      expect(n).toBeGreaterThan(5)
+      expect(savedIds()?.length).toBeGreaterThan(90)
+      expect(savedIds()?.length).toBeLessThanOrEqual(100)
+    })
+
+    it('photos_deleted_meanwhile_give_way', async () => {
+      respond = () => batch({ items: [...fresh(8), ...photoList('a', 9)] })
+      await start()
+      decode.set((src) =>
+        src.includes('/new') ? Promise.reject(new Error()) : Promise.resolve(),
+      )
+      await restart()
+      await seconds(60)
+      expect(shownIds(show.el)[0]).toMatch(/^b/)
+      await seconds(3600)
+      expect(savedIds()).toBeNull()
     })
   })
 

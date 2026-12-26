@@ -9492,7 +9492,8 @@
           "blurhash",
           "babies",
           "memory",
-          "clip"
+          "clip",
+          "fresh"
         ],
         "properties": {
           "babies": {
@@ -9528,6 +9529,10 @@
               "string",
               "null"
             ]
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "새로 올라와 먼저 보일 사진과 영상."
           },
           "height": {
             "type": [

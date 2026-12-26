@@ -76,6 +76,8 @@ pub struct FramePhoto {
     /// 영상이면 이번에 재생할 짧은 영상 번호(1부터). 사진은 `null`.
     #[schema(required = true)]
     pub clip: Option<i32>,
+    /// 새로 올라와 먼저 보일 사진과 영상.
+    pub fresh: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -140,6 +142,7 @@ impl From<Row> for FramePhoto {
                 .collect(),
             memory: r.months_ago.map(FrameMemory::from_months),
             clip: r.clip,
+            fresh: false,
         }
     }
 }
@@ -246,6 +249,9 @@ async fn pick(
     // 사진 ID 가 아니라 장면 ID.
     let mut chosen: Vec<Uuid> = fresh.iter().map(|p| p.scene).collect();
     let mut items = fresh;
+    for p in &mut items {
+        p.fresh = true;
+    }
 
     let mut memory_day = None;
     let room = limit - (items.len() + videos.len()) as i64;
@@ -307,6 +313,9 @@ async fn pick(
 
     let mut found = scene_photos(&mut tx, &tz, &s, AssetKind::Video, &videos).await?;
     found.sort_by_key(|v| videos.iter().position(|id| *id == v.id));
+    for v in &mut found {
+        v.fresh = new_videos.contains(&v.id);
+    }
     if let Some((day, label)) = memory_day {
         for v in found.iter_mut().filter(|v| v.local_date == day) {
             v.memory = label;
