@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: 태그와 server/Cargo.toml 버전 일치 검사
+      - name: 태그와 서버, 웹 버전 일치 검사
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -37,6 +37,12 @@ jobs:
           crate="$(sed -n 's/^version = "\(.*\)"$/\1/p' server/Cargo.toml | head -n1)"
           if [ "${TAG#v}" != "$crate" ]; then
             echo "태그($TAG)와 server/Cargo.toml 버전($crate)이 다릅니다." >&2
+            exit 1
+          fi
+          # 액자 화면은 웹과 서버 버전이 다르면 새로 고침 반복.
+          web="$(jq -r .version web/package.json)"
+          if [ "${TAG#v}" != "$web" ]; then
+            echo "태그($TAG)와 web/package.json 버전($web)이 다릅니다." >&2
             exit 1
           fi
       - uses: docker/setup-buildx-action@v4
