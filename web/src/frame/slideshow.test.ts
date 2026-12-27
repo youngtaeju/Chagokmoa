@@ -982,6 +982,66 @@ describe('Slideshow', () => {
       expect(savedIds()).toEqual(['mem1', 'mem2'])
     })
 
+    it('queued_photo_that_returns_as_a_memory_keeps_its_place_and_label', async () => {
+      respond = () =>
+        batch({
+          items: [
+            ...photoList('a', 2),
+            framePhoto('mem1'),
+            framePhoto('mem2', { fresh: true }),
+            framePhoto('a3'),
+          ],
+        })
+      localStorage.setItem('cgm-frame-memory-date', '2026-12-19')
+      await start()
+      expect(requests[0]?.has('memory')).toBe(false)
+      // 자정이 지나 추억 요청. 새 사진은 없음
+      clock.sync('2026-12-19T15:00:00Z', 540)
+      respond = (q) =>
+        batch({
+          items: q.has('memory')
+            ? [
+                ...memories(3).map((p) => ({ ...p, local_date: '2025-12-20' })),
+                ...photoList('b', 9),
+              ]
+            : photoList('c', 30),
+        })
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['a2'])
+      expect(savedIds()).toEqual(['mem1', 'mem2', 'mem3'])
+      const saved = JSON.parse(localStorage.getItem(UNSEEN) ?? '') as {
+        items: FramePhoto[]
+      }
+      expect(saved.items.map((p) => p.fresh)).toEqual([false, true, false])
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['mem1'])
+      expect(text('.memory')).toBe('1년 전 오늘')
+      expect(await shownFor(4)).toEqual(['mem1', 'mem2', 'a3', 'mem3'])
+    })
+
+    it('photo_that_becomes_a_memory_while_failing_to_open_stays_saved', async () => {
+      let late: (r: Response) => void = () => undefined
+      respond = (q) =>
+        q.has('since')
+          ? new Promise((r) => (late = r))
+          : batch({ items: [framePhoto('a1'), framePhoto('mem1')] })
+      await start()
+      let fail: (e: Error) => void = () => undefined
+      decode.set(() => new Promise((_, reject) => (fail = reject)))
+      await seconds(30)
+      respond = () => json(503, {})
+      late(batch({ items: memories(1) }))
+      await flush()
+      expect(savedIds()).toEqual(['mem1'])
+      fail(new Error())
+      await flush()
+      expect(savedIds()).toEqual(['mem1'])
+      decode.set(() => Promise.resolve())
+      await seconds(5)
+      expect(shownIds(show.el)).toEqual(['mem1'])
+      expect(text('.memory')).toBe('1년 전 오늘')
+    })
+
     it('ordinary_photos_are_cut_first_when_the_queue_is_full', async () => {
       respond = () => batch({ items: [...fresh(20), ...photoList('a', 10)] })
       await start()
@@ -1021,6 +1081,201 @@ describe('Slideshow', () => {
       expect(shownIds(show.el)[0]).toMatch(/^b/)
       await seconds(3600)
       expect(savedIds()).toBeNull()
+    })
+
+    describe('that fail to open', () => {
+      const tall = { width: 300, height: 400 }
+      const tries = (id: string) =>
+        decode.calls.filter((src) => src.includes(`/${id}/`)).length
+      // 새 사진과 추억은 첫 응답에만.
+      function first(items: FramePhoto[]) {
+        let n = 0
+        respond = () =>
+          batch({
+            items: n++ === 0 ? items : photoList(`c${String(n)}-`, 20),
+          })
+      }
+      // 처음 몇 번만 안 열리는 사진.
+      function failing(times: Record<string, number>) {
+        decode.set((src) => {
+          const id = Object.keys(times).find((k) => src.includes(`/${k}/`))
+          return id !== undefined && tries(id) <= (times[id] ?? 0)
+            ? Promise.reject(new Error())
+            : Promise.resolve()
+        })
+      }
+
+      it.each([
+        ['new2', () => fresh(3)],
+        ['mem2', () => memories(3)],
+      ])('%s_opens_at_the_next_turn', async (id, unseen) => {
+        const [before, , after] = unseen()
+        first([...unseen(), ...photoList('a', 20)])
+        failing({ [id]: 1 })
+        await start()
+        await seconds(30)
+        expect(shownIds(show.el)).toEqual([after?.id])
+        expect(savedIds()).toEqual([id])
+        await seconds(30)
+        expect(await shownFor(2)).toEqual([id, 'a1'])
+        expect(before && tries(before.id)).toBe(1)
+        expect(tries(id)).toBe(2)
+        expect(savedIds()).toBeNull()
+      })
+
+      it('are_dropped_after_the_second_failure', async () => {
+        first([...fresh(3), ...photoList('a', 20)])
+        failing({ new2: Infinity })
+        await start()
+        expect(await shownFor(4)).toEqual(['new1', 'new3', 'a1', 'a2'])
+        expect(savedIds()).toBeNull()
+        await seconds(3600)
+        expect(tries('new2')).toBe(2)
+      })
+
+      it('are_dropped_even_if_every_batch_repeats_them_as_ordinary', async () => {
+        let n = 0
+        respond = () => {
+          n++
+          return batch({
+            items: [
+              framePhoto(`n${String(n)}`, { fresh: true }),
+              framePhoto('new1', { fresh: n === 1 }),
+              framePhoto('a1'),
+            ],
+            newest_at: `2026-12-19T03:00:00.${String(n).padStart(6, '0')}Z`,
+          })
+        }
+        failing({ new1: Infinity })
+        await start()
+        await seconds(3600)
+        expect(n).toBeGreaterThan(100)
+        expect(tries('new1')).toBe(2)
+      })
+
+      it('ordinary_photos_are_dropped_after_one_failure', async () => {
+        failing({ a2: 1 })
+        await start()
+        expect(await shownFor(4)).toEqual(['a1', 'a3', 'a4', 'a5'])
+        expect(tries('a2')).toBe(1)
+      })
+
+      it('shown_photos_put_back_by_going_back_are_dropped_at_once', async () => {
+        first([...fresh(3), ...photoList('a', 20)])
+        await start()
+        await tap('right')
+        await tap('left')
+        failing({ new2: Infinity })
+        await tap('right')
+        expect(shownIds(show.el)).toEqual(['new3'])
+        await tap('right')
+        expect(shownIds(show.el)).toEqual(['a1'])
+        expect(tries('new2')).toBe(2)
+      })
+
+      it('one_of_a_pair_joins_the_next_one', async () => {
+        first([
+          ...fresh(4).map((p) => ({ ...p, ...tall })),
+          ...photoList('a', 20),
+        ])
+        failing({ new1: 1 })
+        await start()
+        expect(shownIds(show.el)).toEqual(['new2'])
+        expect(savedIds()).toEqual(['new1', 'new3', 'new4'])
+        await seconds(30)
+        expect(shownIds(show.el)).toEqual(['new1', 'new3'])
+        await seconds(30)
+        expect(shownIds(show.el)).toEqual(['new4'])
+      })
+
+      it('one_of_a_pair_is_dropped_after_the_second_failure', async () => {
+        first([
+          ...fresh(4).map((p) => ({ ...p, ...tall })),
+          ...photoList('a', 20),
+        ])
+        failing({ new1: Infinity })
+        await start()
+        expect(await shownFor(4)).toEqual(['new2', 'new3', 'new4', 'a1'])
+        expect(tries('new1')).toBe(2)
+      })
+
+      it('continue_after_restart', async () => {
+        first([...fresh(4), ...photoList('a', 20)])
+        failing({ new2: 1 })
+        await start()
+        await seconds(30)
+        expect(shownIds(show.el)).toEqual(['new3'])
+        await restart()
+        expect(await shownFor(3)).toEqual(['new2', 'new4', 'b1'])
+      })
+
+      it('five_in_a_row_all_come_back', async () => {
+        first([...fresh(8), ...photoList('a', 20)])
+        failing({ new2: 1, new3: 1, new4: 1, new5: 1, new6: 1 })
+        await start()
+        await seconds(30)
+        // 하나뿐인 지난 사진이 지금 화면이라 그대로
+        expect(shownIds(show.el)).toEqual(['new1'])
+        expect(savedIds()).toHaveLength(7)
+        await seconds(5)
+        const shown = await shownFor(60)
+        for (const { id } of fresh(8).slice(1)) {
+          expect(shown.filter((s) => s === id)).toHaveLength(1)
+        }
+        expect(savedIds()).toBeNull()
+      })
+
+      it('stay_while_nothing_opens_if_the_server_still_has_them', async () => {
+        respond = () => batch({ items: fresh(6) })
+        await start()
+        decode.set(() => Promise.reject(new Error()))
+        // 묶음마다 순서가 달라 맨 앞 사진도 바뀜
+        let n = 0
+        respond = () => {
+          const at = 1 + (n++ % 5)
+          const items = photoList('new', 6)
+          return batch({ items: [...items.slice(at), ...items.slice(0, at)] })
+        }
+        await seconds(1200)
+        expect(tries('new2')).toBeGreaterThan(2)
+        expect(savedIds()).toHaveLength(5)
+      })
+
+      it('several_deleted_ones_never_ask_forever', async () => {
+        const dead = (id: string) => framePhoto(id, { fresh: true })
+        first([
+          framePhoto('first'),
+          ...['d1', 'd2', 'd3', 'd4'].map(dead),
+          framePhoto('a1'),
+          dead('d5'),
+          ...photoList('b', 20),
+        ])
+        const ids = ['d1', 'd2', 'd3', 'd4', 'd5']
+        failing(Object.fromEntries(ids.map((id) => [id, Infinity])))
+        await start()
+        await seconds(3600)
+        for (const id of ids) expect(tries(id)).toBeLessThanOrEqual(3)
+        expect(savedIds()).toBeNull()
+      })
+
+      it('one_that_never_loads_delays_two_turns_only', async () => {
+        first([...fresh(2), ...photoList('a', 20)])
+        decode.set((src) =>
+          src.includes('/new2/')
+            ? new Promise(() => undefined)
+            : Promise.resolve(),
+        )
+        await start()
+        await seconds(59)
+        expect(shownIds(show.el)).toEqual(['new1'])
+        await seconds(1)
+        expect(shownIds(show.el)).toEqual(['a1'])
+        await seconds(59)
+        expect(shownIds(show.el)).toEqual(['a1'])
+        await seconds(1)
+        expect(await shownFor(3)).toEqual(['a2', 'a3', 'a4'])
+        expect(tries('new2')).toBe(2)
+      })
     })
   })
 

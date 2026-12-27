@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { afterEach } from 'vitest'
+import { afterAll, afterEach } from 'vitest'
 import { setNetworkDown } from '@/api/client'
 import { takeUnmatchedRequests } from './fetch'
 import { installIntersectionObserver } from './intersection'
@@ -11,6 +11,13 @@ afterEach(() => {
   if (unmatched.length > 0) {
     throw new Error(`mockFetch 미등록 요청:\n${unmatched.join('\n')}`)
   }
+})
+
+// sonner 는 닫힌 토스트를 200ms(TIME_BEFORE_UNMOUNT) 뒤 setState 로 제거. 언마운트 뒤에도 타이머 잔존.
+// jsdom 해제 뒤 실행되면 window 오류라 해제 전 소진. 가짜 타이머를 켠 파일도 있어 원래 setTimeout 사용.
+const realSetTimeout = globalThis.setTimeout
+afterAll(async () => {
+  await new Promise((resolve) => realSetTimeout(resolve, 250))
 })
 
 // jsdom 은 matchMedia 미구현.

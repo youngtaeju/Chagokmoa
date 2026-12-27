@@ -570,7 +570,7 @@ export class Slideshow {
       const tried = await this.pick(() => this.queue, limit, turn)
       if (this.turn !== turn) return
       shown = tried.shown
-      if (shown.length > 0) this.dequeue([...tried.failed, ...shown])
+      if (shown.length > 0) this.dequeue(shown, tried.failed)
       else if (tried.failed.length > 0) {
         this.requeue(tried.failed)
         delay = this.backOff()
@@ -618,8 +618,14 @@ export class Slideshow {
   }
 
   // 큐의 사진이 열림. 끊겼다 돌아온 것이면 미뤄 둔 묶음 요청도 바로.
-  private dequeue(done: FramePhoto[]): void {
-    this.setQueue(without(this.queue, done))
+  // 안 열린 사진은 제외. 서버가 다시 주지 않는 사진만 제자리에서 다음 차례에 한 번 더.
+  private dequeue(shown: FramePhoto[], failed: FramePhoto[]): void {
+    const ids = new Set(failed.map((p) => p.id))
+    const retry = this.queue.filter(
+      (p) => ids.has(p.id) && this.isUnseen(p) && !this.failedAt.has(p),
+    )
+    for (const p of retry) this.failedAt.set(p, this.requested)
+    this.setQueue(without(this.queue, [...shown, ...without(failed, retry)]))
     this.slideRetry.reset()
     if (!this.failing) return
     this.failing = false
@@ -627,12 +633,15 @@ export class Slideshow {
   }
 
   // 새 사진이 사라지지 않게 맨 뒤로. 지워진 사진만 제외.
+  // 여는 사이 묶음이 도착해 추억으로 바뀌었으면 큐의 것으로.
   private requeue(failed: FramePhoto[]): void {
-    const keep = failed.filter((p) => {
-      const at = this.failedAt.get(p)
-      if (at === undefined) this.failedAt.set(p, this.requested)
-      return at === undefined || this.answered <= at
-    })
+    const keep = failed
+      .map((p) => this.queue.find((q) => q.id === p.id) ?? p)
+      .filter((p) => {
+        const at = this.failedAt.get(p)
+        if (at === undefined) this.failedAt.set(p, this.requested)
+        return at === undefined || this.answered <= at
+      })
     this.setQueue([...without(this.queue, failed), ...keep])
     this.failing = true
     void this.refill()
@@ -810,10 +819,17 @@ export class Slideshow {
   }
 
   // 새 사진이 있는 묶음은 안 나온 것 바로 뒤, 없으면 맨 뒤.
+  // 맨 뒤로 갈 때 큐에 이미 있는 사진은 제자리. 추억으로 왔으면 추억 쪽으로 교체.
   // 사진이 안 열리는 동안에는 새 묶음이 먼저.
   private merge(items: FramePhoto[], hasNew: boolean): FramePhoto[] {
     if (!hasNew && !this.failing) {
-      return [...this.queue, ...without(items, this.queue)]
+      const memories = items
+        .filter((p) => p.memory !== null)
+        .map((p) => this.keepMarks(p))
+      return [
+        ...this.queue.map((p) => memories.find((m) => m.id === p.id) ?? p),
+        ...without(items, this.queue),
+      ]
     }
     const batch = items.map((p) => this.keepMarks(p))
     const first = this.failing ? [] : this.queue.filter((p) => this.isUnseen(p))
@@ -835,8 +851,9 @@ export class Slideshow {
         memory: photo.memory ?? held.memory,
       }
     }
-    // 서버가 다시 준 사진은 지워진 사진이 아님.
-    this.failedAt.delete(held)
+    // 모두 안 열리는 동안 서버가 다시 준 사진은 지워진 사진이 아님.
+    // 그 사진만 안 열릴 때는 두 번째 실패에 빠지게 기록 유지.
+    if (this.failing) this.failedAt.delete(held)
     return held
   }
 
