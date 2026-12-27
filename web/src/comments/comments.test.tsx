@@ -233,6 +233,68 @@ describe('comments', () => {
     expect(box(sheet)).toHaveValue('')
   })
 
+  // 고치는 동안 쓰던 새 댓글과 고른 멘션 유지. 숨긴 입력칸은 낭독, Tab 순서에서 제외.
+  it('edit_keeps_new_comment_draft', async () => {
+    let items = [commentFixture('c1', { body: '안녕' })]
+    let posted: unknown
+    const { user, sheet } = await openSheet({
+      comments: () => items,
+      extra: {
+        'PATCH /api/comments/c1': () => {
+          items = [commentFixture('c1', { body: '안녕!' })]
+          return json(200, items[0])
+        },
+        'POST /api/assets/a/comments': async (req) => {
+          posted = await req.json()
+          return json(201, commentFixture('c2'))
+        },
+      },
+    })
+    async function edit() {
+      const [item] = await within(sheet).findAllByRole('listitem')
+      if (!item) throw new Error('항목 없음')
+      const menu = await itemMenu(user, item)
+      await user.click(
+        within(menu).getByRole('menuitem', { name: ko.comments.edit }),
+      )
+    }
+    await user.type(box(sheet), '@할')
+    await user.keyboard('{Enter}')
+    await user.type(box(sheet), '보세요')
+    expect(box(sheet)).toHaveValue('@할머니 보세요')
+
+    // 취소.
+    await edit()
+    expect(box(sheet)).toHaveValue('안녕')
+    expect(box(sheet)).toHaveFocus()
+    const cancel = within(sheet).getByRole('button', {
+      name: ko.common.cancel,
+    })
+    const save = within(sheet).getByRole('button', { name: ko.common.save })
+    await user.tab({ shift: true })
+    expect(cancel).toHaveFocus()
+    await user.tab()
+    await user.tab()
+    expect(save).toHaveFocus()
+    await user.click(cancel)
+    expect(box(sheet)).toHaveValue('@할머니 보세요')
+
+    // 저장.
+    await edit()
+    await user.type(box(sheet), '!')
+    await user.click(
+      within(sheet).getByRole('button', { name: ko.common.save }),
+    )
+    expect(await within(sheet).findByText('안녕!')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(box(sheet)).toHaveValue('@할머니 보세요')
+    })
+    await user.click(postButton(sheet))
+    await waitFor(() => {
+      expect(posted).toEqual({ body: `<@${GRANDMA}> 보세요` })
+    })
+  })
+
   it('unchanged_edit_sends_nothing', async () => {
     const { user, sheet } = await openSheet({
       comments: () => [commentFixture('c1', { body: `<@${GRANDMA}> 안녕` })],
