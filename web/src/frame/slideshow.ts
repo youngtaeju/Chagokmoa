@@ -633,12 +633,15 @@ export class Slideshow {
   }
 
   // 새 사진이 사라지지 않게 맨 뒤로. 지워진 사진만 제외.
+  // 여는 사이 묶음이 도착해 추억으로 바뀌었으면 큐의 것으로.
   private requeue(failed: FramePhoto[]): void {
-    const keep = failed.filter((p) => {
-      const at = this.failedAt.get(p)
-      if (at === undefined) this.failedAt.set(p, this.requested)
-      return at === undefined || this.answered <= at
-    })
+    const keep = failed
+      .map((p) => this.queue.find((q) => q.id === p.id) ?? p)
+      .filter((p) => {
+        const at = this.failedAt.get(p)
+        if (at === undefined) this.failedAt.set(p, this.requested)
+        return at === undefined || this.answered <= at
+      })
     this.setQueue([...without(this.queue, failed), ...keep])
     this.failing = true
     void this.refill()
@@ -816,10 +819,17 @@ export class Slideshow {
   }
 
   // 새 사진이 있는 묶음은 안 나온 것 바로 뒤, 없으면 맨 뒤.
+  // 맨 뒤로 갈 때 큐에 이미 있는 사진은 제자리. 추억으로 왔으면 추억 쪽으로 교체.
   // 사진이 안 열리는 동안에는 새 묶음이 먼저.
   private merge(items: FramePhoto[], hasNew: boolean): FramePhoto[] {
     if (!hasNew && !this.failing) {
-      return [...this.queue, ...without(items, this.queue)]
+      const memories = items
+        .filter((p) => p.memory !== null)
+        .map((p) => this.keepMarks(p))
+      return [
+        ...this.queue.map((p) => memories.find((m) => m.id === p.id) ?? p),
+        ...without(items, this.queue),
+      ]
     }
     const batch = items.map((p) => this.keepMarks(p))
     const first = this.failing ? [] : this.queue.filter((p) => this.isUnseen(p))

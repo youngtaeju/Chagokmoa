@@ -982,6 +982,66 @@ describe('Slideshow', () => {
       expect(savedIds()).toEqual(['mem1', 'mem2'])
     })
 
+    it('queued_photo_that_returns_as_a_memory_keeps_its_place_and_label', async () => {
+      respond = () =>
+        batch({
+          items: [
+            ...photoList('a', 2),
+            framePhoto('mem1'),
+            framePhoto('mem2', { fresh: true }),
+            framePhoto('a3'),
+          ],
+        })
+      localStorage.setItem('cgm-frame-memory-date', '2026-12-19')
+      await start()
+      expect(requests[0]?.has('memory')).toBe(false)
+      // 자정이 지나 추억 요청. 새 사진은 없음
+      clock.sync('2026-12-19T15:00:00Z', 540)
+      respond = (q) =>
+        batch({
+          items: q.has('memory')
+            ? [
+                ...memories(3).map((p) => ({ ...p, local_date: '2025-12-20' })),
+                ...photoList('b', 9),
+              ]
+            : photoList('c', 30),
+        })
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['a2'])
+      expect(savedIds()).toEqual(['mem1', 'mem2', 'mem3'])
+      const saved = JSON.parse(localStorage.getItem(UNSEEN) ?? '') as {
+        items: FramePhoto[]
+      }
+      expect(saved.items.map((p) => p.fresh)).toEqual([false, true, false])
+      await seconds(30)
+      expect(shownIds(show.el)).toEqual(['mem1'])
+      expect(text('.memory')).toBe('1년 전 오늘')
+      expect(await shownFor(4)).toEqual(['mem1', 'mem2', 'a3', 'mem3'])
+    })
+
+    it('photo_that_becomes_a_memory_while_failing_to_open_stays_saved', async () => {
+      let late: (r: Response) => void = () => undefined
+      respond = (q) =>
+        q.has('since')
+          ? new Promise((r) => (late = r))
+          : batch({ items: [framePhoto('a1'), framePhoto('mem1')] })
+      await start()
+      let fail: (e: Error) => void = () => undefined
+      decode.set(() => new Promise((_, reject) => (fail = reject)))
+      await seconds(30)
+      respond = () => json(503, {})
+      late(batch({ items: memories(1) }))
+      await flush()
+      expect(savedIds()).toEqual(['mem1'])
+      fail(new Error())
+      await flush()
+      expect(savedIds()).toEqual(['mem1'])
+      decode.set(() => Promise.resolve())
+      await seconds(5)
+      expect(shownIds(show.el)).toEqual(['mem1'])
+      expect(text('.memory')).toBe('1년 전 오늘')
+    })
+
     it('ordinary_photos_are_cut_first_when_the_queue_is_full', async () => {
       respond = () => batch({ items: [...fresh(20), ...photoList('a', 10)] })
       await start()
