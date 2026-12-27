@@ -1,5 +1,6 @@
 import {
   MutationCache,
+  onlineManager,
   QueryCache,
   QueryClient,
   queryOptions,
@@ -23,7 +24,7 @@ export const meQuery = queryOptions({
     try {
       return (await call(api.GET('/api/auth/me'))).user
     } catch (e) {
-      // 비로그인 상태는 에러가 아님. 세션 만료 포함이라 이전 사용자 오프라인 캐시·업로드 목록 삭제.
+      // 비로그인 상태는 에러가 아님. 세션 만료 포함이라 이전 사용자 오프라인 캐시, 업로드 목록 삭제.
       if (e instanceof ApiError && e.status === 401) {
         clearUploads()
         clearOfflineCaches()
@@ -51,13 +52,15 @@ export async function loadMe(
   qc: QueryClient,
 ): Promise<User | null | undefined> {
   try {
-    // 화면의 관찰자(networkMode online)가 오프라인에서 일시정지한 조회는
+    // 화면의 관찰자(networkMode offlineFirst)가 오프라인에서 시작한 조회는 한 번 실패하면 일시정지.
     // qc.query 가 그대로 이어받아 온라인 복귀까지 대기. 먼저 취소.
-    if (qc.getQueryState(meQueryKey)?.fetchStatus === 'paused') {
+    if (
+      !onlineManager.isOnline() ||
+      qc.getQueryState(meQueryKey)?.fetchStatus === 'paused'
+    ) {
       await qc.cancelQueries({ queryKey: meQueryKey })
     }
-    // 오프라인에서 이동마다 재시도 대기 방지. 브라우저 오프라인 상태여도
-    // 일시정지 없이 바로 실패(networkMode 기본값 online 은 온라인 복귀까지 대기).
+    // 재시도 없이 바로 실패. 오프라인에서 이동마다 대기 방지.
     return await qc.query({ ...meQuery, retry: false, networkMode: 'always' })
   } catch {
     return undefined
@@ -80,7 +83,7 @@ export function hasRole(user: User | null | undefined, min: Role): boolean {
   return user != null && roleRank[user.role] >= roleRank[min]
 }
 
-// 로그인·가입·초대 수락 성공 공용.
+// 로그인, 가입, 초대 수락 성공 공용.
 export function setSignedIn(qc: QueryClient, user: User): void {
   qc.setQueryData(meQueryKey, user)
   applyUserLocale(user.locale)
@@ -101,7 +104,7 @@ export function clearPreviousUserData(qc: QueryClient, keepKey: string): void {
   qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keepKey })
 }
 
-// 강제·직접 로그아웃 공용. 이전 사용자 데이터·업로드 큐 제거 후 비로그인 확정.
+// 강제, 직접 로그아웃 공용. 이전 사용자 데이터와 업로드 큐 제거 후 비로그인 확정.
 function setSignedOut(qc: QueryClient): void {
   clearUploads()
   clearOfflineCaches()
@@ -124,6 +127,9 @@ export function createQueryClient(onLogout: () => void): QueryClient {
     }),
     defaultOptions: {
       queries: {
+        // 브라우저 오프라인이어도 한 번은 요청. 서비스 워커가 저장된 응답으로 답함.
+        // 없으면 멈췄다가 재연결 때 이어감.
+        networkMode: 'offlineFirst',
         // 4xx 는 재시도해도 같은 결과.
         retry: (count, e) =>
           count < 2 &&

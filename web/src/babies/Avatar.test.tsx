@@ -58,17 +58,23 @@ describe('Avatar', () => {
     expect(img).toHaveStyle({ width: '192px', left: '-48px' })
   })
 
-  // 크기 조회 일시정지(오프라인)·실패 → 빈 원 대신 가운데 자르기.
+  // 크기 조회 일시정지(오프라인)나 실패 → 빈 원 대신 가운데 자르기.
   it('size_unavailable_falls_back_to_center', async () => {
     const crop = { x: 0.25, y: 0.1, size: 0.5 }
     onlineManager.setOnline(false)
     try {
-      mockFetch({})
+      mockFetch({
+        [`GET /api/assets/${AVATAR}`]: () => {
+          throw new TypeError('Failed to fetch')
+        },
+      })
       const offline = renderAvatar({
         baby: babyFixture({ avatar_asset_id: AVATAR, avatar_crop: crop }),
         size: 72,
       })
-      expect(offline.querySelector('img')).toHaveClass('object-cover')
+      await waitFor(() => {
+        expect(offline.querySelector('img')).toHaveClass('object-cover')
+      })
     } finally {
       onlineManager.setOnline(true)
     }

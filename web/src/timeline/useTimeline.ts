@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  onlineManager,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -82,7 +83,7 @@ export function useTimeline(
     getNextPageParam: (p) => p.next_cursor ?? undefined,
     // 필터 전환 중 이전 목록 유지.
     placeholderData: keepPreviousData,
-    // 뷰어 왕복·탭 전환마다 받은 페이지 전체 재조회 방지. 변경은 ['assets'] 무효화로 반영.
+    // 뷰어 왕복, 탭 전환마다 받은 페이지 전체 재조회 방지. 변경은 ['assets'] 무효화로 반영.
     staleTime: 60_000,
     refetchOnMount,
     enabled,
@@ -103,7 +104,7 @@ export function useTimeline(
   }
 }
 
-// 처리 결과 필드만 교체. 촬영 시각 변경(날짜 묶음·순서)은 호출 측이 목록 재조회.
+// 처리 결과 필드만 교체. 촬영 시각 변경(날짜 묶음, 순서)은 호출 측이 목록 재조회.
 function applyProcessed(qc: QueryClient, a: Asset): void {
   const merge = <T extends AssetSummary>(s: T): T =>
     s.id !== a.id
@@ -174,17 +175,18 @@ export function useProcessingPoll(item: AssetSummary, visible: boolean): void {
       // 새로 받은 응답만 반영. 캐시의 옛 응답으로 목록을 되돌리지 않음.
       if (a.status !== 'processing') {
         applyProcessed(qc, a)
-        // 처리 중 촬영 시각은 파일 수정 시각 등. EXIF·영상 메타로 바뀌면 다른 날로 이동.
+        // 처리 중 촬영 시각은 파일 수정 시각 등. EXIF, 영상 메타로 바뀌면 다른 날로 이동.
         if (a.taken_at !== item.taken_at) scheduleListRefetch(qc)
       }
       return a
     },
     enabled: visible,
-    // 휴지통 이동 등 4xx 는 반복해도 같은 결과.
+    // 휴지통 이동 등 4xx, 오프라인(저장본)은 반복해도 같은 결과. 재연결 때 재개.
     refetchInterval: (q) =>
-      q.state.error instanceof ApiError &&
-      q.state.error.status >= 400 &&
-      q.state.error.status < 500
+      !onlineManager.isOnline() ||
+      (q.state.error instanceof ApiError &&
+        q.state.error.status >= 400 &&
+        q.state.error.status < 500)
         ? false
         : 5000,
   })

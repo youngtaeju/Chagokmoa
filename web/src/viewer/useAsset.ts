@@ -1,9 +1,14 @@
-import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query'
+import {
+  onlineManager,
+  queryOptions,
+  useQuery,
+  type QueryClient,
+} from '@tanstack/react-query'
 import { api, call } from '@/api/client'
 import type { Asset } from '@/api/types'
 import { assetKey } from '@/timeline/useTimeline'
 
-// 타일 폴링·아바타 크기 공용 key.
+// 타일 폴링, 아바타 크기 공용 key.
 export function assetQuery(id: string) {
   return queryOptions({
     queryKey: assetKey(id),
@@ -12,12 +17,14 @@ export function assetQuery(id: string) {
   })
 }
 
-// 처리 중이면 3초 간격 조회.
+// 처리 중이면 3초 간격 조회. 오프라인이면 저장본만 되풀이되어 중단, 재연결 때 재개.
 export function useAsset(id: string) {
   return useQuery({
     ...assetQuery(id),
     refetchInterval: (q) =>
-      q.state.data?.status === 'processing' ? 3000 : false,
+      onlineManager.isOnline() && q.state.data?.status === 'processing'
+        ? 3000
+        : false,
   })
 }
 

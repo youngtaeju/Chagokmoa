@@ -1,5 +1,6 @@
-import { screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { focusManager, onlineManager } from '@tanstack/react-query'
+import { act, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { meQueryKey } from '@/auth/session'
 import { initI18n } from '@/i18n'
 import ko from '@/locales/ko.json'
@@ -14,6 +15,11 @@ import { renderApp } from '@/test/router'
 
 beforeEach(() => {
   initI18n('ko')
+})
+
+afterEach(() => {
+  onlineManager.setOnline(true)
+  focusManager.setFocused(undefined)
 })
 
 const raw = 'Rz3_x-9QzT'
@@ -48,6 +54,36 @@ describe('PasswordResetPage', () => {
       await screen.findByRole('heading', { name: '아빠님의 새 비밀번호' }),
     ).toBeInTheDocument()
     expect(screen.getByText('아이디: dad')).toBeInTheDocument()
+  })
+
+  // 재시도 없는 조회라 오프라인에서 창으로 돌아오면 바로 실패.
+  it('offline_refetch_keeps_form', async () => {
+    let calls = 0
+    let offline = false
+    mockFetch(
+      routes(false, {
+        [`GET /api/password-resets/${raw}/preview`]: () => {
+          calls += 1
+          if (offline) throw new TypeError('Failed to fetch')
+          return json(200, preview)
+        },
+      }),
+    )
+    const { user, queryClient } = renderApp(`/reset/${raw}`)
+    const password = await screen.findByLabelText(ko.auth.password)
+    await user.type(password, 'password123')
+    offline = true
+    act(() => {
+      onlineManager.setOnline(false)
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => {
+      expect(calls).toBe(2)
+      expect(queryClient.isFetching()).toBe(0)
+    })
+    expect(screen.getByLabelText(ko.auth.password)).toBe(password)
+    expect(password).toHaveValue('password123')
   })
 
   it('mismatch_blocks_request', async () => {

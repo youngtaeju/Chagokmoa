@@ -16,7 +16,7 @@ import {
 } from './src/pwa/cachePlugins.ts'
 
 // ~icons/* → React 컴포넌트. 기본 jsx 컴파일러의 svgr 의존성 회피, 빌드 시점 iconify 데이터만 사용.
-// 라벨(aria-label·aria-labelledby) 없으면 장식용(aria-hidden), 있으면 role="img". props 가 우선.
+// 라벨(aria-label, aria-labelledby) 없으면 장식용(aria-hidden), 있으면 role="img". props 가 우선.
 const reactIcon: CustomCompiler = {
   extension: 'js',
   compiler: (svg) => {
@@ -96,7 +96,7 @@ export default defineConfig({
       workbox: {
         // 푸시 이벤트 처리(public/push-sw.js).
         importScripts: ['push-sw.js'],
-        // 앱 셸: 기본 globPatterns(js·css·html) + includeAssets + 매니페스트 아이콘.
+        // 앱 셸: 기본 globPatterns(js, css, html) + includeAssets + 매니페스트 아이콘.
         // 글꼴 서브셋(약 90개, 3 MB)은 precache 제외. 쓰는 글자 범위만 cgm-fonts 런타임 캐시.
         // 액자 페이지 전용 파일(frame.html, frame-sw.js, assets/frame-*)은 웹앱 precache 제외.
         // 액자는 자체 서비스 워커(public/frame-sw.js).
@@ -111,7 +111,8 @@ export default defineConfig({
         // 규칙 없는 요청은 네트워크 그대로. cgm-api, cgm-derivatives 는 로그아웃 시 삭제(auth/session.ts).
         runtimeCaching: [
           {
-            // 네트워크 우선. 응답이 있으면 상태 그대로(401 포함), 실패·지연 시에만 캐시.
+            // 네트워크 우선. 응답이 있으면 상태 그대로(401 포함), 요청이 실패할 때만 캐시.
+            // 시간 제한(networkTimeoutSeconds) 없음. 느린 응답은 끝까지 대기.
             urlPattern: isOfflineApi,
             handler: 'NetworkFirst',
             options: {
