@@ -163,6 +163,21 @@ async fn failure_keeps_previous(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn failure_retries_in_an_hour(pool: PgPool) {
+    const DAY: Duration = Duration::from_secs(24 * 3600);
+    let app = media_app(&pool, Role::Owner).await;
+    let (fake, url) = fake_github().await;
+    let state = pointed(&app.state, &url);
+    assert_eq!(update::check_and_wait(&state).await, DAY);
+
+    fake.reply(StatusCode::BAD_GATEWAY, json!({}));
+    assert_eq!(
+        update::check_and_wait(&state).await,
+        Duration::from_secs(3600)
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn disabled_sends_nothing(pool: PgPool) {
     let app = media_app(&pool, Role::Owner).await;
     let (fake, url) = fake_github().await;

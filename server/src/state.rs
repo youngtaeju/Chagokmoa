@@ -7,9 +7,11 @@ use sqlx::PgPool;
 use tokio::sync::{Notify, OnceCell};
 
 use crate::{
+    auth::throttle::LoginThrottle,
     backup::run::DbSteps,
     config::Config,
     error::AppResult,
+    jobs::worker::FAILURE_RECORD_INTERVAL,
     mail::MAIL_TIMEOUT,
     media::locks::DerivativeLocks,
     push::vapid::{self, Vapid},
@@ -30,6 +32,8 @@ pub struct AppState {
     pub mail_timeout: Duration,
     /// 작업 enqueue 커밋 후 `notify_one`. 대기 중 워커 즉시 깨움.
     pub jobs_wake: Arc<Notify>,
+    /// 처리 실패 기록 재시도 간격. 기본 `FAILURE_RECORD_INTERVAL`, 테스트에서 단축.
+    pub failure_record_interval: Duration,
     /// 첫 사용 시 로드 또는 생성. 기동 시 `vapid()` 1회 호출.
     pub vapid: Arc<OnceCell<Vapid>>,
     /// 푸시 잡 enqueue 커밋 후 `notify_one`. 푸시 워커 전용.
@@ -44,6 +48,8 @@ pub struct AppState {
     pub update_latest: Arc<RwLock<Option<Latest>>>,
     /// 새 버전 확인을 켤 때 즉시 조회.
     pub update_wake: Arc<Notify>,
+    /// 아이디별 연속 로그인 실패. 메모리만, 재시작 시 초기화.
+    pub login_throttle: Arc<LoginThrottle>,
 }
 
 impl AppState {
@@ -56,6 +62,7 @@ impl AppState {
             upload_idle_timeout: UPLOAD_IDLE_TIMEOUT,
             mail_timeout: MAIL_TIMEOUT,
             jobs_wake: Arc::new(Notify::new()),
+            failure_record_interval: FAILURE_RECORD_INTERVAL,
             vapid: Arc::new(OnceCell::new()),
             push_wake: Arc::new(Notify::new()),
             push_endpoint_check: true,
@@ -63,6 +70,7 @@ impl AppState {
             update_url: update::RELEASES_URL.to_owned(),
             update_latest: Arc::default(),
             update_wake: Arc::new(Notify::new()),
+            login_throttle: Arc::default(),
         }
     }
 

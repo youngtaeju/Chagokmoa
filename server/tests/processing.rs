@@ -487,12 +487,87 @@ async fn spawned_workers_process_and_stop(pool: PgPool) {
     }
 }
 
+/// 자산 실패 기록이 처음 `times` 번 DB 에러. 시퀀스는 롤백되지 않아 시도 횟수 집계 겸용.
+async fn break_failure_record(pool: &PgPool, times: i64) {
+    sqlx::raw_sql(&format!(
+        "CREATE SEQUENCE record_attempts;
+         CREATE FUNCTION break_record() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           IF nextval('record_attempts') <= {times} THEN RAISE EXCEPTION 'db down'; END IF;
+           RETURN NEW;
+         END $$;
+         CREATE TRIGGER break_record BEFORE UPDATE ON assets FOR EACH ROW
+           WHEN (NEW.status = 'failed') EXECUTE FUNCTION break_record();"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn failure_record_retries_after_db_error(pool: PgPool) {
+    let mut app = media_app(&pool, Role::Guardian).await;
+    app.state.failure_record_interval = Duration::from_millis(1);
+    let id = ingest(&app, &corrupt_jpeg(), "a.jpg", json!({})).await;
+    break_failure_record(&pool, 2).await;
+
+    let ran = worker::run_next(&app.state).await;
+
+    assert_eq!(asset(&app, id).await.status, AssetStatus::Failed);
+    assert_eq!(job_rows(&pool).await[0].status, "failed");
+    assert!(ran.unwrap());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn failure_record_gives_up(pool: PgPool) {
+    let mut app = media_app(&pool, Role::Guardian).await;
+    app.state.failure_record_interval = Duration::from_millis(1);
+    ingest(&app, &corrupt_jpeg(), "a.jpg", json!({})).await;
+    break_failure_record(&pool, 1000).await;
+
+    assert!(worker::run_next(&app.state).await.is_err());
+
+    // 첫 시도 1회 + 재시도 12회
+    let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM record_attempts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(attempts, 13);
+}
+
+/// 완료 기록만 실패한 경우 자산은 이미 `ready` 라 고착 없음. 남은 작업 행은 재기동 때 정리.
+#[sqlx::test(migrations = "./migrations")]
+async fn finish_error_keeps_asset_ready(pool: PgPool) {
+    let app = media_app(&pool, Role::Guardian).await;
+    let id = ingest(&app, &fixture("plain.png"), "a.png", json!({})).await;
+    sqlx::raw_sql(
+        "CREATE FUNCTION break_finish() RETURNS trigger LANGUAGE plpgsql AS
+           $$ BEGIN RAISE EXCEPTION 'db down'; END $$;
+         CREATE TRIGGER break_finish BEFORE DELETE ON jobs FOR EACH ROW
+           EXECUTE FUNCTION break_finish();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(worker::run_next(&app.state).await.is_err());
+    assert_eq!(asset(&app, id).await.status, AssetStatus::Ready);
+
+    sqlx::raw_sql("DROP TRIGGER break_finish ON jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(jobs::requeue_running(&pool).await.unwrap(), 1);
+    run_one(&app).await;
+    assert_eq!(asset(&app, id).await.status, AssetStatus::Ready);
+    assert!(job_rows(&pool).await.is_empty());
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn asset_vanishing_mid_failure_finishes_job(pool: PgPool) {
     let app = media_app(&pool, Role::Guardian).await;
     let id = ingest(&app, &corrupt_jpeg(), "a.jpg", json!({})).await;
 
-    // 미커밋 삭제로 행 잠금 보유. 워커는 조회·디코드 실패까지 진행 후 실패 기록 UPDATE 에서 대기.
+    // 미커밋 삭제로 행 잠금 보유. 워커는 조회, 디코드 실패까지 진행 후 실패 기록 UPDATE 에서 대기.
     let mut tx = pool.begin().await.unwrap();
     sqlx::query!("DELETE FROM assets WHERE id = $1", id)
         .execute(&mut *tx)

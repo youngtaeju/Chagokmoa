@@ -27,6 +27,8 @@ pub enum AppError {
     PayloadTooLarge(&'static str),
     #[error("unsupported media type: {0}")]
     UnsupportedMediaType(&'static str),
+    #[error("too many requests: {0}")]
+    TooManyRequests(&'static str),
     #[error("bad request: {key}")]
     BadRequest { key: &'static str, params: Value },
     #[error("database error: {0}")]
@@ -79,6 +81,7 @@ impl IntoResponse for AppError {
             AppError::UnsupportedMediaType(key) => {
                 (StatusCode::UNSUPPORTED_MEDIA_TYPE, key, json!({}))
             }
+            AppError::TooManyRequests(key) => (StatusCode::TOO_MANY_REQUESTS, key, json!({})),
             AppError::BadRequest { key, params } => (StatusCode::BAD_REQUEST, key, params),
             AppError::Db(e) => {
                 tracing::error!(error = %e, "database error");

@@ -5,6 +5,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use chagokmoa::{
+    assets,
     backup::{
         restic::Repo,
         restore::{self, Options, Prompt, RestoreError, Steps},
@@ -12,6 +13,7 @@ use chagokmoa::{
     },
     error::{AppError, AppResult},
     media::storage,
+    state::AppState,
     users::{self, NewUser, Role},
 };
 use futures_util::future::BoxFuture;
@@ -545,6 +547,53 @@ async fn restore_enqueues_regen(_: PgPoolOptions, conn: PgConnectOptions) {
         .await
         .unwrap();
     assert_eq!(runs, vec![done_run]);
+}
+
+/// 덤프 시점 `deleted_at` 그대로면 복구 직후 첫 정리에서 원본까지 삭제.
+#[sqlx::test]
+async fn restore_restarts_trash_retention(_: PgPoolOptions, conn: PgConnectOptions) {
+    let pool = cli_pool(&conn).await;
+    let fx = Fixture::new();
+    let user = Uuid::now_v7();
+    let (kept, trashed) = (Uuid::now_v7(), Uuid::now_v7());
+    let (kept_rel, trashed_rel) = ("originals/2026/01/kept.jpg", "originals/2026/01/old.jpg");
+    let sql = format!(
+        "{}
+         {}
+         INSERT INTO settings (key, value) VALUES ('trash_retention_days', '30');",
+        owner_and_photo(user, kept, kept_rel),
+        asset_sql(
+            trashed,
+            user,
+            trashed_rel,
+            "ready",
+            Some("2026-01-01T00:00:00Z")
+        ),
+    );
+    fx.snapshot(&sql, &[(kept_rel, b"kept"), (trashed_rel, b"old")])
+        .await;
+
+    restore::run(&pool, &fx.opts, steps(major_17), &mut answers(false))
+        .await
+        .unwrap();
+    let mut config = common::test_config();
+    config.data_dir = fx.data().to_path_buf();
+    let state = AppState::new(pool.clone(), config);
+    let purged = assets::trash::purge_expired(&state).await.unwrap();
+
+    assert_eq!(purged, 0);
+    assert!(fx.data().join(trashed_rel).exists());
+    let trash: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM assets WHERE deleted_at > now() - interval '1 hour'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(trash, vec![trashed]);
+    let normal: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM assets WHERE deleted_at IS NULL")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(normal, vec![kept]);
 }
 
 #[sqlx::test]

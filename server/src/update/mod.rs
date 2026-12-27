@@ -15,6 +15,8 @@ use crate::{settings::queries as instance, state::AppState};
 pub const RELEASES_URL: &str = "https://api.github.com/repos/youngtaeju/Chagokmoa/releases/latest";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const INTERVAL: Duration = Duration::from_secs(24 * 3600);
+/// 조회 실패 시. 기동 직후 네트워크가 늦게 붙어도 하루를 기다리지 않게.
+const RETRY_INTERVAL: Duration = Duration::from_secs(3600);
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 // 리다이렉트로 다른 호스트에 닿지 않게.
@@ -102,15 +104,24 @@ pub async fn check_once(state: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 기동 직후 1회, 이후 24시간마다 또는 `update_wake` 시. 종료 신호 시 반환.
+/// 1회 조회 뒤 다음 조회까지 대기 시간.
+pub async fn check_and_wait(state: &AppState) -> Duration {
+    match check_once(state).await {
+        Ok(()) => INTERVAL,
+        Err(err) => {
+            tracing::warn!(error = %err, "update check failed");
+            RETRY_INTERVAL
+        }
+    }
+}
+
+/// 기동 직후 1회, 이후 24시간마다(실패하면 1시간 뒤) 또는 `update_wake` 시. 종료 신호 시 반환.
 pub fn spawn(state: AppState, mut shutdown: watch::Receiver<bool>) -> JoinHandle<()> {
     tokio::spawn(async move {
         loop {
-            if let Err(err) = check_once(&state).await {
-                tracing::warn!(error = %err, "update check failed");
-            }
+            let wait = check_and_wait(&state).await;
             tokio::select! {
-                _ = tokio::time::sleep(INTERVAL) => {}
+                _ = tokio::time::sleep(wait) => {}
                 _ = state.update_wake.notified() => {}
                 // 송신측 드롭도 종료로 간주.
                 _ = shutdown.wait_for(|stop| *stop) => break,

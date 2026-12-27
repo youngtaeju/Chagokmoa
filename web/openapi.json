@@ -1960,6 +1960,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "같은 아이디 연속 10회 실패 뒤 1분(`auth.tooManyAttempts`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }

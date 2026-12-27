@@ -3,7 +3,9 @@ use crate::error::{AppError, AppResult};
 /// 지원 UI 언어.
 const LOCALES: &[&str] = &["ko", "en"];
 
-/// 가입·초대 수락 공용. 정규화(소문자) 사용자명 반환.
+pub const USERNAME_MAX_CHARS: usize = 32;
+
+/// 가입, 초대 수락 공용. 정규화(소문자) 사용자명 반환.
 pub fn validate_credentials(username: &str, password: &str) -> AppResult<String> {
     let username = validate_username(username)?;
     validate_password(password)?;
@@ -17,13 +19,13 @@ pub fn validate_username(username: &str) -> AppResult<String> {
     let valid_chars = username
         .chars()
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if !(3..=32).contains(&len) || !valid_chars {
+    if !(3..=USERNAME_MAX_CHARS).contains(&len) || !valid_chars {
         return Err(AppError::bad_request("auth.usernameInvalid"));
     }
     Ok(username)
 }
 
-/// 가입·초대 수락·비밀번호 변경 공용. 8자 이상.
+/// 가입, 초대 수락, 비밀번호 변경 공용. 8자 이상.
 pub fn validate_password(password: &str) -> AppResult<()> {
     if password.chars().count() < 8 {
         return Err(AppError::bad_request("auth.passwordTooShort"));

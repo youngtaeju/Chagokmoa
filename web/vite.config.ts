@@ -107,7 +107,7 @@ export default defineConfig({
           'assets/frame-*',
         ],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/s\//, /^\/frame$/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/s\//, /^\/frame\/?$/],
         // 규칙 없는 요청은 네트워크 그대로. cgm-api, cgm-derivatives 는 로그아웃 시 삭제(auth/session.ts).
         runtimeCaching: [
           {
