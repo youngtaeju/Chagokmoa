@@ -238,6 +238,7 @@ async fn main() -> anyhow::Result<()> {
             backup::restore::run(&pool, &opts, steps, &mut backup::restore::Terminal).await?;
             println!("restore complete. start the app: docker compose up -d");
             println!("thumbnails are regenerated in the background after the app starts");
+            println!("push notifications are off until each device turns them on again");
         }
         Cmd::Openapi => println!("{}", serde_json::to_string_pretty(&openapi())?),
     }

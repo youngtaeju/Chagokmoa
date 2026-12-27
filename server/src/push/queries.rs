@@ -62,6 +62,14 @@ pub async fn delete_by_session(exec: impl PgExecutor<'_>, session_id: Uuid) -> A
     Ok(())
 }
 
+/// 복구용. 모든 기기의 구독.
+pub async fn delete_all(exec: impl PgExecutor<'_>) -> AppResult<()> {
+    sqlx::query!("DELETE FROM push_subscriptions")
+        .execute(exec)
+        .await?;
+    Ok(())
+}
+
 /// 만료 응답(404/410) 정리용.
 pub async fn delete_by_endpoint(exec: impl PgExecutor<'_>, endpoint: &str) -> AppResult<()> {
     sqlx::query!(
