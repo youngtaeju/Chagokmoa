@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use axum::{
     Json as AxumJson,
     extract::State,
@@ -15,7 +17,7 @@ use super::{
     extract::{self, CurrentUser},
     password,
     session::{self, SessionInfo},
-    token, validate,
+    throttle, token, validate,
 };
 use crate::{
     error::{AppError, AppResult, ErrorBody},
@@ -24,7 +26,7 @@ use crate::{
     request::{Json, Path},
     settings,
     state::AppState,
-    users::{self, NewUser, Role, User},
+    users::{self, NewUser, Role, User, UserRecord},
 };
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -182,6 +184,7 @@ async fn status(State(state): State<AppState>) -> AppResult<AxumJson<StatusRespo
         (status = 200, description = "로그인, 세션 쿠키 발급", body = UserResponse),
         (status = 400, description = "본문 형식 오류", body = ErrorBody),
         (status = 401, description = "자격 증명 불일치 또는 비활성 사용자", body = ErrorBody),
+        (status = 429, description = "같은 아이디 연속 10회 실패 뒤 1분(`auth.tooManyAttempts`)", body = ErrorBody),
     )
 )]
 async fn login(
@@ -190,19 +193,23 @@ async fn login(
     jar: CookieJar,
     Json(req): Json<LoginRequest>,
 ) -> AppResult<(CookieJar, AxumJson<UserResponse>)> {
-    let record = users::queries::find_by_username(&state.pool, &req.username).await?;
-    // 비밀번호 없는 계정도 미존재 사용자와 같은 시간의 dummy 검증.
-    let password_ok = match record.as_ref().and_then(|r| r.password_hash.clone()) {
-        Some(hash) => password::verify_async(req.password, hash).await?,
-        None => {
-            password::verify_dummy_async(req.password).await?;
-            false
-        }
+    // 횟수 키와 조회에 같은 문자열 사용. DB 의 lower 는 다른 글자도 같게 봐서 원문 조회 시 한도 우회 가능.
+    let username = req.username.to_lowercase();
+    let throttle = &state.login_throttle;
+    let Some(attempt) = throttle.attempt(&username, Instant::now()) else {
+        return Err(AppError::TooManyRequests("auth.tooManyAttempts"));
     };
-
-    let Some(record) = record.filter(|_| password_ok) else {
+    let verified = verify_credentials(&state, &username, req.password)
+        .await
+        .inspect_err(|_| throttle.refund(&username))?;
+    let Some(record) = verified else {
+        if attempt == throttle::MAX_ATTEMPTS {
+            // Debug 형식. 줄바꿈으로 로그를 꾸미지 못하게.
+            tracing::warn!(?username, "login blocked after repeated failures");
+        }
         return Err(AppError::Unauthorized("auth.invalidCredentials"));
     };
+    throttle.clear(&username);
     // 비밀번호 일치 시에만 비활성 여부 응답. 틀린 시도에는 계정 상태 비공개.
     if record.user.disabled_at.is_some() {
         return Err(AppError::Unauthorized("auth.disabled"));
@@ -214,6 +221,23 @@ async fn login(
         jar.add(session::cookie(&state.config, raw)),
         AxumJson(UserResponse { user: record.user }),
     ))
+}
+
+/// 아이디와 비밀번호가 맞으면 사용자. 비밀번호 없는 계정도 미존재 사용자와 같은 시간의 dummy 검증.
+async fn verify_credentials(
+    state: &AppState,
+    username: &str,
+    password: String,
+) -> AppResult<Option<UserRecord>> {
+    let record = users::queries::find_by_username(&state.pool, username).await?;
+    let password_ok = match record.as_ref().and_then(|r| r.password_hash.clone()) {
+        Some(hash) => password::verify_async(password, hash).await?,
+        None => {
+            password::verify_dummy_async(password).await?;
+            false
+        }
+    };
+    Ok(record.filter(|_| password_ok))
 }
 
 #[utoipa::path(
@@ -229,7 +253,7 @@ async fn logout(
     headers: HeaderMap,
     jar: CookieJar,
 ) -> AppResult<(StatusCode, CookieJar)> {
-    // 만료·무효·비활성 사용자 세션도 쿠키 제거 위해 `CurrentUser` 미사용.
+    // 만료, 무효, 비활성 사용자 세션도 쿠키 제거 위해 `CurrentUser` 미사용.
     if let Some((raw, _)) = extract::credentials(&headers)
         && let Some(found) = session::find_by_raw(&state.pool, &raw).await?
     {

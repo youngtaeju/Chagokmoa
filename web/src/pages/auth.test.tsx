@@ -136,6 +136,25 @@ describe('login', () => {
     expect(router.state.location.href).toBe('/login')
   })
 
+  it('login_blocked_shows_wait_message', async () => {
+    mockFetch({
+      ...authRoutes({ me: null }),
+      'POST /api/auth/login': () => apiError(429, 'auth.tooManyAttempts'),
+    })
+    const { router, user } = renderApp('/login')
+
+    await user.type(await screen.findByLabelText(ko.auth.username), 'mom')
+    await user.type(screen.getByLabelText(ko.auth.password), 'pw123456')
+    await user.click(screen.getByRole('button', { name: ko.auth.login.submit }))
+
+    expect(
+      await screen.findByText(
+        '로그인에 여러 번 실패했어요. 1분 뒤에 다시 시도해 주세요.',
+      ),
+    ).toBeInTheDocument()
+    expect(router.state.location.href).toBe('/login')
+  })
+
   it('logged_in_user_leaves_login', async () => {
     mockFetch(authRoutes({ me: userFixture('family') }))
     const { router } = renderApp('/login')

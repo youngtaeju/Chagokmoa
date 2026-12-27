@@ -419,6 +419,7 @@
       "required": "로그인이 필요해요.",
       "sessionNotFound": "세션을 찾을 수 없어요.",
       "signupClosed": "지금은 가입할 수 없어요. 초대 링크가 필요해요.",
+      "tooManyAttempts": "로그인에 여러 번 실패했어요. 1분 뒤에 다시 시도해 주세요.",
       "usernameInvalid": "아이디 형식이 올바르지 않아요.",
       "usernameTaken": "이미 사용 중인 아이디예요."
     },

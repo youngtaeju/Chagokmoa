@@ -419,6 +419,7 @@
       "required": "Please sign in.",
       "sessionNotFound": "The session could not be found.",
       "signupClosed": "Sign-up is closed. You need an invite link.",
+      "tooManyAttempts": "Too many failed sign-in attempts. Try again in 1 minute.",
       "usernameInvalid": "The username format is not valid.",
       "usernameTaken": "This username is already taken."
     },

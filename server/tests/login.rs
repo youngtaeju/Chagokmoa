@@ -2,13 +2,14 @@ mod common;
 
 use axum::http::{HeaderValue, StatusCode};
 use axum_extra::extract::cookie::{Cookie, SameSite};
-use axum_test::TestResponse;
+use axum_test::{TestResponse, TestServer};
 use chagokmoa::{
     auth::{session, token},
     users::{self, NewUser, Role},
 };
 use chrono::Utc;
 use common::{XRW, XRW_VALUE, assert_error, login, login_body, signup, signup_body};
+use futures_util::future::join_all;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -85,6 +86,102 @@ async fn login_unknown_user_401(pool: PgPool) {
         .json(&json!({ "username": "nobody", "password": "password123" }))
         .await;
     assert_error(&res, StatusCode::UNAUTHORIZED, "auth.invalidCredentials");
+}
+
+async fn try_login(server: &TestServer, username: &str, password: &str) -> TestResponse {
+    server
+        .post("/api/auth/login")
+        .json(&json!({ "username": username, "password": password }))
+        .await
+}
+
+fn assert_throttled(res: &TestResponse) {
+    assert_error(res, StatusCode::TOO_MANY_REQUESTS, "auth.tooManyAttempts");
+    assert!(res.maybe_cookie(session::COOKIE_NAME).is_none());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn login_blocked_after_ten_failures(pool: PgPool) {
+    let server = common::test_server_without_cookies(pool.clone()).await;
+    signup(&server).await;
+
+    // 없는 아이디도 같은 횟수, 같은 응답.
+    for username in ["mom", "nobody"] {
+        for _ in 0..10 {
+            let res = try_login(&server, username, "wrong-password").await;
+            assert_error(&res, StatusCode::UNAUTHORIZED, "auth.invalidCredentials");
+        }
+        assert_throttled(&try_login(&server, username, "password123").await);
+    }
+    // 대소문자만 바꿔 우회 불가.
+    assert_throttled(&try_login(&server, "MOM", "password123").await);
+
+    // 다른 아이디는 그대로.
+    common::server_as(&pool, "dad", Role::Guardian).await;
+    try_login(&server, "dad", "password123")
+        .await
+        .assert_status_ok();
+}
+
+/// Postgres `lower('\u{130}')` 는 `i`. 횟수 키와 조회가 다르면 글자만 바꿔 가며 무제한 시도 가능.
+#[sqlx::test(migrations = "./migrations")]
+async fn login_lookup_matches_throttle_key(pool: PgPool) {
+    common::server_as(&pool, "mimi", Role::Family).await;
+    let server = common::test_server_without_cookies(pool).await;
+    try_login(&server, "MIMI", "password123")
+        .await
+        .assert_status_ok();
+    let res = try_login(&server, "m\u{130}mi", "password123").await;
+    assert_error(&res, StatusCode::UNAUTHORIZED, "auth.invalidCredentials");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn login_success_resets_failures(pool: PgPool) {
+    let server = common::test_server_without_cookies(pool).await;
+    signup(&server).await;
+    for _ in 0..2 {
+        for _ in 0..9 {
+            let res = try_login(&server, "mom", "wrong-password").await;
+            assert_error(&res, StatusCode::UNAUTHORIZED, "auth.invalidCredentials");
+        }
+        try_login(&server, "mom", "password123")
+            .await
+            .assert_status_ok();
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn concurrent_logins_verify_at_most_ten(pool: PgPool) {
+    let server = common::test_server_without_cookies(pool).await;
+    signup(&server).await;
+
+    let results = join_all((0..30).map(|_| try_login(&server, "mom", "wrong-password"))).await;
+
+    let count = |status| results.iter().filter(|r| r.status_code() == status).count();
+    assert_eq!(count(StatusCode::UNAUTHORIZED), 10);
+    assert_eq!(count(StatusCode::TOO_MANY_REQUESTS), 20);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn server_errors_do_not_count_as_failures(pool: PgPool) {
+    let server = common::test_server_without_cookies(pool.clone()).await;
+    signup(&server).await;
+    sqlx::raw_sql("ALTER TABLE users RENAME TO users_gone")
+        .execute(&pool)
+        .await
+        .expect("break lookup");
+    for _ in 0..11 {
+        try_login(&server, "mom", "password123")
+            .await
+            .assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    sqlx::raw_sql("ALTER TABLE users_gone RENAME TO users")
+        .execute(&pool)
+        .await
+        .expect("restore lookup");
+    try_login(&server, "mom", "password123")
+        .await
+        .assert_status_ok();
 }
 
 #[sqlx::test(migrations = "./migrations")]

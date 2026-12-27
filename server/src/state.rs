@@ -7,6 +7,7 @@ use sqlx::PgPool;
 use tokio::sync::{Notify, OnceCell};
 
 use crate::{
+    auth::throttle::LoginThrottle,
     backup::run::DbSteps,
     config::Config,
     error::AppResult,
@@ -47,6 +48,8 @@ pub struct AppState {
     pub update_latest: Arc<RwLock<Option<Latest>>>,
     /// 새 버전 확인을 켤 때 즉시 조회.
     pub update_wake: Arc<Notify>,
+    /// 아이디별 연속 로그인 실패. 메모리만, 재시작 시 초기화.
+    pub login_throttle: Arc<LoginThrottle>,
 }
 
 impl AppState {
@@ -67,6 +70,7 @@ impl AppState {
             update_url: update::RELEASES_URL.to_owned(),
             update_latest: Arc::default(),
             update_wake: Arc::new(Notify::new()),
+            login_throttle: Arc::default(),
         }
     }
 
