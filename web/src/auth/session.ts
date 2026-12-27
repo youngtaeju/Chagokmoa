@@ -12,7 +12,7 @@ import { api, call } from '@/api/client'
 import { ApiError, isLogoutError } from '@/api/errors'
 import type { Role, User } from '@/api/types'
 import { applyUserLocale } from '@/i18n'
-import { unsubscribeBrowserOnly } from '@/push/device'
+import { forgetKnownOff, unsubscribeBrowserOnly } from '@/push/device'
 // Uppy 없는 store 모듈만. 업로더 지연 청크 경계 유지.
 import { clearUploads } from '@/upload/useUploadStore'
 
@@ -101,6 +101,7 @@ function clearOfflineCaches(): void {
 export function clearPreviousUserData(qc: QueryClient, keepKey: string): void {
   clearUploads()
   clearOfflineCaches()
+  forgetKnownOff()
   qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keepKey })
 }
 
@@ -108,6 +109,7 @@ export function clearPreviousUserData(qc: QueryClient, keepKey: string): void {
 function setSignedOut(qc: QueryClient): void {
   clearUploads()
   clearOfflineCaches()
+  forgetKnownOff()
   qc.clear()
   qc.setQueryData(meQueryKey, null)
   applyUserLocale(null)

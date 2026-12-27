@@ -34,6 +34,7 @@ export function installPush(opts: {
   vi.stubGlobal('navigator', {
     userAgent: 'Mozilla/5.0 (X11; Linux)',
     maxTouchPoints: 0,
+    onLine: true,
     serviceWorker: {
       getRegistration,
       ready: Promise.resolve(reg),

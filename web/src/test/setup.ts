@@ -1,12 +1,15 @@
 import '@testing-library/jest-dom/vitest'
 import { afterAll, afterEach } from 'vitest'
 import { setNetworkDown } from '@/api/client'
+import { forgetKnownOff } from '@/push/device'
 import { takeUnmatchedRequests } from './fetch'
 import { installIntersectionObserver } from './intersection'
 
 afterEach(() => {
   // 오프라인 배너의 모듈 상태. 테스트 간 누수 방지.
   setNetworkDown(false)
+  // 홈 카드가 쓰는 모듈 상태.
+  forgetKnownOff()
   const unmatched = takeUnmatchedRequests()
   if (unmatched.length > 0) {
     throw new Error(`mockFetch 미등록 요청:\n${unmatched.join('\n')}`)
