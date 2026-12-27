@@ -439,7 +439,7 @@ pub async fn trash_ids(exec: impl PgExecutor<'_>) -> AppResult<Vec<Uuid>> {
     Ok(ids)
 }
 
-/// 휴지통 이동 후 `days` 일이 지난 행만 삭제. 판정과 삭제가 한 문장이라 그 사이 복구·재삭제와 경합 없음.
+/// 휴지통 이동 후 `days` 일이 지난 행만 삭제. 판정과 삭제가 한 문장이라 그 사이 복구, 재삭제와 경합 없음.
 pub async fn delete_expired_trash(exec: impl PgExecutor<'_>, days: i32) -> AppResult<Vec<Trashed>> {
     let rows = sqlx::query_as!(
         Trashed,
@@ -450,6 +450,14 @@ pub async fn delete_expired_trash(exec: impl PgExecutor<'_>, days: i32) -> AppRe
     .fetch_all(exec)
     .await?;
     Ok(rows)
+}
+
+/// 백업 복구 직후. 보관 기간을 복구 시점부터 다시 계산. 덤프 시점 그대로면 첫 정리에서 원본까지 삭제.
+pub async fn restart_trash_retention(exec: impl PgExecutor<'_>) -> AppResult<u64> {
+    let res = sqlx::query!("UPDATE assets SET deleted_at = now() WHERE deleted_at IS NOT NULL")
+        .execute(exec)
+        .await?;
+    Ok(res.rows_affected())
 }
 
 /// 영구 삭제 결과 행.
