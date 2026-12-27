@@ -3,7 +3,8 @@
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use crate::{error::AppResult, notifications::NotificationKind};
+use super::PushKind;
+use crate::error::AppResult;
 
 /// 발송 대상 구독 한 건.
 #[derive(Debug, Clone)]
@@ -99,9 +100,9 @@ pub async fn endpoints(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Ve
 }
 
 /// 끈 종류. 행이 없으면 켜짐.
-pub async fn muted(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Vec<NotificationKind>> {
+pub async fn muted(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Vec<PushKind>> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT kind AS "kind: NotificationKind" FROM push_mutes WHERE user_id = $1"#,
+        r#"SELECT kind AS "kind: PushKind" FROM push_mutes WHERE user_id = $1"#,
         user_id
     )
     .fetch_all(exec)
@@ -111,14 +112,14 @@ pub async fn muted(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Vec<No
 pub async fn set_muted(
     conn: &mut PgConnection,
     user_id: Uuid,
-    kind: NotificationKind,
+    kind: PushKind,
     mute: bool,
 ) -> AppResult<()> {
     if mute {
         sqlx::query!(
             "INSERT INTO push_mutes (user_id, kind) VALUES ($1, $2) ON CONFLICT DO NOTHING",
             user_id,
-            kind as NotificationKind
+            kind as PushKind
         )
         .execute(conn)
         .await?;
@@ -126,7 +127,7 @@ pub async fn set_muted(
         sqlx::query!(
             "DELETE FROM push_mutes WHERE user_id = $1 AND kind = $2",
             user_id,
-            kind as NotificationKind
+            kind as PushKind
         )
         .execute(conn)
         .await?;

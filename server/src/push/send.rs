@@ -63,7 +63,7 @@ pub async fn run(state: &AppState, notification_id: Uuid) -> AppResult<()> {
         || delta <= 0
         || queries::muted(&mut *conn, row.user_id)
             .await?
-            .contains(&row.kind);
+            .contains(&row.kind.into());
     let settings = settings::queries::load(&mut *conn).await?;
     let note = if skip {
         None

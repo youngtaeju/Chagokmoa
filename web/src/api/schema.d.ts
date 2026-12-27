@@ -2641,17 +2641,25 @@ export interface components {
             public_key: string;
         };
         PushPrefs: {
+            /** @description 100일, 200일, 300일, 생일의 전날과 당일. */
+            anniversary: boolean;
             /** @description 백업 실패. 소유자만 받음. */
             backup: boolean;
             comment: boolean;
+            /** @description 지난 사진과 기록. */
+            memory: boolean;
             mention: boolean;
             milestone: boolean;
             story: boolean;
             upload: boolean;
         };
         PushPrefsPatch: {
+            /** @description 100일, 200일, 300일, 생일의 전날과 당일. */
+            anniversary?: boolean | null;
             backup?: boolean | null;
             comment?: boolean | null;
+            /** @description 지난 사진과 기록. */
+            memory?: boolean | null;
             mention?: boolean | null;
             milestone?: boolean | null;
             story?: boolean | null;

@@ -5,11 +5,10 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 use web_push_native::p256;
 
-use super::{PUSH_KINDS, queries};
+use super::{PUSH_KINDS, PushKind, queries};
 use crate::{
     auth::extract::CurrentUser,
     error::{AppError, AppResult, ErrorBody},
-    notifications::NotificationKind,
     request::Json,
     state::AppState,
 };
@@ -64,6 +63,10 @@ pub struct PushPrefs {
     pub mention: bool,
     pub story: bool,
     pub milestone: bool,
+    /// 지난 사진과 기록.
+    pub memory: bool,
+    /// 100일, 200일, 300일, 생일의 전날과 당일.
+    pub anniversary: bool,
     /// 백업 실패. 소유자만 받음.
     pub backup: bool,
 }
@@ -75,6 +78,10 @@ pub struct PushPrefsPatch {
     pub mention: Option<bool>,
     pub story: Option<bool>,
     pub milestone: Option<bool>,
+    /// 지난 사진과 기록.
+    pub memory: Option<bool>,
+    /// 100일, 200일, 300일, 생일의 전날과 당일.
+    pub anniversary: Option<bool>,
     pub backup: Option<bool>,
 }
 
@@ -199,12 +206,14 @@ async fn load_prefs(state: &AppState, user_id: uuid::Uuid) -> AppResult<PushPref
     let muted = queries::muted(&state.pool, user_id).await?;
     let on = |kind| !muted.contains(&kind);
     Ok(PushPrefs {
-        upload: on(NotificationKind::Upload),
-        comment: on(NotificationKind::Comment),
-        mention: on(NotificationKind::Mention),
-        story: on(NotificationKind::Story),
-        milestone: on(NotificationKind::Milestone),
-        backup: on(NotificationKind::Backup),
+        upload: on(PushKind::Upload),
+        comment: on(PushKind::Comment),
+        mention: on(PushKind::Mention),
+        story: on(PushKind::Story),
+        milestone: on(PushKind::Milestone),
+        memory: on(PushKind::Memory),
+        anniversary: on(PushKind::Anniversary),
+        backup: on(PushKind::Backup),
     })
 }
 
@@ -240,12 +249,14 @@ async fn patch_prefs(
     Json(patch): Json<PushPrefsPatch>,
 ) -> AppResult<AxumJson<PushPrefs>> {
     let wanted = |kind| match kind {
-        NotificationKind::Upload => patch.upload,
-        NotificationKind::Comment => patch.comment,
-        NotificationKind::Mention => patch.mention,
-        NotificationKind::Story => patch.story,
-        NotificationKind::Milestone => patch.milestone,
-        NotificationKind::Backup => patch.backup,
+        PushKind::Upload => patch.upload,
+        PushKind::Comment => patch.comment,
+        PushKind::Mention => patch.mention,
+        PushKind::Story => patch.story,
+        PushKind::Milestone => patch.milestone,
+        PushKind::Memory => patch.memory,
+        PushKind::Anniversary => patch.anniversary,
+        PushKind::Backup => patch.backup,
     };
     let mut tx = state.pool.begin().await?;
     for kind in PUSH_KINDS {

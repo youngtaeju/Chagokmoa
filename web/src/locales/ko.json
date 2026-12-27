@@ -1242,9 +1242,11 @@
       "mention": "멘션",
       "story": "이야기",
       "milestone": "마일스톤",
+      "memory": "추억",
+      "anniversary": "기념일",
       "backup": "백업 실패"
     },
-    "listNote": "알림 목록에는 설정과 관계없이 모두 보여요",
+    "listNote": "알림 목록에는 추억과 기념일을 뺀 모든 소식이 보여요",
     "banner": "새 소식을 휴대폰 알림으로 받아 보세요",
     "bannerOn": "켜기",
     "bannerClose": "닫기"

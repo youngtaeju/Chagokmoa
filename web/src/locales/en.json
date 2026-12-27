@@ -1248,9 +1248,11 @@
       "mention": "Mentions",
       "story": "Stories",
       "milestone": "Milestones",
+      "memory": "Memories",
+      "anniversary": "Birthdays and special days",
       "backup": "Backup failures"
     },
-    "listNote": "All notifications still appear in your list",
+    "listNote": "Your list shows everything except memories and special days",
     "banner": "Get updates as phone notifications",
     "bannerOn": "Turn on",
     "bannerClose": "Dismiss"

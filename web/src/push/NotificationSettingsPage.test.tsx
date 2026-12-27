@@ -23,6 +23,8 @@ const prefs = {
   mention: false,
   story: true,
   milestone: true,
+  memory: true,
+  anniversary: true,
   backup: true,
 }
 
@@ -211,6 +213,52 @@ describe('NotificationSettingsPage', () => {
     await waitFor(() => {
       expect(comment).toHaveAttribute('aria-checked', 'true')
     })
+  })
+
+  it('kinds_in_order', async () => {
+    installPush({ current: null })
+    render()
+    await screen.findByRole('switch', { name: '사진과 영상' })
+    const names = () =>
+      screen
+        .getAllByRole('switch')
+        .slice(1)
+        .map((s) => s.parentElement?.textContent)
+    const common = [
+      '사진과 영상',
+      '댓글',
+      '멘션',
+      '이야기',
+      '마일스톤',
+      '추억',
+      '기념일',
+    ]
+    await waitFor(() => {
+      expect(names()).toEqual([...common, '백업 실패'])
+    })
+    expect(
+      screen.getByText('알림 목록에는 추억과 기념일을 뺀 모든 소식이 보여요'),
+    ).toBeInTheDocument()
+    cleanup()
+
+    installPush({ current: null })
+    render({}, 'guardian')
+    await screen.findByRole('switch', { name: '사진과 영상' })
+    expect(names()).toEqual(common)
+  })
+
+  it('memory_toggle_patches', async () => {
+    installPush({ current: null })
+    const { user, patches } = render()
+    const memory = await screen.findByRole('switch', { name: '추억' })
+    await waitFor(() => {
+      expect(memory).toHaveAttribute('aria-checked', 'true')
+    })
+    await user.click(memory)
+    await waitFor(() => {
+      expect(memory).toHaveAttribute('aria-checked', 'false')
+    })
+    expect(patches).toEqual([{ memory: false }])
   })
 
   // 백업 실패 알림은 소유자만 받음.
