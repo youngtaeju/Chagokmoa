@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, locale FROM users u\n         WHERE disabled_at IS NULL\n           AND NOT EXISTS (SELECT 1 FROM push_mutes m WHERE m.user_id = u.id AND m.kind = $1)\n         ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "locale",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "bef8db3897839f91e52c343d3fce6f6d0bb5811f2e8fd23be92537272cc0dcde"
+}

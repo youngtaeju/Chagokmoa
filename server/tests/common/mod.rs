@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod oidc;
+pub mod push;
 pub mod smtp;
 
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};

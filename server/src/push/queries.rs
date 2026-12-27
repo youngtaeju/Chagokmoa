@@ -99,6 +99,25 @@ pub async fn endpoints(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Ve
     .await?)
 }
 
+/// 한 종류를 모두에게 보낼 때 받는 사람과 언어. 정지된 사용자와 그 종류를 끈 사용자 제외.
+pub async fn recipients(
+    exec: impl PgExecutor<'_>,
+    kind: PushKind,
+) -> AppResult<Vec<(Uuid, String)>> {
+    Ok(sqlx::query!(
+        "SELECT id, locale FROM users u
+         WHERE disabled_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM push_mutes m WHERE m.user_id = u.id AND m.kind = $1)
+         ORDER BY id",
+        kind as PushKind
+    )
+    .fetch_all(exec)
+    .await?
+    .into_iter()
+    .map(|u| (u.id, u.locale))
+    .collect())
+}
+
 /// 끈 종류. 행이 없으면 켜짐.
 pub async fn muted(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Vec<PushKind>> {
     Ok(sqlx::query_scalar!(

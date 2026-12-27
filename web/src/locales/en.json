@@ -1257,6 +1257,11 @@
     "bannerOn": "Turn on",
     "bannerClose": "Dismiss"
   },
+  "reminders": {
+    "today": "Today: {{items}}",
+    "tomorrow": "Tomorrow: {{items}}",
+    "item": "{{name}}'s {{label}}"
+  },
   "loginMethod": {
     "none": "Not linked",
     "connect": "Link {{label}} account",

@@ -1251,6 +1251,11 @@
     "bannerOn": "켜기",
     "bannerClose": "닫기"
   },
+  "reminders": {
+    "today": "오늘은 {{items}}이에요",
+    "tomorrow": "내일은 {{items}}이에요",
+    "item": "{{name}}의 {{label}}"
+  },
   "loginMethod": {
     "none": "연결 안 됨",
     "connect": "{{label}} 계정 연결",

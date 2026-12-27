@@ -10,6 +10,7 @@ use uuid::Uuid;
 use web_push_native::{Auth, WebPushBuilder, p256};
 
 use super::{
+    PushKind,
     queries::{self, Subscription},
     routes::decode_key,
     text,
@@ -24,7 +25,7 @@ use crate::{
     state::AppState,
 };
 
-/// 푸시 서비스 보관 기간(`TTL`).
+/// 알림 줄 푸시의 푸시 서비스 보관 기간(`TTL`).
 const TTL: Duration = Duration::from_secs(86400);
 /// 요청 1건 시간 제한.
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
@@ -96,15 +97,57 @@ pub async fn run(state: &AppState, notification_id: Uuid) -> AppResult<()> {
     drop(conn);
 
     let locale = text::pick_locale(&row.locale, &settings.default_locale);
-    let payload = json!({
-        "title": settings.instance_name,
-        "body": text::body(locale, &note, delta, row.user_id, &names),
-        "url": text::url(&note, delta).unwrap_or_else(|| FALLBACK_URL.to_string()),
-    })
-    .to_string();
+    let body = text::body(locale, &note, delta, row.user_id, &names);
+    let url = text::url(&note, delta).unwrap_or_else(|| FALLBACK_URL.to_string());
+    deliver_all(
+        state,
+        &subscriptions,
+        &settings.instance_name,
+        &body,
+        &url,
+        TTL,
+    )
+    .await
+}
+
+/// `kind` 를 받는 모든 사용자에게 발송. `render` 는 언어별 (본문, 이동 주소).
+/// 발송 실패는 로그만. `Err` 는 DB 오류.
+pub async fn broadcast(
+    state: &AppState,
+    kind: PushKind,
+    ttl: Duration,
+    render: impl Fn(text::Locale) -> (String, String),
+) -> AppResult<()> {
+    let settings = settings::queries::load(&state.pool).await?;
+    for (user_id, locale) in queries::recipients(&state.pool, kind).await? {
+        let subscriptions = queries::endpoints(&state.pool, user_id).await?;
+        let (body, url) = render(text::pick_locale(&locale, &settings.default_locale));
+        deliver_all(
+            state,
+            &subscriptions,
+            &settings.instance_name,
+            &body,
+            &url,
+            ttl,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// 한 사용자의 모든 구독에 같은 내용 발송.
+async fn deliver_all(
+    state: &AppState,
+    subscriptions: &[Subscription],
+    title: &str,
+    body: &str,
+    url: &str,
+    ttl: Duration,
+) -> AppResult<()> {
+    let payload = json!({ "title": title, "body": body, "url": url }).to_string();
     let vapid = state.vapid().await?;
-    for subscription in &subscriptions {
-        deliver(state, vapid, subscription, &payload).await?;
+    for subscription in subscriptions {
+        deliver(state, vapid, subscription, &payload, ttl).await?;
     }
     Ok(())
 }
@@ -115,6 +158,7 @@ async fn deliver(
     vapid: &Vapid,
     subscription: &Subscription,
     payload: &str,
+    ttl: Duration,
 ) -> AppResult<()> {
     // 주소 전체는 수신 권한 토큰. 호스트만 기록.
     let host = reqwest::Url::parse(&subscription.endpoint)
@@ -128,7 +172,7 @@ async fn deliver(
             return Ok(());
         }
     };
-    let request = match build_request(vapid, &state.config.public_url, subscription, payload) {
+    let request = match build_request(vapid, &state.config.public_url, subscription, payload, ttl) {
         Ok(request) => request,
         Err(err) => {
             tracing::warn!(%host, error = %err, "push request build failed");
@@ -161,6 +205,7 @@ fn build_request(
     contact: &str,
     subscription: &Subscription,
     payload: &str,
+    ttl: Duration,
 ) -> anyhow::Result<reqwest::Request> {
     let endpoint: Uri = subscription.endpoint.parse().context("invalid endpoint")?;
     let point = decode_key(&subscription.p256dh).context("invalid p256dh")?;
@@ -174,7 +219,7 @@ fn build_request(
     // JWT exp 는 라이브러리 기본(12시간), TTL 헤더만 별도 지정.
     request
         .headers_mut()
-        .insert("ttl", HeaderValue::from(TTL.as_secs()));
+        .insert("ttl", HeaderValue::from(ttl.as_secs()));
     request
         .headers_mut()
         .insert("urgency", HeaderValue::from_static("normal"));
