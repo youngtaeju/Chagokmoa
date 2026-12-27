@@ -570,7 +570,7 @@ export class Slideshow {
       const tried = await this.pick(() => this.queue, limit, turn)
       if (this.turn !== turn) return
       shown = tried.shown
-      if (shown.length > 0) this.dequeue([...tried.failed, ...shown])
+      if (shown.length > 0) this.dequeue(shown, tried.failed)
       else if (tried.failed.length > 0) {
         this.requeue(tried.failed)
         delay = this.backOff()
@@ -618,8 +618,14 @@ export class Slideshow {
   }
 
   // 큐의 사진이 열림. 끊겼다 돌아온 것이면 미뤄 둔 묶음 요청도 바로.
-  private dequeue(done: FramePhoto[]): void {
-    this.setQueue(without(this.queue, done))
+  // 안 열린 사진은 제외. 서버가 다시 주지 않는 사진만 제자리에서 다음 차례에 한 번 더.
+  private dequeue(shown: FramePhoto[], failed: FramePhoto[]): void {
+    const ids = new Set(failed.map((p) => p.id))
+    const retry = this.queue.filter(
+      (p) => ids.has(p.id) && this.isUnseen(p) && !this.failedAt.has(p),
+    )
+    for (const p of retry) this.failedAt.set(p, this.requested)
+    this.setQueue(without(this.queue, [...shown, ...without(failed, retry)]))
     this.slideRetry.reset()
     if (!this.failing) return
     this.failing = false
@@ -835,8 +841,9 @@ export class Slideshow {
         memory: photo.memory ?? held.memory,
       }
     }
-    // 서버가 다시 준 사진은 지워진 사진이 아님.
-    this.failedAt.delete(held)
+    // 모두 안 열리는 동안 서버가 다시 준 사진은 지워진 사진이 아님.
+    // 그 사진만 안 열릴 때는 두 번째 실패에 빠지게 기록 유지.
+    if (this.failing) this.failedAt.delete(held)
     return held
   }
 
