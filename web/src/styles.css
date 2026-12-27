@@ -16,25 +16,25 @@
   --primary-foreground: #3a1f07;
   --secondary: #f4f5f6;
   --secondary-foreground: #1d1f21;
-  /* 옅은 면. 숫자 상자·입력칸·비선택 칩. */
+  /* 옅은 면. 숫자 상자, 입력칸, 비선택 칩. */
   --muted: #f4f5f6;
   /* 바탕 대비 4.9:1. 이보다 연한 글자색 금지. */
   --muted-foreground: #6b7075;
   /* shadcn 호버 면. 강조색 아님. */
   --accent: #f4f5f6;
   --accent-foreground: #1d1f21;
-  /* 강조 글자. 링크·D+·선택 탭(바탕 대비 5.8:1). */
+  /* 강조 글자. 링크, D+, 선택 탭(바탕 대비 5.8:1). */
   --accent-ink: #a64b08;
-  /* 강조 옅은 면. 배지·아바타 기본 원. */
+  /* 강조 옅은 면. 배지, 아바타 기본 원. */
   --accent-soft: #ffe6d1;
   --destructive: #b0303a;
   --destructive-foreground: #ffffff;
   --border: #eceef0;
-  /* 입력칸·체크박스 테두리. 바탕 대비 3.2:1(WCAG 1.4.11). */
+  /* 입력칸, 체크박스 테두리. 바탕 대비 3.2:1(WCAG 1.4.11). */
   --input: #8b9095;
   /* 채움색은 바탕 대비 부족. 포커스 링은 강조 글자색. */
   --ring: var(--accent-ink);
-  /* lg 12px(버튼·입력·상자), md 10px(개월 표지), xl 20px(시트 위). */
+  /* lg 12px(버튼, 입력, 상자), md 10px(개월 표지), xl 20px(시트 위). */
   --radius: 12px;
   color-scheme: light;
 }
@@ -185,9 +185,20 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  /* 데스크톱 이야기 상세. 토스트가 댓글 패널(360px)의 입력칸을 가리지 않게 왼쪽으로. */
+  /* 데스크톱 이야기 상세, 사진 화면. 토스트가 오른쪽 패널(360px)의 입력칸을 가리지 않게 왼쪽으로. */
   body:has([data-comment-panel]) [data-sonner-toaster] {
     right: calc(360px + 1.5rem) !important;
+  }
+  /* 사진 화면. 토스트를 아래 막대(3.5rem) 위로. 영상은 재생 막대(2.75rem)까지 더함. */
+  body:has([data-viewer]) [data-sonner-toaster] {
+    bottom: calc(3.5rem + env(safe-area-inset-bottom) + 1rem) !important;
+  }
+  body:has([data-viewer] video) [data-sonner-toaster] {
+    bottom: calc(6.25rem + env(safe-area-inset-bottom) + 1rem) !important;
+  }
+  /* sonner 기본 24px 은 누르기에 작음. */
+  [data-sonner-toast] [data-button] {
+    height: 36px !important;
   }
   @media (prefers-reduced-motion: reduce) {
     *,
