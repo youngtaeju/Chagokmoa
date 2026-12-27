@@ -38,7 +38,7 @@
 
 - Family members join through invite links. Roles are Admin, Guardian (uploads photos and manages child info), and Family (views and reacts).
 - Talk with hearts, comments, and mentions, and save the photos you love to favorites.
-- Get web push notifications for new photos, comments, mentions, stories, and milestones.
+- Get web push notifications for new photos, comments, mentions, stories, and milestones, plus reminders of past memories and special days such as the 100th day and birthdays.
 
 ### Records
 
