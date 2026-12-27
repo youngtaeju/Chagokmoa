@@ -10,6 +10,7 @@ use chagokmoa::{
 };
 use chrono::{DateTime, Utc};
 use common::{
+    AssetSeed, insert_asset,
     push::{Device, Fake, spawn_fake, subscribe},
     server_as,
 };
@@ -53,6 +54,7 @@ impl Home {
 
 const NONE: (Option<PushKind>, usize) = (None, 0);
 const ONE: (Option<PushKind>, usize) = (Some(PushKind::Anniversary), 1);
+const MEMORY: (Option<PushKind>, usize) = (Some(PushKind::Memory), 1);
 
 fn seoul(local: &str) -> DateTime<Utc> {
     format!("{local}:00+09:00").parse().unwrap()
@@ -316,4 +318,401 @@ async fn spawn_stops_on_shutdown(pool: PgPool) {
         .await
         .unwrap()
         .unwrap();
+}
+
+// ---- 추억 ----
+
+/// 서울 현지 시각에 찍은 자산. `kind` 는 photo 또는 video.
+async fn asset(h: &Home, kind: &'static str, local: &str) -> Uuid {
+    let mut seed = AssetSeed::photo(h.dad.id);
+    seed.kind = kind;
+    seed.taken_at = seoul(local);
+    insert_asset(&h.pool, seed).await
+}
+
+async fn like(h: &Home, asset: Uuid, user: Uuid) {
+    sqlx::query("INSERT INTO asset_likes (asset_id, user_id) VALUES ($1, $2)")
+        .bind(asset)
+        .bind(user)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+}
+
+async fn comment(h: &Home, asset: Uuid) {
+    sqlx::query(
+        "INSERT INTO asset_comments (id, asset_id, author_id, body) VALUES ($1, $2, $3, '귀엽다')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(asset)
+    .bind(h.dad.id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+}
+
+async fn trash(h: &Home, asset: Uuid) {
+    sqlx::query("UPDATE assets SET deleted_at = now() WHERE id = $1")
+        .bind(asset)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+}
+
+async fn story(h: &Home, date: &str) {
+    sqlx::query(
+        "INSERT INTO stories (id, author_id, entry_date, body) VALUES ($1, $2, $3::date, '이야기')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(h.dad.id)
+    .bind(date)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+}
+
+/// `created` 는 기록한 순서.
+async fn milestone(
+    h: &Home,
+    baby: Uuid,
+    date: &str,
+    preset: Option<&str>,
+    custom: Option<&str>,
+    created: &str,
+) {
+    sqlx::query(
+        "INSERT INTO milestones (id, baby_id, preset_key, custom_label, achieved_on, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5::date, $6, $7)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(baby)
+    .bind(preset)
+    .bind(custom)
+    .bind(date)
+    .bind(h.dad.id)
+    .bind(seoul(created))
+    .execute(&h.pool)
+    .await
+    .unwrap();
+}
+
+/// 마지막 추억 알림 날짜 지정.
+async fn last_memory(h: &Home, date: &str) {
+    set(&h.pool, "push_reminders", json!({ "memory": date })).await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_sent_at_taken_time_and_once(pool: PgPool) {
+    let h = home(&pool).await;
+    asset(&h, "photo", "2024-06-15T15:20").await;
+
+    assert_eq!(h.tick("2025-06-15T15:19").await, NONE);
+    assert_eq!(h.record().await, None);
+    assert_eq!(h.tick("2025-06-15T22:00").await, NONE);
+    assert_eq!(h.tick("2025-06-15T15:20").await, MEMORY);
+    assert_eq!(
+        h.last(),
+        json!({
+            "title": "우리집",
+            "body": "1년 전 오늘의 사진이 있어요",
+            "url": "/days/2024-06-15",
+        })
+    );
+    // 현지 자정까지 8시간 40분
+    assert_eq!(h.fake.received()[0].headers["ttl"], "31200");
+    assert_eq!(h.record().await.unwrap()["memory"], "2025-06-15");
+    assert_eq!(h.tick("2025-06-15T15:20").await, NONE);
+    // 재시작
+    let restarted = AppState::new(pool.clone(), common::test_config());
+    let again = reminders::tick(&restarted, seoul("2025-06-15T15:21")).await;
+    assert_eq!(again.unwrap(), None);
+    assert_eq!(h.fake.received().len(), 1);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_time_clamped(pool: PgPool) {
+    let h = home(&pool).await;
+    asset(&h, "photo", "2024-06-15T05:00").await;
+    asset(&h, "photo", "2024-06-16T23:30").await;
+    story(&h, "2024-06-17").await;
+    for (before, at) in [
+        ("2025-06-15T08:59", "2025-06-15T09:00"),
+        ("2025-06-16T20:59", "2025-06-16T21:00"),
+        ("2025-06-17T09:59", "2025-06-17T10:00"),
+    ] {
+        last_memory(&h, "2025-06-01").await;
+        assert_eq!(h.tick(before).await, NONE, "{before}");
+        assert_eq!(h.tick(at).await, MEMORY, "{at}");
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_gap(pool: PgPool) {
+    let h = home(&pool).await;
+    let liked = asset(&h, "photo", "2024-06-15T12:00").await;
+    like(&h, liked, h.dad.id).await;
+    asset(&h, "photo", "2024-06-16T12:00").await;
+    for (last, now, expected) in [
+        // 하트 받은 날
+        ("2025-06-11", "2025-06-15T13:00", NONE),
+        ("2025-06-10", "2025-06-15T13:00", MEMORY),
+        // 평범한 날
+        ("2025-06-11", "2025-06-16T13:00", NONE),
+        ("2025-06-08", "2025-06-16T13:00", NONE),
+        ("2025-06-07", "2025-06-16T13:00", MEMORY),
+    ] {
+        last_memory(&h, last).await;
+        assert_eq!(h.tick(now).await, expected, "{last} {now}");
+    }
+}
+
+/// 앞선 서버 시계로 남은 미래 기록은 없는 것으로 봄. 하루 차이는 시간대 변경일 수 있어 유지.
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_future_record_ignored(pool: PgPool) {
+    let h = home(&pool).await;
+    asset(&h, "photo", "2024-06-15T12:00").await;
+    for (last, expected) in [
+        ("2025-06-16", NONE),
+        ("2025-06-17", MEMORY),
+        ("2030-01-01", MEMORY),
+    ] {
+        last_memory(&h, last).await;
+        assert_eq!(h.tick("2025-06-15T13:00").await, expected, "{last}");
+    }
+}
+
+/// 5일째에 댓글, 이야기, 마일스톤 중 하나만 있어도 발송.
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_notable_days(pool: PgPool) {
+    let h = home(&pool).await;
+    let id = baby(&pool, "서아", "2024-01-01", 0).await;
+    let photo = asset(&h, "photo", "2024-06-15T12:00").await;
+    comment(&h, photo).await;
+    asset(&h, "photo", "2024-06-16T12:00").await;
+    story(&h, "2024-06-16").await;
+    asset(&h, "photo", "2024-06-17T12:00").await;
+    milestone(
+        &h,
+        id,
+        "2024-06-17",
+        None,
+        Some("첫 외출"),
+        "2024-06-17T20:00",
+    )
+    .await;
+    for (last, now) in [
+        ("2025-06-10", "2025-06-15T12:00"),
+        ("2025-06-11", "2025-06-16T12:00"),
+        ("2025-06-12", "2025-06-17T12:00"),
+    ] {
+        last_memory(&h, last).await;
+        assert_eq!(h.tick(now).await, MEMORY, "{now}");
+    }
+}
+
+/// 하트와 댓글 합이 가장 많은 것, 같으면 가장 늦게 찍은 것의 시각.
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_follows_most_reacted(pool: PgPool) {
+    let h = home(&pool).await;
+    let (_, mom) = server_as(&pool, "mom", Role::Owner).await;
+    let two = asset(&h, "photo", "2024-06-15T11:00").await;
+    like(&h, two, h.dad.id).await;
+    like(&h, two, mom.id).await;
+    let three = asset(&h, "photo", "2024-06-15T14:00").await;
+    like(&h, three, h.dad.id).await;
+    comment(&h, three).await;
+    comment(&h, three).await;
+    asset(&h, "photo", "2024-06-15T18:00").await;
+    assert_eq!(h.tick("2025-06-15T13:59").await, NONE);
+    assert_eq!(h.tick("2025-06-15T14:00").await, MEMORY);
+
+    for local in ["2024-06-16T11:00", "2024-06-16T16:00"] {
+        let id = asset(&h, "photo", local).await;
+        like(&h, id, h.dad.id).await;
+    }
+    last_memory(&h, "2025-06-01").await;
+    assert_eq!(h.tick("2025-06-16T15:59").await, NONE);
+    assert_eq!(h.tick("2025-06-16T16:00").await, MEMORY);
+}
+
+/// 휴지통 사진은 돌아볼 만한 날, 시각, 문장, 날짜 고르기 모두에서 제외.
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_ignores_trash(pool: PgPool) {
+    let h = home(&pool).await;
+    let liked = asset(&h, "photo", "2024-06-15T18:00").await;
+    like(&h, liked, h.dad.id).await;
+    comment(&h, liked).await;
+    trash(&h, liked).await;
+    asset(&h, "video", "2024-06-15T11:00").await;
+
+    last_memory(&h, "2025-06-10").await;
+    assert_eq!(h.tick("2025-06-15T21:00").await, NONE);
+    last_memory(&h, "2025-06-06").await;
+    assert_eq!(h.tick("2025-06-15T10:59").await, NONE);
+    assert_eq!(h.tick("2025-06-15T11:00").await, MEMORY);
+    assert_eq!(h.last()["body"], "1년 전 오늘의 기록이 있어요");
+
+    let only = asset(&h, "photo", "2024-06-16T12:00").await;
+    trash(&h, only).await;
+    last_memory(&h, "2025-06-01").await;
+    assert_eq!(h.tick("2025-06-16T21:00").await, NONE);
+}
+
+/// 기념일 전날과 당일은 미루고 다음 날 발송.
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_yields_to_anniversary(pool: PgPool) {
+    let h = home(&pool).await;
+    baby(&pool, "서아", "2024-06-16", 0).await;
+    for day in ["2024-06-15", "2024-06-16", "2024-06-17"] {
+        asset(&h, "photo", &format!("{day}T12:00")).await;
+    }
+    assert_eq!(h.tick("2025-06-15T12:00").await, NONE);
+    assert_eq!(h.tick("2025-06-15T19:00").await, ONE);
+    assert_eq!(h.tick("2025-06-15T19:01").await, NONE);
+    assert_eq!(h.tick("2025-06-16T12:00").await, ONE);
+    assert_eq!(h.tick("2025-06-16T12:01").await, NONE);
+    assert_eq!(h.tick("2025-06-17T12:00").await, MEMORY);
+    // 다른 종류의 기록 유지
+    assert_eq!(
+        h.record().await.unwrap(),
+        json!({
+            "memory": "2025-06-17",
+            "anniversary_eve": "2025-06-15",
+            "anniversary_day": "2025-06-16",
+        })
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_years_before_months(pool: PgPool) {
+    let h = home(&pool).await;
+    asset(&h, "photo", "2024-06-15T12:00").await;
+    asset(&h, "photo", "2025-05-15T12:00").await;
+    asset(&h, "photo", "2025-03-16T12:00").await;
+    assert_eq!(h.tick("2025-06-15T12:00").await, MEMORY);
+    assert_eq!(h.last()["url"], "/days/2024-06-15");
+    last_memory(&h, "2025-06-01").await;
+    assert_eq!(h.tick("2025-06-16T12:00").await, MEMORY);
+    assert_eq!(h.last()["body"], "3개월 전 오늘의 사진이 있어요");
+    assert_eq!(h.last()["url"], "/days/2025-03-16");
+}
+
+/// 마일스톤, 사진, 영상만, 이야기만. 받는 사람 언어.
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_texts(pool: PgPool) {
+    let h = home(&pool).await;
+    let (_, mom) = server_as(&pool, "mom", Role::Owner).await;
+    sqlx::query("UPDATE users SET locale = 'en' WHERE id = $1")
+        .bind(mom.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let phone = subscribe(&pool, &mom, &format!("{}/mom", h.base)).await;
+    let id = baby(&pool, "서아", "2024-01-01", 0).await;
+
+    // 먼저 기록한 것 하나
+    milestone(
+        &h,
+        id,
+        "2024-06-15",
+        None,
+        Some("첫 외출"),
+        "2024-06-16T10:00",
+    )
+    .await;
+    milestone(
+        &h,
+        id,
+        "2024-06-15",
+        Some("first_smile"),
+        None,
+        "2024-06-15T10:00",
+    )
+    .await;
+    asset(&h, "photo", "2024-06-15T10:00").await;
+    milestone(
+        &h,
+        id,
+        "2024-06-16",
+        None,
+        Some("첫 외출"),
+        "2024-06-16T10:00",
+    )
+    .await;
+    asset(&h, "photo", "2024-06-17T10:00").await;
+    asset(&h, "video", "2024-06-17T10:00").await;
+    asset(&h, "video", "2023-06-18T10:00").await;
+    story(&h, "2025-05-19").await;
+    for (day, ko, en) in [
+        (
+            "2025-06-15",
+            "1년 전 오늘의 마일스톤: 첫 웃음",
+            "Milestone from 1 year ago today: First smile",
+        ),
+        (
+            "2025-06-16",
+            "1년 전 오늘의 마일스톤: 첫 외출",
+            "Milestone from 1 year ago today: 첫 외출",
+        ),
+        (
+            "2025-06-17",
+            "1년 전 오늘의 사진이 있어요",
+            "Photos from 1 year ago today",
+        ),
+        (
+            "2025-06-18",
+            "2년 전 오늘의 기록이 있어요",
+            "Memories from 2 years ago today",
+        ),
+        (
+            "2025-06-19",
+            "1개월 전 오늘의 기록이 있어요",
+            "Memories from 1 month ago today",
+        ),
+    ] {
+        last_memory(&h, "2025-06-01").await;
+        let sent = h.tick(&format!("{day}T10:00")).await;
+        assert_eq!(sent, (Some(PushKind::Memory), 2), "{day}");
+        assert_eq!(h.last()["body"], ko);
+        let got = h.fake.received();
+        let r = got.iter().rfind(|r| r.path == "/mom").unwrap();
+        assert_eq!(phone.open(r)["body"], en);
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_muted_user_skipped(pool: PgPool) {
+    let h = home(&pool).await;
+    asset(&h, "photo", "2024-06-15T12:00").await;
+    let (_, mom) = server_as(&pool, "mom", Role::Owner).await;
+    subscribe(&pool, &mom, &format!("{}/mom", h.base)).await;
+    for (user, kind) in [(&mom, "memory"), (&h.dad, "anniversary")] {
+        sqlx::query("INSERT INTO push_mutes (user_id, kind) VALUES ($1, $2)")
+            .bind(user.id)
+            .bind(kind)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    assert_eq!(h.tick("2025-06-15T12:00").await, MEMORY);
+    assert_eq!(h.fake.received()[0].path, "/dad");
+}
+
+/// 날짜와 시각 모두 앱 시간대 기준. UTC 로는 하루 전.
+#[sqlx::test(migrations = "./migrations")]
+async fn memory_follows_app_timezone(pool: PgPool) {
+    let h = home(&pool).await;
+    set(&pool, "timezone", json!("Pacific/Auckland")).await;
+    // 오클랜드 2024-06-15 10:00
+    let mut seed = AssetSeed::photo(h.dad.id);
+    seed.taken_at = "2024-06-14T22:00:00Z".parse().unwrap();
+    insert_asset(&pool, seed).await;
+    let tick = async |now: &str| {
+        let now = now.parse().unwrap();
+        reminders::tick(&h.state, now).await.unwrap()
+    };
+    assert_eq!(tick("2025-06-14T21:59:00Z").await, None);
+    assert_eq!(tick("2025-06-14T22:00:00Z").await, Some(PushKind::Memory));
+    assert_eq!(h.last()["url"], "/days/2024-06-15");
+    assert_eq!(h.record().await.unwrap()["memory"], "2025-06-15");
 }

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT preset_key, custom_label FROM milestones\n         WHERE achieved_on = $1 ORDER BY created_at, id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "preset_key",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "custom_label",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "08d302446b4dfe32e9e3ad0f1fde7078094de856bf973a9e8b77c032322d53c1"
+}

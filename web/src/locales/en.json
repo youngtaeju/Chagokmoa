@@ -1260,7 +1260,10 @@
   "reminders": {
     "today": "Today: {{items}}",
     "tomorrow": "Tomorrow: {{items}}",
-    "item": "{{name}}'s {{label}}"
+    "item": "{{name}}'s {{label}}",
+    "milestone": "Milestone from {{when}}: {{label}}",
+    "photo": "Photos from {{when}}",
+    "other": "Memories from {{when}}"
   },
   "loginMethod": {
     "none": "Not linked",

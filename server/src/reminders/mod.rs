@@ -11,6 +11,7 @@ use tokio::{sync::watch, task::JoinHandle};
 use crate::{babies, error::AppResult, push::PushKind, settings, state::AppState};
 
 pub mod anniversary;
+mod memory;
 
 /// 보낸 기록의 `settings` 키.
 const KEY: &str = "push_reminders";
@@ -25,6 +26,7 @@ const CLOSE_HOUR: u32 = 22;
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Sent {
+    memory: Option<NaiveDate>,
     anniversary_eve: Option<NaiveDate>,
     anniversary_day: Option<NaiveDate>,
 }
@@ -68,6 +70,8 @@ pub async fn tick(state: &AppState, now: DateTime<Utc>) -> AppResult<Option<Push
     let babies = babies::queries::list(&state.pool).await?;
     let on_today = anniversary::on(&babies, today);
     let on_tomorrow = anniversary::on(&babies, today + Days::new(1));
+    // 기념일과 그 전날은 추억을 다음 날로.
+    let memory_allowed = on_today.is_empty() && on_tomorrow.is_empty();
     let notice = if !on_today.is_empty() && sent.anniversary_day != Some(today) {
         sent.anniversary_day = Some(today);
         Some(("reminders.today", on_today))
@@ -81,6 +85,15 @@ pub async fn tick(state: &AppState, now: DateTime<Utc>) -> AppResult<Option<Push
         save_sent(&state.pool, &sent).await?;
         anniversary::send(state, key, &items, ttl).await?;
         return Ok(Some(PushKind::Anniversary));
+    }
+    if memory_allowed
+        && let Some(reminder) =
+            memory::due(&state.pool, &timezone, clock.local, sent.memory).await?
+    {
+        sent.memory = Some(today);
+        save_sent(&state.pool, &sent).await?;
+        memory::send(state, &reminder, ttl).await?;
+        return Ok(Some(PushKind::Memory));
     }
     Ok(None)
 }

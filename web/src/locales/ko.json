@@ -1254,7 +1254,10 @@
   "reminders": {
     "today": "오늘은 {{items}}이에요",
     "tomorrow": "내일은 {{items}}이에요",
-    "item": "{{name}}의 {{label}}"
+    "item": "{{name}}의 {{label}}",
+    "milestone": "{{when}}의 마일스톤: {{label}}",
+    "photo": "{{when}}의 사진이 있어요",
+    "other": "{{when}}의 기록이 있어요"
   },
   "loginMethod": {
     "none": "연결 안 됨",

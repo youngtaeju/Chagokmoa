@@ -49,6 +49,20 @@ pub fn t(locale: Locale, key: &str, args: &[(&str, &str)]) -> String {
     })
 }
 
+/// 마일스톤 이름. 모르는 프리셋 키는 키 그대로.
+pub fn milestone_label(
+    locale: Locale,
+    preset_key: Option<&str>,
+    custom_label: Option<&str>,
+) -> String {
+    let Some(key) = preset_key else {
+        return custom_label.unwrap_or_default().to_string();
+    };
+    let path = format!("milestones.presets.{key}");
+    let s = t(locale, &path, &[]);
+    if s == path { key.to_string() } else { s }
+}
+
 /// 멘션 토큰 → `@이름` 평문. 끝의 잘린 토큰은 버림, 모르는 id 는 `@unknown`.
 pub fn plain_mentions(body: &str, names: &HashMap<Uuid, String>, unknown: &str) -> String {
     let mut body = body;
@@ -154,14 +168,9 @@ pub fn body(
         }
         NotificationKind::Milestone => {
             let label = match &n.milestone {
-                Some(m) => match (&m.preset_key, &m.custom_label) {
-                    (Some(key), _) => {
-                        let path = format!("milestones.presets.{key}");
-                        let s = t(locale, &path, &[]);
-                        if s == path { key.clone() } else { s }
-                    }
-                    (None, label) => label.clone().unwrap_or_default(),
-                },
+                Some(m) => {
+                    milestone_label(locale, m.preset_key.as_deref(), m.custom_label.as_deref())
+                }
                 None => String::new(),
             };
             t(
