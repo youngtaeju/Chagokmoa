@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query'
 import {
   act,
   cleanup,
@@ -135,7 +136,38 @@ function pathOf(app: ReturnType<typeof setup>) {
   return app.router.state.location.pathname
 }
 
+// 연결이 끊겼다 붙은 직후. 화면에 떠 있는 조회를 다시 받음.
+function reconnect() {
+  act(() => {
+    onlineManager.setOnline(false)
+    onlineManager.setOnline(true)
+  })
+}
+
 describe('StoryEditor', () => {
+  it('create_keeps_form_when_refetch_fails', async () => {
+    let calls = 0
+    let failing = false
+    const app = setup('/stories/new', {
+      extra: {
+        'GET /api/babies': () => {
+          calls += 1
+          return failing ? apiError(502, 'internal') : json(200, [SKY])
+        },
+      },
+    })
+    const ui = await editor()
+    await app.user.type(ui.body(), '쓰던 글')
+    failing = true
+    const before = calls
+    reconnect()
+    await waitFor(() => {
+      expect(calls).toBeGreaterThan(before)
+      expect(app.queryClient.isFetching()).toBe(0)
+    })
+    expect(ui.body()).toHaveValue('쓰던 글')
+  })
+
   it('create_text_only', async () => {
     const { posts, route } = createRoute()
     const app = setup('/stories/new', { babies: [SKY, SEA], extra: route })
@@ -379,6 +411,34 @@ describe('StoryEditor', () => {
       }
       return { patches, route }
     }
+
+    it('edit_keeps_form_when_refetch_fails', async () => {
+      let calls = 0
+      let failing = false
+      const app = setup('/stories/s/edit', {
+        extra: {
+          'GET /api/stories/s': () => {
+            calls += 1
+            return failing ? apiError(502, 'internal') : json(200, story())
+          },
+        },
+      })
+      const ui = await editor(ko.stories.editTitle)
+      await app.user.type(ui.body(), ' 고치던 글')
+      failing = true
+      // 받은 지 5분 넘은 상세와 같은 상태.
+      await app.queryClient.invalidateQueries({
+        queryKey: storyKey('s'),
+        refetchType: 'none',
+      })
+      const before = calls
+      reconnect()
+      await waitFor(() => {
+        expect(calls).toBeGreaterThan(before)
+        expect(app.queryClient.isFetching()).toBe(0)
+      })
+      expect(ui.body()).toHaveValue(`${storyFixture('s').body} 고치던 글`)
+    })
 
     it('edit_replaces_assets', async () => {
       const { patches, route } = editRoutes(() => [a1, a2])

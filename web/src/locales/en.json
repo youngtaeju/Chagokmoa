@@ -805,7 +805,7 @@
     "clientSecret": "Client secret",
     "secretSet": "Saved. Enter a new one to change it",
     "secretHint": "Issued by the IdP. Leave empty for a public client.",
-    "secretHintSet": "Issued by the IdP. Leave empty for a public client. To remove the stored secret, clear it below.",
+    "secretHintSet": "Issued by the IdP. Leave empty for a public client. To remove the stored secret, clear it below. If you change the Issuer URL or Client ID, enter it again.",
     "clearSecret": "Clear client secret",
     "callbackUrl": "Callback address to register in the IdP",
     "saved": "Saved sign-in settings",

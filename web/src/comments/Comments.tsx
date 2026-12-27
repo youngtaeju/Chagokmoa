@@ -118,24 +118,36 @@ export function CommentThread({
         )}
       </div>
       {actions}
-      <CommentComposer
-        key={editing?.id ?? 'new'}
-        target={target}
-        users={users}
-        editing={editing}
-        notice={gone}
-        onEditDone={() => {
-          setEditing(null)
-        }}
-        onGone={(e) => {
-          if (editing) onGone(e, editing.id)
-        }}
-        onPosted={() => {
-          setGone(null)
-          toEnd.current = true
-          setPosted((n) => n + 1)
-        }}
-      />
+      {/* 고치는 동안 숨김. 쓰던 글과 고른 멘션 유지. */}
+      <div hidden={editing !== null}>
+        <CommentComposer
+          target={target}
+          users={users}
+          editing={null}
+          // 오류는 보이는 입력칸에만.
+          notice={editing ? null : gone}
+          onPosted={() => {
+            setGone(null)
+            toEnd.current = true
+            setPosted((n) => n + 1)
+          }}
+        />
+      </div>
+      {editing && (
+        <CommentComposer
+          key={editing.id}
+          target={target}
+          users={users}
+          editing={editing}
+          notice={gone}
+          onEditDone={() => {
+            setEditing(null)
+          }}
+          onGone={(e) => {
+            onGone(e, editing.id)
+          }}
+        />
+      )}
       <Dialog
         open={deleting !== null}
         onOpenChange={(open) => {

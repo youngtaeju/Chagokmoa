@@ -1,10 +1,14 @@
-import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
+import {
+  onlineManager,
+  QueryClientProvider,
+  useQuery,
+} from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { api, call } from '@/api/client'
 import { json, mockFetch } from '@/test/fetch'
-import { userFixture } from '@/test/fixtures'
+import { babyFixture, userFixture } from '@/test/fixtures'
 import { fakeSub, installPush } from '@/test/push'
 import {
   createQueryClient,
@@ -129,10 +133,12 @@ describe('session', () => {
     }
   })
 
-  // 화면의 useMe 가 오프라인에서 일시정지한 조회를 가드가 이어받아 기다리지 않음.
-  it('load_me_skips_paused_refetch', async () => {
+  // 화면의 useMe 가 오프라인에서 실패한 조회(재시도 대기, 일시정지)를 가드가 이어받아 기다리지 않음.
+  it.each(['fetching', 'paused'])('load_me_skips_%s_refetch', async (state) => {
+    let calls = 0
     mockFetch({
       'GET /api/auth/me': () => {
+        calls += 1
         throw new TypeError('Failed to fetch')
       },
     })
@@ -141,16 +147,20 @@ describe('session', () => {
     onlineManager.setOnline(false)
     try {
       renderHook(() => useMe(), { wrapper })
-      await waitFor(() => {
-        expect(qc.getQueryState(meQueryKey)?.fetchStatus).toBe('paused')
-      })
+      await waitFor(
+        () => {
+          expect(calls).toBe(1)
+          expect(qc.getQueryState(meQueryKey)?.fetchStatus).toBe(state)
+        },
+        { timeout: 3000 },
+      )
       const pending = Symbol('pending')
       const result = await Promise.race([
         loadMe(qc),
         new Promise<symbol>((r) => {
           setTimeout(() => {
             r(pending)
-          }, 1000)
+          }, 2000)
         }),
       ])
       expect(result).toBeUndefined()
@@ -159,7 +169,112 @@ describe('session', () => {
     }
   })
 
-  // 로그아웃(직접·강제) 시 파생물 캐시 삭제. 세션 없이 캐시 응답 방지.
+  // 켜 둔 채 오프라인이 되어도 서비스 워커가 저장된 응답으로 답함.
+  it('offline_query_uses_stored_response', async () => {
+    mockFetch({
+      'GET /api/babies': () => json(200, [babyFixture({ name: '저장본' })]),
+    })
+    const { wrapper } = setup()
+    onlineManager.setOnline(false)
+    try {
+      const { result } = renderHook(
+        () =>
+          useQuery({
+            queryKey: ['babies'],
+            queryFn: () => call(api.GET('/api/babies')),
+          }),
+        { wrapper },
+      )
+      await waitFor(() => {
+        expect(result.current.data?.[0]?.name).toBe('저장본')
+      })
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  // 끊긴 동안 세션 만료. me 가 먼저 null 이 되면 뒤이은 401 이 로그아웃으로 처리되지 않음.
+  it('reconnect_after_session_expiry_logs_out', async () => {
+    let expired = false
+    mockFetch({
+      'GET /api/auth/me': () =>
+        expired
+          ? json(401, { error: 'auth.required', params: {} })
+          : json(200, { user: userFixture('guardian') }),
+      'GET /api/babies': () =>
+        expired
+          ? json(401, { error: 'auth.required', params: {} })
+          : json(200, []),
+    })
+    const { onLogout, wrapper } = setup()
+    const { result } = renderHook(
+      () => ({
+        me: useMe(),
+        babies: useQuery({
+          queryKey: ['babies'],
+          queryFn: () => call(api.GET('/api/babies')),
+        }),
+      }),
+      { wrapper },
+    )
+    await waitFor(() => {
+      expect(result.current.babies.data).toEqual([])
+      expect(result.current.me.user).not.toBeNull()
+    })
+    expired = true
+    onlineManager.setOnline(false)
+    onlineManager.setOnline(true)
+    await waitFor(() => {
+      expect(onLogout).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  // 저장된 응답이 없으면 한 번 시도 뒤 멈춤. 주기 조회도 요청 반복과 오류 없이 로딩 유지.
+  it('offline_query_without_stored_response_waits', async () => {
+    let calls = 0
+    let online = false
+    mockFetch({
+      'GET /api/babies': () => {
+        calls += 1
+        if (!online) throw new TypeError('Failed to fetch')
+        return json(200, [])
+      },
+    })
+    const { wrapper } = setup()
+    onlineManager.setOnline(false)
+    try {
+      const { result } = renderHook(
+        () =>
+          useQuery({
+            queryKey: ['babies'],
+            queryFn: () => call(api.GET('/api/babies')),
+            refetchInterval: 100,
+          }),
+        { wrapper },
+      )
+      await waitFor(
+        () => {
+          expect(result.current.fetchStatus).toBe('paused')
+          expect(calls).toBe(1)
+        },
+        { timeout: 3000 },
+      )
+      await new Promise((r) => setTimeout(r, 500))
+      expect(calls).toBe(1)
+      expect(result.current.isPending).toBe(true)
+      expect(result.current.isError).toBe(false)
+
+      online = true
+      onlineManager.setOnline(true)
+      await waitFor(() => {
+        expect(result.current.data).toEqual([])
+      })
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  // 로그아웃(직접, 강제) 시 파생물 캐시 삭제. 세션 없이 캐시 응답 방지.
   it('sign_out_clears_derivative_cache', async () => {
     const del = vi.fn<(name: string) => Promise<boolean>>()
     del.mockResolvedValue(true)

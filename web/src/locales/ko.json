@@ -804,7 +804,7 @@
     "clientSecret": "Client secret",
     "secretSet": "설정됨, 바꿀 때만 입력",
     "secretHint": "IdP 에서 받은 값이에요. public client 면 비워 두세요.",
-    "secretHintSet": "IdP 에서 받은 값이에요. public client 면 비워 두세요. 저장된 secret 을 없애려면 아래에서 지워 주세요.",
+    "secretHintSet": "IdP 에서 받은 값이에요. public client 면 비워 두세요. 저장된 secret 을 없애려면 아래에서 지워 주세요. Issuer URL 이나 Client ID 를 바꾸면 다시 입력해 주세요.",
     "clearSecret": "client secret 지우기",
     "callbackUrl": "IdP 에 등록할 callback 주소",
     "saved": "로그인 설정을 저장했어요",

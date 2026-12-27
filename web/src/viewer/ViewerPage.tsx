@@ -315,8 +315,8 @@ export function ViewerPage() {
   const like = useToggleLike({ kind: 'asset', id })
   const favorite = useToggleFavorite(id, { fromFavorites })
 
-  // 불러온 목록의 마지막 항목이거나 아직 목록에 없으면 다음 페이지. 실패·끝이면 중단.
-  // 상세 도착 후 판단. 휴지통·다른 아기·이미 지나친 시각처럼 목록에 나올 수 없으면 순회 안 함.
+  // 불러온 목록의 마지막 항목이거나 아직 목록에 없으면 다음 페이지. 실패나 끝이면 중단.
+  // 상세 도착 후 판단. 휴지통, 다른 아기, 이미 지나친 시각처럼 목록에 나올 수 없으면 순회 안 함.
   // 즐겨찾기 목록은 즐겨찾기한 시각 순서라 즐겨찾기 여부와 휴지통만 판단. 앨범도 같은 방식(든 앨범, 휴지통).
   // 이야기, 마일스톤 사진은 한 번에 전부라 더 받을 목록 없음.
   const unlisted =
@@ -530,7 +530,7 @@ export function ViewerPage() {
     },
   })
 
-  // 입력·시트·대화상자·메뉴 안의 키는 무시. 영상 포커스 중 화살표는 탐색용.
+  // 입력, 시트, 대화상자, 메뉴 안의 키는 무시. 영상 포커스 중 화살표는 탐색용.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
@@ -653,6 +653,7 @@ export function ViewerPage() {
 
   return (
     <div
+      data-viewer
       className={cn(
         'fixed inset-0 flex transition-opacity starting:opacity-0',
         closing && 'opacity-0',
@@ -830,6 +831,7 @@ export function ViewerPage() {
         shown &&
         infoPanel && (
           <aside
+            data-comment-panel
             aria-label={
               shown === 'info' ? t('viewer.info') : t('comments.label')
             }

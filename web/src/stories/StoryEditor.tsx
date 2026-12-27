@@ -68,7 +68,8 @@ export function StoryNewPage() {
   const babies = useBabies()
   const users = useUsers()
   if (settings.isPending || babies.isPending) return <RoutePending />
-  if (babies.isError) return <LoadError error={babies.error} />
+  // 재조회 실패로 쓰던 글을 치우지 않음. 처음부터 못 받았을 때만 오류.
+  if (!babies.data) return <LoadError error={babies.error} />
   const list = babies.data
   const initial: Draft = {
     date: search.date && search.date <= today ? search.date : today,
@@ -94,7 +95,7 @@ export function StoryEditPage() {
   const { id } = editRoute.useParams()
   const { user } = useMe()
   const today = useToday()
-  // 고치는 동안 재조회 없음. 시작 값은 폼이 마운트 때 고정, 저장 직전 재조회는 따로.
+  // 고치는 동안 재조회는 재연결 때만. 시작 값은 폼이 마운트 때 고정, 저장 직전 재조회는 따로.
   const story = useQuery({
     ...storyQuery(id),
     staleTime: 5 * 60_000,
@@ -105,7 +106,7 @@ export function StoryEditPage() {
   if (story.isPending || babies.isPending || users.isPending) {
     return <RoutePending />
   }
-  if (story.isError) return <LoadError error={story.error} />
+  if (!story.data) return <LoadError error={story.error} />
   if (user && story.data.author_id !== user.id) {
     return <Navigate to="/stories/$id" params={{ id }} replace />
   }

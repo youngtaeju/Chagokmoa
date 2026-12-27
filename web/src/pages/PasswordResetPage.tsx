@@ -61,11 +61,13 @@ export function PasswordResetPage() {
 
   if (preview.isPending) return <AuthLayout title={t('common.loading')} />
   // 미리보기 실패 또는 입력 중 링크 무효화(만료, 회수, 동시 사용).
-  const linkError = preview.isError
-    ? preview.error
-    : invalidLinkReason(accept.error)
-      ? accept.error
-      : null
+  // 입력 중 재조회의 연결 실패는 무시.
+  const linkError =
+    preview.isError && (!preview.data || invalidLinkReason(preview.error))
+      ? preview.error
+      : invalidLinkReason(accept.error)
+        ? accept.error
+        : null
   if (linkError) {
     const reason = invalidLinkReason(linkError)
     return (

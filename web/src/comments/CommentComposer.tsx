@@ -17,7 +17,7 @@ import {
 // 서버와 같은 기준. 앞뒤 공백 제거 후 유니코드 문자 수.
 const MAX_CHARS = 1000
 
-// 아래 고정 입력칸. editing 이 있으면 그 댓글 고치기. 고치기 시작, 끝마다 key 로 새로 마운트.
+// 아래 고정 입력칸. editing 이 있으면 그 댓글 고치기. 고칠 댓글마다 key 로 새로 마운트.
 export function CommentComposer({
   target,
   users,
@@ -32,9 +32,11 @@ export function CommentComposer({
   editing: AnyComment | null
   // 입력칸 밖에서 난 오류(이미 없는 댓글). 이 입력칸의 오류가 우선.
   notice: unknown
-  onEditDone: () => void
-  onGone: (e: unknown) => void
-  onPosted: () => void
+  // 고치기 전용.
+  onEditDone?: () => void
+  onGone?: (e: unknown) => void
+  // 새 댓글 전용.
+  onPosted?: () => void
 }) {
   const { t } = useTranslation()
   const online = useBrowserOnline()
@@ -54,7 +56,7 @@ export function CommentComposer({
     if (!body || over || pending || !online) return
     if (editing) {
       if (body === editing.body) {
-        onEditDone()
+        onEditDone?.()
         return
       }
       update.mutate(
@@ -62,7 +64,7 @@ export function CommentComposer({
         {
           onSuccess: onEditDone,
           onError: (e) => {
-            if (isCommentGone(e)) onGone(e)
+            if (isCommentGone(e)) onGone?.(e)
           },
         },
       )
@@ -71,7 +73,7 @@ export function CommentComposer({
     create.mutate(body, {
       onSuccess: () => {
         setValue({ text: '', picked: [] })
-        onPosted()
+        onPosted?.()
       },
     })
   }

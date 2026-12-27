@@ -42,7 +42,7 @@ export function Sidebar({ onAdd }: { onAdd: () => void }) {
       MORE.some(({ to }) => pathname === to || pathname.startsWith(`${to}/`)))
   const badge = formatBadge(useUnreadCount() ?? 0)
   return (
-    <div className="sticky top-0 hidden h-dvh w-[220px] shrink-0 flex-col gap-4 border-r border-border px-3 py-4 lg:flex">
+    <div className="sticky top-0 hidden h-dvh w-[220px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border px-3 py-4 lg:flex">
       <p className="flex items-center gap-2 px-3 text-base font-bold text-auth-brand">
         <img
           src="/icon.svg"
