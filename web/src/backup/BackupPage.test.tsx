@@ -5,15 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BackupRun, BackupStatus } from '@/api/types'
 import { initI18n } from '@/i18n'
 import ko from '@/locales/ko.json'
@@ -35,13 +27,6 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
-})
-
-// sonner 는 닫힌 토스트를 200ms(TIME_BEFORE_UNMOUNT) 뒤 setState 로 제거. 언마운트 뒤에도 타이머 잔존.
-// 지금 백업 폴링 테스트가 토스트 수명(4초) 무렵 끝나면 jsdom 해제 뒤 실행돼 window 오류.
-// 언마운트로 새 타이머는 안 생기므로 해제 전 한 번 소진.
-afterAll(async () => {
-  await new Promise((resolve) => setTimeout(resolve, 250))
 })
 
 const KEY = 'ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789'
