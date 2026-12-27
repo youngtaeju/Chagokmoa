@@ -5,7 +5,7 @@ use axum::{
     extract::Request,
     http::{HeaderValue, Method, header},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::get,
 };
 use tower_http::services::ServeDir;
@@ -22,6 +22,7 @@ pub fn router(dir: &Path) -> Router<AppState> {
     let spa = Router::new().fallback(move |req: Request| spa_fallback(req, index.clone()));
     Router::new()
         .route("/frame", get(move || frame_page(frame.clone())))
+        .route("/frame/", get(|| async { Redirect::temporary("/frame") }))
         .fallback_service(ServeDir::new(dir).fallback(spa))
         .layer(middleware::from_fn(guard_and_cache))
 }

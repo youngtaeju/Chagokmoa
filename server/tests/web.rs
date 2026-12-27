@@ -169,6 +169,21 @@ async fn frame_page_served(pool: PgPool) {
     assert!(res.text().contains("<title>t</title>"));
 }
 
+/// 끝에 `/` 를 붙여 열어도 웹앱이 아닌 액자 페이지로.
+#[sqlx::test]
+async fn frame_trailing_slash_redirects(pool: PgPool) {
+    let dir = web_dir();
+    let server = server(pool, Some(&dir));
+    for path in ["/frame/", "/frame/?x=1"] {
+        let res = server
+            .get(path)
+            .add_header(header::ACCEPT, "text/html")
+            .await;
+        res.assert_status(StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(res.header(header::LOCATION), "/frame", "{path}");
+    }
+}
+
 #[sqlx::test]
 async fn frame_page_missing_is_404(pool: PgPool) {
     let dir = web_dir();
