@@ -4,7 +4,7 @@ use std::{panic::AssertUnwindSafe, path::Path, time::Duration};
 
 use anyhow::anyhow;
 use futures_util::FutureExt;
-use tokio::{sync::watch, task::JoinHandle};
+use tokio::{sync::watch, task::JoinHandle, time::Instant};
 use uuid::Uuid;
 
 use super::{ClaimedJob, Job};
@@ -24,7 +24,11 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 /// 프로세스를 죽이는 작업(OOM, 네이티브 크래시)의 크래시 루프 차단용.
 const MAX_ATTEMPTS: i32 = 3;
 
-/// `processing_error`·`last_error` 최대 길이(문자).
+/// 처리 실패 기록이 DB 에러일 때 재시도 간격. `FAILURE_RECORD_RETRIES` 와 곱해 약 1분.
+pub const FAILURE_RECORD_INTERVAL: Duration = Duration::from_secs(5);
+const FAILURE_RECORD_RETRIES: u32 = 12;
+
+/// `processing_error`, `last_error` 최대 길이(문자).
 const ERROR_MAX_CHARS: usize = 500;
 
 /// 처리하는 작업 종류. 액자용 짧은 영상은 맨 끝.
@@ -46,7 +50,7 @@ fn kinds(worker: usize) -> &'static [&'static str] {
 }
 
 /// 작업 1개 처리. 큐가 비었으면 `false`.
-/// 작업 자체 실패·패닉은 자산·작업 행에 기록하고 `Ok(true)`. `Err` 는 큐·DB 오류.
+/// 작업 자체 실패, 패닉은 자산과 작업 행에 기록하고 `Ok(true)`. `Err` 는 큐, DB 오류.
 pub async fn run_next(state: &AppState) -> AppResult<bool> {
     run_one(state, &KINDS).await
 }
@@ -125,9 +129,32 @@ pub(crate) async fn catch_panic<T>(
         })
 }
 
-/// 자산·작업 실패를 한 트랜잭션에 기록. 재처리 요청이 그 사이 상태를 보지 않게.
-/// 자산 행이 그사이 사라졌으면 작업은 조용히 종료, 파생물 정리.
+/// 자산 실패 기록. 놓치면 재기동까지 자산이 `processing` 에 머물러 DB 에러는 한도까지 재시도.
 async fn record_failure(
+    state: &AppState,
+    job_id: Uuid,
+    asset_id: Uuid,
+    attempts: i32,
+    err: &anyhow::Error,
+) -> AppResult<()> {
+    let mut retries = 0;
+    loop {
+        // 연결 대기(최대 5초)도 간격에 포함.
+        let next = Instant::now() + state.failure_record_interval;
+        match try_record_failure(state, job_id, asset_id, attempts, err).await {
+            Err(db) if retries < FAILURE_RECORD_RETRIES => {
+                retries += 1;
+                tracing::warn!(%asset_id, %job_id, retries, error = %db, "failure record failed, retrying");
+                tokio::time::sleep_until(next).await;
+            }
+            res => return res,
+        }
+    }
+}
+
+/// 자산과 작업 실패를 한 트랜잭션에 기록. 재처리 요청이 그 사이 상태를 보지 않게.
+/// 자산 행이 그사이 사라졌으면 작업은 조용히 종료, 파생물 정리.
+async fn try_record_failure(
     state: &AppState,
     job_id: Uuid,
     asset_id: Uuid,
@@ -188,7 +215,7 @@ fn error_message(err: &anyhow::Error, data_dir: &Path) -> String {
     line.chars().take(ERROR_MAX_CHARS).collect()
 }
 
-/// `n` 개 워커. 큐가 비면 깨움·`POLL_INTERVAL`·종료 신호 중 먼저 오는 것까지 대기.
+/// `n` 개 워커. 큐가 비면 깨움, `POLL_INTERVAL`, 종료 신호 중 먼저 오는 것까지 대기.
 /// 종료 신호 후 새 작업을 집지 않고 반환. 진행 중 작업은 끝까지 처리.
 pub fn spawn(state: AppState, n: usize, shutdown: watch::Receiver<bool>) -> Vec<JoinHandle<()>> {
     (0..n)
