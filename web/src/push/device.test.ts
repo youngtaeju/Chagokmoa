@@ -175,6 +175,31 @@ describe('subscribeDevice', () => {
   })
 })
 
+describe('subscribeDevice 서비스 워커 대기', () => {
+  it('gives_up_after_ten_seconds_and_frees_queue', async () => {
+    installPush({ current: null })
+    Object.assign(navigator.serviceWorker, {
+      ready: new Promise(() => undefined),
+    })
+    mockFetch({ 'GET /api/push/key': () => json(200, { public_key: 'AQID' }) })
+    vi.useFakeTimers()
+    try {
+      let error: unknown
+      subscribeDevice().catch((e: unknown) => {
+        error = e
+      })
+      await vi.advanceTimersByTimeAsync(9999)
+      expect(error).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(error).toBeInstanceOf(Error)
+      // 뒤 작업이 막히지 않음.
+      expect(await reconcileDevice()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('reconcileDevice', () => {
   it('shares_running_check', async () => {
     installPush({ current: fakeSub('https://fcm.googleapis.com/a') })

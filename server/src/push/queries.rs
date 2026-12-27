@@ -3,7 +3,8 @@
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use crate::{error::AppResult, notifications::NotificationKind};
+use super::PushKind;
+use crate::error::AppResult;
 
 /// 발송 대상 구독 한 건.
 #[derive(Debug, Clone)]
@@ -61,6 +62,14 @@ pub async fn delete_by_session(exec: impl PgExecutor<'_>, session_id: Uuid) -> A
     Ok(())
 }
 
+/// 복구용. 모든 기기의 구독.
+pub async fn delete_all(exec: impl PgExecutor<'_>) -> AppResult<()> {
+    sqlx::query!("DELETE FROM push_subscriptions")
+        .execute(exec)
+        .await?;
+    Ok(())
+}
+
 /// 만료 응답(404/410) 정리용.
 pub async fn delete_by_endpoint(exec: impl PgExecutor<'_>, endpoint: &str) -> AppResult<()> {
     sqlx::query!(
@@ -98,10 +107,29 @@ pub async fn endpoints(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Ve
     .await?)
 }
 
+/// 한 종류를 모두에게 보낼 때 받는 사람과 언어. 정지된 사용자와 그 종류를 끈 사용자 제외.
+pub async fn recipients(
+    exec: impl PgExecutor<'_>,
+    kind: PushKind,
+) -> AppResult<Vec<(Uuid, String)>> {
+    Ok(sqlx::query!(
+        "SELECT id, locale FROM users u
+         WHERE disabled_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM push_mutes m WHERE m.user_id = u.id AND m.kind = $1)
+         ORDER BY id",
+        kind as PushKind
+    )
+    .fetch_all(exec)
+    .await?
+    .into_iter()
+    .map(|u| (u.id, u.locale))
+    .collect())
+}
+
 /// 끈 종류. 행이 없으면 켜짐.
-pub async fn muted(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Vec<NotificationKind>> {
+pub async fn muted(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Vec<PushKind>> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT kind AS "kind: NotificationKind" FROM push_mutes WHERE user_id = $1"#,
+        r#"SELECT kind AS "kind: PushKind" FROM push_mutes WHERE user_id = $1"#,
         user_id
     )
     .fetch_all(exec)
@@ -111,14 +139,14 @@ pub async fn muted(exec: impl PgExecutor<'_>, user_id: Uuid) -> AppResult<Vec<No
 pub async fn set_muted(
     conn: &mut PgConnection,
     user_id: Uuid,
-    kind: NotificationKind,
+    kind: PushKind,
     mute: bool,
 ) -> AppResult<()> {
     if mute {
         sqlx::query!(
             "INSERT INTO push_mutes (user_id, kind) VALUES ($1, $2) ON CONFLICT DO NOTHING",
             user_id,
-            kind as NotificationKind
+            kind as PushKind
         )
         .execute(conn)
         .await?;
@@ -126,7 +154,7 @@ pub async fn set_muted(
         sqlx::query!(
             "DELETE FROM push_mutes WHERE user_id = $1 AND kind = $2",
             user_id,
-            kind as NotificationKind
+            kind as PushKind
         )
         .execute(conn)
         .await?;

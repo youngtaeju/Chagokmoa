@@ -8,6 +8,7 @@ import {
   unsubscribeDevice,
   type PushSupport,
 } from './device'
+import { clearPromptRecord, hidePrompt } from './prompt'
 
 // 구독 확인이 필요한 상태. 그 밖은 브라우저 구독 없음.
 function canHaveSubscription(s: PushSupport): boolean {
@@ -18,6 +19,8 @@ export function usePushDevice(): {
   support: PushSupport
   // null = 확인 중.
   on: boolean | null
+  // 확인 실패. on 은 false 지만 실제로는 켜져 있을 수 있음.
+  checkFailed: boolean
   pending: boolean
   enable: () => Promise<void>
   disable: () => Promise<void>
@@ -26,15 +29,18 @@ export function usePushDevice(): {
   const [on, setOn] = useState<boolean | null>(() =>
     canHaveSubscription(support) ? null : false,
   )
+  const [checkFailed, setCheckFailed] = useState(false)
   const [pending, setPending] = useState(false)
 
   useEffect(() => {
     if (!canHaveSubscription(support)) return
     let cancelled = false
     void reconcileDevice()
-      .catch(() => false)
+      .catch(() => null)
       .then((v) => {
-        if (!cancelled) setOn(v)
+        if (cancelled) return
+        setOn(v ?? false)
+        setCheckFailed(v === null)
       })
     return () => {
       cancelled = true
@@ -56,9 +62,18 @@ export function usePushDevice(): {
   return {
     support,
     on,
+    checkFailed,
     pending,
-    enable: () => run(subscribeDevice, true),
-    disable: () => run(unsubscribeDevice, false),
+    enable: () =>
+      run(async () => {
+        await subscribeDevice()
+        clearPromptRecord()
+      }, true),
+    disable: () => {
+      // 해지가 중간에 실패해도 끄려던 뜻은 기록.
+      hidePrompt('never')
+      return run(unsubscribeDevice, false)
+    },
   }
 }
 

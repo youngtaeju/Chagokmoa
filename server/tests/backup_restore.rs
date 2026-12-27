@@ -596,6 +596,42 @@ async fn restore_restarts_trash_retention(_: PgPoolOptions, conn: PgConnectOptio
     assert_eq!(normal, vec![kept]);
 }
 
+/// 복구 연습용 서버가 가족 기기로 알림을 보내지 않게 구독만 비움. 로그인과 알림 설정은 유지.
+#[sqlx::test]
+async fn restore_clears_push_subscriptions(_: PgPoolOptions, conn: PgConnectOptions) {
+    let pool = cli_pool(&conn).await;
+    let fx = Fixture::new();
+    let (user, session) = (Uuid::now_v7(), Uuid::now_v7());
+    let rel = "originals/2026/01/a.jpg";
+    let sql = format!(
+        "{}
+         INSERT INTO sessions (id, user_id, token_hash, expires_at)
+         VALUES ('{session}', '{user}', '\\x01', now() + interval '30 days');
+         INSERT INTO push_subscriptions (session_id, endpoint, p256dh, auth)
+         VALUES ('{session}', 'https://fcm.googleapis.com/a', 'p', 'a');
+         INSERT INTO push_mutes (user_id, kind) VALUES ('{user}', 'memory');
+         INSERT INTO settings (key, value) VALUES ('push_reminders', '{{}}'), ('vapid', '{{}}');",
+        owner_and_photo(user, Uuid::now_v7(), rel),
+    );
+    fx.snapshot(&sql, &[(rel, b"a")]).await;
+
+    restore::run(&pool, &fx.opts, steps(major_17), &mut answers(false))
+        .await
+        .unwrap();
+
+    for (sql, expected) in [
+        ("SELECT count(*) FROM push_subscriptions", 0),
+        ("SELECT count(*) FROM sessions", 1),
+        ("SELECT count(*) FROM push_mutes", 1),
+        (
+            "SELECT count(*) FROM settings WHERE key IN ('push_reminders', 'vapid')",
+            2,
+        ),
+    ] {
+        assert_eq!(count(&pool, sql).await, expected, "{sql}");
+    }
+}
+
 #[sqlx::test]
 async fn restore_picks_snapshot(_: PgPoolOptions, conn: PgConnectOptions) {
     let pool = cli_pool(&conn).await;

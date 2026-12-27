@@ -26,6 +26,7 @@ pub mod password_resets;
 pub mod push;
 pub mod reactions;
 pub mod records;
+pub mod reminders;
 pub mod request;
 pub mod routes;
 pub mod scenes;

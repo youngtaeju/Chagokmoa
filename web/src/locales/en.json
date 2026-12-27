@@ -1248,12 +1248,31 @@
       "mention": "Mentions",
       "story": "Stories",
       "milestone": "Milestones",
+      "memory": "Memories",
+      "anniversary": "Birthdays and special days",
       "backup": "Backup failures"
     },
-    "listNote": "All notifications still appear in your list",
+    "listNote": "Your list shows everything except memories and special days",
     "banner": "Get updates as phone notifications",
     "bannerOn": "Turn on",
-    "bannerClose": "Dismiss"
+    "bannerClose": "Dismiss",
+    "prompt": {
+      "text": "Get notified about new photos and birthdays",
+      "hint": "Choose \"Allow\" when asked",
+      "on": "Turn on notifications",
+      "never": "Don't show again",
+      "later": "Not now",
+      "iosText": "Add this app to your Home Screen to get notifications",
+      "iosHint": "Tap your browser's Share button, then \"Add to Home Screen\""
+    }
+  },
+  "reminders": {
+    "today": "Today: {{items}}",
+    "tomorrow": "Tomorrow: {{items}}",
+    "item": "{{name}}'s {{label}}",
+    "milestone": "Milestone from {{when}}: {{label}}",
+    "photo": "Photos from {{when}}",
+    "other": "Memories from {{when}}"
   },
   "loginMethod": {
     "none": "Not linked",

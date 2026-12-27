@@ -1,6 +1,7 @@
 //! 복구 CLI. 새 서버(앱 중지)에서 restic 스냅숏의 원본과 DB 덤프를 되살리고 파생물 재생성 작업을 큐에.
 //! 순서: 서버 버전 → 다른 DB 연결(실행 중인 앱) 확인 → 이전 임시 폴더 정리 → DB, 원본 폴더 확인 → 저장소 열기
-//! → 스냅숏 선택 → 임시 폴더로 복원 → DB 적용(덤프 시점 running 기록 삭제, 휴지통 보관 기간 재시작) → 원본 이동 → 재생성 큐.
+//! → 스냅숏 선택 → 임시 폴더로 복원 → DB 적용(푸시 구독 비움, 덤프 시점 running 기록 삭제, 휴지통 보관 기간 재시작)
+//! → 원본 이동 → 재생성 큐.
 
 use std::{
     collections::BTreeMap,
@@ -26,7 +27,7 @@ use super::{
     run::{self, DbSteps, ServerMajorFn},
     settings,
 };
-use crate::{assets, error::AppResult, media::regen};
+use crate::{assets, error::AppResult, media::regen, push};
 
 /// 복구 CLI 의 DB 연결 이름. 다른 연결(실행 중인 앱) 판정에서 제외.
 pub const APPLICATION_NAME: &str = "chagokmoa-restore";
@@ -282,6 +283,11 @@ pub async fn run(
     }
 
     (steps.apply)(pool, &opts.database_url, &dump_file).await?;
+    // 남기면 복구 연습용 서버도 가족 기기로 알림 발송
+    push::queries::delete_all(pool).await.context(
+        "database restored, but clearing push subscriptions failed; \
+         rerun with --force once the cause is fixed",
+    )?;
     // 남기면 상태 화면에 방금 복구한 백업이 중단(실패)으로 표시
     queries::delete_running(pool).await.context(
         "database restored, but clearing the in-progress backup record failed; \

@@ -1242,12 +1242,31 @@
       "mention": "멘션",
       "story": "이야기",
       "milestone": "마일스톤",
+      "memory": "추억",
+      "anniversary": "기념일",
       "backup": "백업 실패"
     },
-    "listNote": "알림 목록에는 설정과 관계없이 모두 보여요",
+    "listNote": "알림 목록에는 추억과 기념일을 뺀 모든 소식이 보여요",
     "banner": "새 소식을 휴대폰 알림으로 받아 보세요",
     "bannerOn": "켜기",
-    "bannerClose": "닫기"
+    "bannerClose": "닫기",
+    "prompt": {
+      "text": "새 사진과 생일 소식을 알림으로 받아 보세요",
+      "hint": "허용할지 물으면 '허용'을 눌러 주세요",
+      "on": "알림 받기",
+      "never": "다시 보지 않기",
+      "later": "나중에",
+      "iosText": "홈 화면에 추가하면 새 사진 알림을 받을 수 있어요",
+      "iosHint": "브라우저의 공유 버튼을 누르고 '홈 화면에 추가'를 골라 주세요"
+    }
+  },
+  "reminders": {
+    "today": "오늘은 {{items}}이에요",
+    "tomorrow": "내일은 {{items}}이에요",
+    "item": "{{name}}의 {{label}}",
+    "milestone": "{{when}}의 마일스톤: {{label}}",
+    "photo": "{{when}}의 사진이 있어요",
+    "other": "{{when}}의 기록이 있어요"
   },
   "loginMethod": {
     "none": "연결 안 됨",

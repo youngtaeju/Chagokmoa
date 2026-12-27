@@ -53,6 +53,19 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return run
 }
 
+// 마지막 확인 결과가 꺼짐. 홈 카드를 다시 확인하는 동안에도 바로 그리기 위한 기억.
+// false 는 켜짐 또는 모름.
+let knownOff = false
+
+export function isKnownOff(): boolean {
+  return knownOff
+}
+
+// 계정이 바뀔 때와 테스트 간 초기화(test/setup.ts) 공용.
+export function forgetKnownOff(): void {
+  knownOff = false
+}
+
 export async function subscribeDevice(): Promise<void> {
   // 권한 요청이 먼저. iOS 는 사용자 누름 직후에만 권한 창 허용.
   if ((await Notification.requestPermission()) !== 'granted') {
@@ -61,9 +74,27 @@ export async function subscribeDevice(): Promise<void> {
   await serial(subscribeGranted)
 }
 
+const WORKER_READY_MS = 10_000
+
+// 서비스 워커가 등록되지 않으면 ready 는 끝나지 않음. 버튼과 큐가 막히지 않게 제한.
+async function readyRegistration(): Promise<ServiceWorkerRegistration> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('push.workerNotReady'))
+    }, WORKER_READY_MS)
+  })
+  try {
+    return await Promise.race([navigator.serviceWorker.ready, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function subscribeGranted(): Promise<void> {
+  knownOff = false
   const { public_key } = await call(api.GET('/api/push/key'))
-  const reg = await navigator.serviceWorker.ready
+  const reg = await readyRegistration()
   const sub = await reg.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: keyBytes(public_key),
@@ -118,6 +149,17 @@ export async function unsubscribeBrowserOnly(): Promise<void> {
 }
 
 async function checkDevice(): Promise<boolean> {
+  try {
+    const on = await matchesServer()
+    knownOff = !on
+    return on
+  } catch (e) {
+    knownOff = false
+    throw e
+  }
+}
+
+async function matchesServer(): Promise<boolean> {
   const sub = await currentSubscription()
   if (!sub) return false
   const { endpoint } = await call(api.GET('/api/push/subscription'))

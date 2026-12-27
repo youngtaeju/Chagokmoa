@@ -7,7 +7,15 @@ import { SubPage } from '@/components/SubPage'
 import { usePushDevice } from './usePushDevice'
 import { useSetPushPref, usePushPrefs, type PushKind } from './usePushPrefs'
 
-const KINDS: PushKind[] = ['upload', 'comment', 'mention', 'story', 'milestone']
+const KINDS: PushKind[] = [
+  'upload',
+  'comment',
+  'mention',
+  'story',
+  'milestone',
+  'memory',
+  'anniversary',
+]
 // 백업 실패 알림은 소유자만 받음.
 const OWNER_KINDS: PushKind[] = [...KINDS, 'backup']
 

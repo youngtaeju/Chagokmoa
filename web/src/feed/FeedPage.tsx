@@ -1,5 +1,6 @@
 import { getRouteApi } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import { PushPromptCard } from '@/push/PushPromptCard'
 import { DayFeed } from './DayFeed'
 import { MemoryCard } from './MemoryCard'
 
@@ -12,6 +13,7 @@ export function FeedPage() {
   return (
     <div className="mx-auto max-w-[640px]">
       <h1 className="sr-only">{t('nav.home')}</h1>
+      <PushPromptCard />
       <MemoryCard baby={baby} />
       <DayFeed filter={{ baby }} />
     </div>

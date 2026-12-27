@@ -11259,15 +11259,25 @@
           "mention",
           "story",
           "milestone",
+          "memory",
+          "anniversary",
           "backup"
         ],
         "properties": {
+          "anniversary": {
+            "type": "boolean",
+            "description": "100일, 200일, 300일, 생일의 전날과 당일."
+          },
           "backup": {
             "type": "boolean",
             "description": "백업 실패. 소유자만 받음."
           },
           "comment": {
             "type": "boolean"
+          },
+          "memory": {
+            "type": "boolean",
+            "description": "지난 사진과 기록."
           },
           "mention": {
             "type": "boolean"
@@ -11286,6 +11296,13 @@
       "PushPrefsPatch": {
         "type": "object",
         "properties": {
+          "anniversary": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "100일, 200일, 300일, 생일의 전날과 당일."
+          },
           "backup": {
             "type": [
               "boolean",
@@ -11297,6 +11314,13 @@
               "boolean",
               "null"
             ]
+          },
+          "memory": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "지난 사진과 기록."
           },
           "mention": {
             "type": [
