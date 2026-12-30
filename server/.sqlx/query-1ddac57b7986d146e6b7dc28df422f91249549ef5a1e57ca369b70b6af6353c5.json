@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE frames\n             SET all_seed = NULL, all_cursor = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1ddac57b7986d146e6b7dc28df422f91249549ef5a1e57ca369b70b6af6353c5"
+}

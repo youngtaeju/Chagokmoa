@@ -1,40 +1,30 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT recent_seed, recent_cursor, all_seed, all_cursor,\n                video_seed, video_cursor, video_since\n         FROM frames WHERE id = $1",
+  "query": "SELECT all_seed, all_cursor, video_seed, video_cursor, video_since\n         FROM frames WHERE id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "recent_seed",
-        "type_info": "Uuid"
-      },
-      {
-        "ordinal": 1,
-        "name": "recent_cursor",
-        "type_info": "Text"
-      },
-      {
-        "ordinal": 2,
         "name": "all_seed",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 3,
+        "ordinal": 1,
         "name": "all_cursor",
         "type_info": "Text"
       },
       {
-        "ordinal": 4,
+        "ordinal": 2,
         "name": "video_seed",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 5,
+        "ordinal": 3,
         "name": "video_cursor",
         "type_info": "Text"
       },
       {
-        "ordinal": 6,
+        "ordinal": 4,
         "name": "video_since",
         "type_info": "Timestamptz"
       }
@@ -49,10 +39,8 @@
       true,
       true,
       true,
-      true,
-      true,
       true
     ]
   },
-  "hash": "30481476a038c20c5f5518f64efa3f9ab4bd2c62ded66af3bf26ced0492c5bd3"
+  "hash": "41d95ee497d619695a8e6f4ad7b27238a2425bdd8f7511ab2317bfde119cfa8d"
 }
