@@ -97,4 +97,4 @@ SQL 쿼리를 바꾼 뒤에는 `cargo sqlx prepare -- --all-targets` 를 실행�
 
 README 맨 위 배너(`docs/assets/banner.ko.png`, `banner.en.png`)는 `docs/assets/banner.html` 에서 만듭니다. 문구나 장면을 바꾼 뒤 파일 머리 주석의 명령을 `web/` 에서 실행하면 두 이미지를 다시 만듭니다.
 
-기능 절의 화면 이미지(`docs/assets/screenshots/{ko,en}/*.webp`)는 시연 데이터를 넣은 앱 화면을 찍어 폭 600px WebP 로 줄인 것입니다. 찍는 도구와 시연 데이터는 이 레포 밖에서 관리합니다.
+기능 절의 화면 이미지(`docs/assets/screenshots/{ko,en}/*.webp`)는 시연 데이터를 넣은 앱 화면을 찍어 폭 600px WebP 로 줄인 것입니다. 찍는 도구와 시연 데이터는 이 레포 밖에서 관리합니다. [frame-frameo.md](frame-frameo.md) 의 `frame-device.webp`, `frame-device-night.webp` 는 각각 `frame-day.webp`, `frame-night.webp` 에 액자 테두리를 합성한 것입니다.
