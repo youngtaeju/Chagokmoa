@@ -87,18 +87,27 @@ test('upload_and_process', async ({ ownerPage: page }) => {
   await expect(done).toBeVisible({ timeout: 60_000 })
   await expect(done).toBeHidden({ timeout: 10_000 })
 
-  await expect(tiles(page)).toHaveCount(3)
+  // 촬영일 하루 묶음. 사진 2장인 날 + 영상 1개인 날. 처리 후 촬영 시각 반영(폴링 + 재조회) 대기.
+  const days = page.getByRole('main').getByRole('article')
+  await expect(days).toHaveCount(2, { timeout: 60_000 })
   await expect(page.getByRole('img', { name: '처리 중' })).toHaveCount(0, {
     timeout: 60_000,
   })
-  // 촬영일 하루 묶음. 사진 2장인 날 + 영상 1개인 날. 처리 후 촬영 시각 반영(폴링 + 재조회) 대기.
-  await expect(page.getByRole('main').getByRole('article')).toHaveCount(2, {
-    timeout: 60_000,
-  })
   await expect(page.getByRole('img', { name: '처리 실패' })).toHaveCount(0)
-  await expectThumbnailsLoaded(page, 3)
+  await expect(days.filter({ hasText: '영상 1개' })).toHaveCount(1)
+  // 사진 2장은 비슷해서 한 칸. 묶기는 처리 직후라 묶인 목록을 받을 때까지 다시 열기.
+  const photoDay = days.filter({ hasText: '사진 2장' })
+  await expect(async () => {
+    await page.reload()
+    await expect(
+      photoDay.getByRole('link', { name: /비슷한 사진 1장$/ }),
+    ).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 30_000 })
+  await expectThumbnailsLoaded(page, 2)
   // 아기 1명이면 자동 태그.
-  for (const a of await listAssets(page)) expect(a.baby_ids).toHaveLength(1)
+  const assets = await listAssets(page)
+  expect(assets).toHaveLength(3)
+  for (const a of assets) expect(a.baby_ids).toHaveLength(1)
 })
 
 test('day_page', async ({ ownerPage: page }) => {
@@ -142,7 +151,7 @@ test('day_page', async ({ ownerPage: page }) => {
 
 test('baby_age_album', async ({ ownerPage: page }) => {
   await page.goto('/')
-  await expect(tiles(page)).toHaveCount(3)
+  await expect(tiles(page)).toHaveCount(2)
   // 홈 머리글 아바타(아기 1명) → 아기 화면.
   await page.getByRole('banner').getByRole('link', { name: BABY_NAME }).click()
   await expect(page).toHaveURL(/\/babies\/[0-9a-f-]+$/)
@@ -164,9 +173,12 @@ test('baby_age_album', async ({ ownerPage: page }) => {
   const banner = page.getByRole('banner')
   await expect(banner.getByRole('heading', { name: '2개월' })).toBeVisible()
   await expect(banner).toContainText('2024년 5월 1일 ~ 5월 31일')
-  await expect(page.getByRole('main').getByRole('article')).toHaveCount(1)
-  await expect(tiles(page)).toHaveCount(2)
-  await expectThumbnailsLoaded(page, 2)
+  const ageDay = page.getByRole('main').getByRole('article')
+  await expect(ageDay).toHaveCount(1)
+  // 비슷한 사진 2장이라 한 칸.
+  await expect(ageDay).toContainText('사진 2장')
+  await expect(tiles(page)).toHaveCount(1)
+  await expectThumbnailsLoaded(page, 1)
 
   // 뒤로 → 아기 화면.
   await banner.getByRole('button', { name: '뒤로' }).click()
@@ -223,7 +235,7 @@ test('viewer_edit_trash_restore', async ({ ownerPage: page }) => {
   // 홈 피드가 스크롤되도록 낮은 창.
   await page.setViewportSize({ width: 1280, height: 400 })
   await page.goto('/')
-  await expectThumbnailsLoaded(page, 3)
+  await expectThumbnailsLoaded(page, 2)
   await page.evaluate(() => {
     window.scrollTo(0, document.documentElement.scrollHeight)
   })
@@ -236,7 +248,10 @@ test('viewer_edit_trash_restore', async ({ ownerPage: page }) => {
   const scrollY = await page.evaluate(() => window.scrollY)
   expect(scrollY).toBeGreaterThan(0)
 
-  await target.click()
+  // 한 칸짜리 사진은 창보다 높음. 가운데를 누르면 Playwright 가 먼저 스크롤하므로 보이는 아래쪽을 누름.
+  const box = await target.boundingBox()
+  if (!box) throw new Error('사진 위치 없음')
+  await target.click({ position: { x: 20, y: box.height - 20 } })
   await expect(page).toHaveURL(/\/photos\//)
   const id = new URL(page.url()).pathname.split('/').at(-1) ?? ''
 
@@ -266,7 +281,7 @@ test('viewer_edit_trash_restore', async ({ ownerPage: page }) => {
 
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/$/)
-  await expect(tiles(page)).toHaveCount(3)
+  await expect(tiles(page)).toHaveCount(2)
   await expect
     .poll(() => page.evaluate(() => window.scrollY))
     .toBeCloseTo(scrollY, 0)
@@ -319,8 +334,8 @@ test('invite_family_cannot_upload', async ({
     username: `family${String(test.info().retry)}`,
   })
   try {
-    await expect(tiles(guest)).toHaveCount(3)
-    await expectThumbnailsLoaded(guest, 3)
+    await expect(tiles(guest)).toHaveCount(2)
+    await expectThumbnailsLoaded(guest, 2)
     // 주 메뉴는 역할 무관. 추가하기 없음.
     const nav = guest.getByRole('navigation', { name: '주 메뉴' })
     await expect(nav.getByRole('link')).toHaveText([
@@ -390,7 +405,7 @@ test('reactions_round_trip', async ({
   })
   try {
     await page.goto('/')
-    await expectThumbnailsLoaded(page, 3)
+    await expectThumbnailsLoaded(page, 2)
     const photo = tiles(page).first()
     const href = (await photo.getAttribute('href')) ?? ''
     await resetReactions(page, href.split('/').at(-1) ?? '')
@@ -430,7 +445,7 @@ test('reactions_round_trip', async ({
 
     // 홈 하루 묶음 합계.
     await page.goto('/')
-    await expectThumbnailsLoaded(page, 3)
+    await expectThumbnailsLoaded(page, 2)
     await expect(
       page
         .getByRole('main')
@@ -469,7 +484,7 @@ async function resetFavorites(page: Page): Promise<void> {
 test('favorites_flow', async ({ ownerPage: page }) => {
   await resetFavorites(page)
   await page.goto('/')
-  await expectThumbnailsLoaded(page, 3)
+  await expectThumbnailsLoaded(page, 2)
 
   // 첫 사진 ★ → 다음 사진 ★. 첫 사진은 목록 중간(영상이 최신)이라 다음 항목 존재.
   await page
@@ -704,7 +719,7 @@ test('story_round_trip', async ({
     await expect.poll(offsets).toEqual(scrolled)
   } finally {
     await close()
-    // 뒤 테스트(홈 사진 3장, 하루 묶음 수) 전제 유지.
+    // 뒤 테스트(홈 칸 2개, 하루 묶음 수) 전제 유지.
     await resetStories(page, STORY_FILE)
   }
 })
@@ -1126,12 +1141,12 @@ test('tabs_navigation', async ({ ownerPage: page }) => {
 test('offline_banner', async ({ ownerPage: page, context }) => {
   const banner = page.getByText('연결이 없어 저장된 사진만 보여요')
   await page.goto('/')
-  await expectThumbnailsLoaded(page, 3)
+  await expectThumbnailsLoaded(page, 2)
   await expect(banner).toBeHidden()
 
   await context.setOffline(true)
   await expect(banner).toBeVisible()
-  await expectThumbnailsLoaded(page, 3)
+  await expectThumbnailsLoaded(page, 2)
 
   await context.setOffline(false)
   await expect(banner).toBeHidden()
@@ -1156,7 +1171,7 @@ test('security_headers_and_no_csp_violations', async ({ ownerPage: page }) => {
   expect(api.headers()['content-security-policy']).toBeTruthy()
   expect(api.headers()['x-content-type-options']).toBe('nosniff')
 
-  await expectThumbnailsLoaded(page, 3)
+  await expectThumbnailsLoaded(page, 2)
   // 사진·영상 뷰어(이미지·영상 요소 로드).
   for (const [name, ready] of [
     // 뷰어는 지연 로드. 진입 포커스 = 키 입력 수신 준비 완료(영상은 플레이어, 사진은 닫기 버튼).
@@ -1763,7 +1778,7 @@ test('frame_page_csp_and_not_webapp', async ({ ownerPage: page }) => {
     )
     .toBe('activated')
   await page.reload()
-  await expectThumbnailsLoaded(page, 3)
+  await expectThumbnailsLoaded(page, 2)
   await expect
     .poll(() =>
       page.evaluate(() => navigator.serviceWorker.controller !== null),

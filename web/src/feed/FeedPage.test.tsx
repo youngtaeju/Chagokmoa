@@ -118,6 +118,12 @@ describe('FeedPage', () => {
             photo_count: 20,
             preview: previewOf('2024-05-06', 3),
           }),
+          // 장면이 1~2개뿐인 날. 나머지는 보이는 사진과 비슷한 사진.
+          dayFixture('2024-05-05', { photo_count: 11 }),
+          dayFixture('2024-05-04', {
+            photo_count: 6,
+            preview: previewOf('2024-05-04', 2),
+          }),
         ]),
     })
     await screen.findByRole('heading', { name: '5월 10일 금요일' })
@@ -142,6 +148,38 @@ describe('FeedPage', () => {
       within(twenty).getAllByRole('link', { name: /^사진,/ }),
     ).toHaveLength(2)
 
+    // 1칸, 2칸: 안 보이는 사진 수와 그날 화면 링크. 사진 칸은 그대로 뷰어 링크.
+    const eleven = day('5월 5일 일요일')
+    expect(cells('5월 5일 일요일')).toBe(1)
+    const tenMore = within(eleven).getByRole('link', {
+      name: '5월 5일 일요일 비슷한 사진 10장',
+    })
+    expect(tenMore).toHaveTextContent('비슷한 사진 10장')
+    expect(tenMore).toHaveAttribute('href', '/days/2024-05-05')
+    expect(
+      within(eleven).getByRole('link', { name: /^사진,/ }),
+    ).toHaveAttribute('href', '/photos/2024-05-05-a')
+    const six = day('5월 4일 토요일')
+    expect(cells('5월 4일 토요일')).toBe(2)
+    const fourMore = within(six).getByRole('link', {
+      name: '5월 4일 토요일 비슷한 사진 4장',
+    })
+    expect(fourMore).toHaveAttribute('href', '/days/2024-05-04')
+    // 마지막 칸 안, 사진 링크의 형제(링크 중첩 없음).
+    expect(within(six).getAllByRole('listitem')[1]).toContainElement(fourMore)
+    expect(fourMore.parentElement?.closest('a')).toBeNull()
+    expect(within(six).getAllByRole('link', { name: /^사진,/ })).toHaveLength(2)
+    // 다 보이는 날과 3칸인 날은 버튼 없음.
+    for (const name of [
+      '5월 10일 금요일',
+      '5월 9일 목요일',
+      '5월 8일 수요일',
+      '5월 7일 화요일',
+      '5월 6일 월요일',
+    ]) {
+      expect(within(day(name)).queryByText(/비슷한 사진/)).toBeNull()
+    }
+
     // 1장: 원본 비율, 세로 4:5 · 가로 16:9 범위. 크기 모르면 4:3.
     expect(singleAspect(4032, 3024)).toBeCloseTo(4 / 3)
     expect(singleAspect(3024, 4032)).toBeCloseTo(4 / 5)
@@ -149,6 +187,48 @@ describe('FeedPage', () => {
     expect(singleAspect(1080, 1350)).toBeCloseTo(4 / 5)
     expect(singleAspect(null, 3024)).toBeCloseTo(4 / 3)
     expect(singleAspect(4032, 0)).toBeCloseTo(4 / 3)
+  })
+
+  it('similar_link_keeps_baby_filter', async () => {
+    renderFeed({
+      path: `/?baby=${SKY.id}`,
+      days: () => page([dayFixture('2024-05-10', { photo_count: 11 })]),
+    })
+    expect(
+      await screen.findByRole('link', {
+        name: '5월 10일 금요일 비슷한 사진 10장',
+      }),
+    ).toHaveAttribute('href', `/days/2024-05-10?baby=${SKY.id}`)
+  })
+
+  it('similar_link_clears_video_duration', async () => {
+    const [photo, last] = previewOf('2024-05-10', 2)
+    if (!photo || !last) throw new Error('미리보기 없음')
+    const video = { ...last, kind: 'video' as const, duration_ms: 65_000 }
+    renderFeed({
+      days: () =>
+        page([
+          dayFixture('2024-05-10', {
+            photo_count: 5,
+            video_count: 1,
+            preview: [photo, video],
+          }),
+          // 영상이 마지막 칸이 아니면 올리지 않음.
+          dayFixture('2024-05-09', {
+            photo_count: 5,
+            video_count: 1,
+            preview: [video, photo],
+          }),
+        ]),
+    })
+    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+
+    const similar = (name: string) =>
+      within(day(name)).getByRole('link', { name: `${name} 비슷한 사진 4장` })
+    expect(within(day('5월 10일 금요일')).getByText('1:05')).toBeVisible()
+    expect(similar('5월 10일 금요일')).toBeVisible()
+    expect(similar('5월 10일 금요일')).toHaveClass('bottom-5')
+    expect(similar('5월 9일 목요일')).toHaveClass('bottom-0')
   })
 
   it('age_line_variants', async () => {

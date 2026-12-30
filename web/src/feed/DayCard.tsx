@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import IconChevron from '~icons/material-symbols/chevron-right-rounded'
 import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Baby, DaySummary, User } from '@/api/types'
@@ -94,10 +95,13 @@ export const DayCard = memo(function DayCard({
             className="flex min-h-11 items-center justify-between gap-3 text-xs text-muted-foreground tabular-nums"
           >
             <span className="min-w-0 wrap-anywhere">{meta}</span>
-            <ReactionCounts
-              likes={day.like_count}
-              comments={day.comment_count}
-            />
+            <span className="flex shrink-0 items-center gap-1">
+              <ReactionCounts
+                likes={day.like_count}
+                comments={day.comment_count}
+              />
+              <IconChevron aria-hidden className="size-5" />
+            </span>
           </Link>
         </>
       )}

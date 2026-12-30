@@ -56,7 +56,7 @@ async function doubleTap(page: Page, at: Point) {
 
 test('screens_fit_width', async ({ ownerPage: page }) => {
   await page.goto('/')
-  await expectThumbnailsLoaded(page, 3)
+  await expectThumbnailsLoaded(page, 2)
   await expectNoHorizontalOverflow(page)
 
   // 사진 있는 날의 그날 화면(홈 날짜 링크).
@@ -86,7 +86,11 @@ test('screens_fit_width', async ({ ownerPage: page }) => {
     .getByRole('link', { name: '2개월, 2장' })
     .click()
   await expect(page).toHaveURL(/\/age\/2$/)
-  await expect(tiles(page)).toHaveCount(2)
+  // 비슷한 사진 2장이라 한 칸.
+  await expect(tiles(page)).toHaveCount(1)
+  await expect(
+    page.getByRole('link', { name: /비슷한 사진 1장$/ }),
+  ).toBeVisible()
   await expectNoHorizontalOverflow(page)
 
   await page.goto('/settings/trash')
@@ -283,7 +287,7 @@ test('family_tab_bar_fits_width', async ({ page, request }) => {
     '설정',
   ])
   await expect(page.getByRole('button', { name: '추가하기' })).toHaveCount(0)
-  await expectThumbnailsLoaded(page, 3)
+  await expectThumbnailsLoaded(page, 2)
   await expectNoHorizontalOverflow(page)
   // 고정 위치라 문서 넘침에 안 잡힘. 탭 줄 자체 검사.
   expect(
@@ -307,7 +311,7 @@ test('family_tab_bar_fits_width', async ({ page, request }) => {
 // 데스크톱 reactions_round_trip 이 남긴 댓글이 보이는 시트.
 test('comment_sheet_fits_width', async ({ ownerPage: page }) => {
   await page.goto('/')
-  await expectThumbnailsLoaded(page, 3)
+  await expectThumbnailsLoaded(page, 2)
   await tiles(page).first().click()
   await expect(page).toHaveURL(/\/photos\//)
   await page.getByRole('button', { name: /^댓글 보기/ }).click()
@@ -319,7 +323,7 @@ test('comment_sheet_fits_width', async ({ ownerPage: page }) => {
 
 test('viewer_nav_buttons_visible', async ({ ownerPage: page }) => {
   await page.goto('/')
-  await expect(tiles(page)).toHaveCount(3)
+  await expect(tiles(page)).toHaveCount(2)
   const prev = page.getByRole('button', { name: '이전' })
   const next = page.getByRole('button', { name: '다음' })
 
@@ -363,7 +367,7 @@ test('viewer_nav_buttons_visible', async ({ ownerPage: page }) => {
 
 test('upload_sheet_and_pill', async ({ ownerPage: page }) => {
   await page.goto('/')
-  await expect(tiles(page)).toHaveCount(3)
+  await expect(tiles(page)).toHaveCount(2)
   // 떠 있는 (+) → 추가 시트 → 선택창 → 아래 확인 시트. 이미 올린 사진이라 "이미 있어요"로 끝남.
   await page
     .getByTestId('add-fab')
@@ -460,7 +464,7 @@ test('fab_and_pill_fit', async ({ ownerPage: page }) => {
 
 test('viewer_zoom_and_dismiss', async ({ ownerPage: page }) => {
   await page.goto('/')
-  await expect(tiles(page)).toHaveCount(3)
+  await expect(tiles(page)).toHaveCount(2)
   // 첫 사진은 목록 중간(영상이 최신). 다음 항목 있음.
   await page
     .getByRole('link', { name: /^사진,/ })

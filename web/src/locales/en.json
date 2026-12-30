@@ -292,6 +292,8 @@
     "commentCount_other": "{{count}} comments",
     "viewAll_one": "View {{count}} item from {{date}}",
     "viewAll_other": "View all {{count}} from {{date}}",
+    "similar_one": "{{count}} similar photo",
+    "similar_other": "{{count}} similar photos",
     "milestones": "· 🎉 {{names}}",
     "milestonesMore_one": "· 🎉 {{names}} and {{count}} more",
     "milestonesMore_other": "· 🎉 {{names}} and {{count}} more",
