@@ -292,6 +292,8 @@
     "commentCount_other": "댓글 {{count}}개",
     "viewAll_one": "{{date}} {{count}}개 모두 보기",
     "viewAll_other": "{{date}} {{count}}개 모두 보기",
+    "similar_one": "비슷한 사진 {{count}}장",
+    "similar_other": "비슷한 사진 {{count}}장",
     "milestones": "· 🎉 {{names}}",
     "milestonesMore_one": "· 🎉 {{names}} 외 {{count}}",
     "milestonesMore_other": "· 🎉 {{names}} 외 {{count}}",

@@ -35,6 +35,7 @@ export const BABY_NAME = '하늘빛처럼맑은아기'.repeat(4)
 
 const filesDir = path.join(import.meta.dirname, 'files')
 // 서버 테스트 fixture 사본. 사진 2장(같은 날), 영상 1개(한 달 뒤).
+// 사진 2장은 같은 그림이라 홈에서 한 칸. 홈 모자이크 칸은 사진 1 + 영상 1.
 export const FILES = {
   jpg: path.join(filesDir, 'orient6.jpg'),
   heic: path.join(filesDir, 'rotated.heic'),
