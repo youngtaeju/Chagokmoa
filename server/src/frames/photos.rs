@@ -16,8 +16,6 @@ const MAX_NEW: i64 = 20;
 const MAX_MEMORY: i64 = 10;
 /// 묶음에서 이만큼마다 영상 최대 하나.
 const ITEMS_PER_VIDEO: i64 = 10;
-/// "최근" 으로 치는 촬영 기간(일).
-const RECENT_DAYS: i64 = 60;
 pub const MAX_LIMIT: i64 = 50;
 pub const DEFAULT_LIMIT: i64 = 30;
 
@@ -203,19 +201,11 @@ enum Picked {
     Conflict(FramePhotos),
 }
 
-/// 바퀴 하나(최근 사진, 전체 사진, 영상). 장면 순서는 `md5(seed || scene)`, 커서는 마지막으로 지나간 키.
+/// 바퀴 하나(사진, 영상). 장면 순서는 `md5(seed || scene)`, 커서는 마지막으로 지나간 키.
 #[derive(Default)]
 struct Lap {
     seed: Option<Uuid>,
     cursor: Option<String>,
-}
-
-/// 바퀴가 도는 대상.
-enum Source {
-    /// 이 날짜부터 찍은 사진.
-    Recent(NaiveDate),
-    All,
-    Videos,
 }
 
 /// 한 스냅숏에서 묶음을 채우고 바퀴 상태 저장.
@@ -272,9 +262,8 @@ async fn pick(
     videos.extend(
         take_lap(
             &mut tx,
-            &tz,
             &s,
-            Source::Videos,
+            AssetKind::Video,
             &mut laps.video,
             &mut chosen_videos,
             want,
@@ -283,30 +272,15 @@ async fn pick(
     );
 
     let room = room - videos.len() as i64;
-    let recent_from = today - Duration::days(RECENT_DAYS);
-    let mut scenes = take_lap(
+    let scenes = take_lap(
         &mut tx,
-        &tz,
         &s,
-        Source::Recent(recent_from),
-        &mut laps.recent,
+        AssetKind::Photo,
+        &mut laps.photo,
         &mut chosen,
-        (room + 2) / 3,
+        room,
     )
     .await?;
-    let rest = room - scenes.len() as i64;
-    scenes.extend(
-        take_lap(
-            &mut tx,
-            &tz,
-            &s,
-            Source::All,
-            &mut laps.all,
-            &mut chosen,
-            rest,
-        )
-        .await?,
-    );
     let mut shuffled = scene_photos(&mut tx, &tz, &s, AssetKind::Photo, &scenes).await?;
     shuffled.shuffle(&mut rand::rng());
     items.extend(shuffled);
@@ -349,11 +323,10 @@ fn spread(photos: Vec<FramePhoto>, videos: Vec<FramePhoto>, first: bool) -> Vec<
     out
 }
 
-/// 액자의 고르기 상태.
+/// 액자의 고르기 상태. 사진 바퀴는 `all_*` 열. `recent_*` 열은 쓰지 않음.
 #[derive(Default)]
 struct Laps {
-    recent: Lap,
-    all: Lap,
+    photo: Lap,
     video: Lap,
     /// 이 시각 뒤에 올라온 영상이 새 영상.
     video_since: Option<DateTime<Utc>>,
@@ -362,19 +335,14 @@ struct Laps {
 /// 액자 행이 사라졌으면 빈 상태.
 async fn load_laps(conn: &mut PgConnection, frame: Uuid) -> AppResult<Laps> {
     let row = sqlx::query!(
-        "SELECT recent_seed, recent_cursor, all_seed, all_cursor,
-                video_seed, video_cursor, video_since
+        "SELECT all_seed, all_cursor, video_seed, video_cursor, video_since
          FROM frames WHERE id = $1",
         frame,
     )
     .fetch_optional(conn)
     .await?;
     Ok(row.map_or_else(Default::default, |r| Laps {
-        recent: Lap {
-            seed: r.recent_seed,
-            cursor: r.recent_cursor,
-        },
-        all: Lap {
+        photo: Lap {
             seed: r.all_seed,
             cursor: r.all_cursor,
         },
@@ -393,14 +361,12 @@ async fn save_laps(
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "UPDATE frames
-         SET recent_seed = $2, recent_cursor = $3, all_seed = $4, all_cursor = $5,
-             video_seed = $6, video_cursor = $7, video_since = $8
+         SET all_seed = $2, all_cursor = $3,
+             video_seed = $4, video_cursor = $5, video_since = $6
          WHERE id = $1",
         frame,
-        laps.recent.seed,
-        laps.recent.cursor,
-        laps.all.seed,
-        laps.all.cursor,
+        laps.photo.seed,
+        laps.photo.cursor,
         laps.video.seed,
         laps.video.cursor,
         laps.video_since,
@@ -420,18 +386,12 @@ fn is_serialization_failure(e: &sqlx::Error) -> bool {
 /// 영상은 장면이 없어 하나하나가 장면.
 async fn take_lap(
     conn: &mut PgConnection,
-    tz: &str,
     s: &Scope<'_>,
-    source: Source,
+    kind: AssetKind,
     lap: &mut Lap,
     chosen: &mut Vec<Uuid>,
     want: i64,
 ) -> AppResult<Vec<Uuid>> {
-    let (kind, recent_from) = match source {
-        Source::Recent(from) => (AssetKind::Photo, Some(from)),
-        Source::All => (AssetKind::Photo, None),
-        Source::Videos => (AssetKind::Video, None),
-    };
     let mut taken = vec![];
     if want <= 0 {
         return Ok(taken);
@@ -455,32 +415,29 @@ async fn take_lap(
         let rows = sqlx::query!(
             r#"SELECT scene AS "scene!", key AS "key!"
                FROM (
-                   SELECT d.scene, md5($6::uuid::text || d.scene::text) COLLATE "C" AS key
+                   SELECT d.scene, md5($4::uuid::text || d.scene::text) COLLATE "C" AS key
                    FROM (
                        SELECT DISTINCT COALESCE(a.scene_id, a.id) AS scene
                        FROM assets a
-                       WHERE a.kind = $9 AND (a.kind = 'photo' OR a.frame_clips IS NOT NULL)
+                       WHERE a.kind = $7 AND (a.kind = 'photo' OR a.frame_clips IS NOT NULL)
                          AND a.status = 'ready' AND a.deleted_at IS NULL
                          AND a.frame_excluded_at IS NULL
                          AND a.derivatives->'preview'->'formats' ? 'webp'
-                         AND ($2::text = 'all'
-                              OR ($2 = 'babies' AND EXISTS (
+                         AND ($1::text = 'all'
+                              OR ($1 = 'babies' AND EXISTS (
                                     SELECT 1 FROM asset_babies ab
-                                    WHERE ab.asset_id = a.id AND ab.baby_id = ANY($3::uuid[])))
-                              OR ($2 = 'album' AND EXISTS (
+                                    WHERE ab.asset_id = a.id AND ab.baby_id = ANY($2::uuid[])))
+                              OR ($1 = 'album' AND EXISTS (
                                     SELECT 1 FROM album_assets aa
-                                    WHERE aa.asset_id = a.id AND aa.album_id = $4)))
-                         AND ($5::date IS NULL OR (a.taken_at AT TIME ZONE $1)::date >= $5)
+                                    WHERE aa.asset_id = a.id AND aa.album_id = $3)))
                    ) d
                ) k
-               WHERE $7::text IS NULL OR key > $7
+               WHERE $5::text IS NULL OR key > $5
                ORDER BY key
-               LIMIT $8"#,
-            tz,
+               LIMIT $6"#,
             s.kind,
             s.babies,
             s.album,
-            recent_from,
             seed,
             lap.cursor,
             read,

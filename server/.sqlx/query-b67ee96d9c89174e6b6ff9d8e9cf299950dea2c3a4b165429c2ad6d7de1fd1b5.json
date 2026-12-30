@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT scene AS \"scene!\", key AS \"key!\"\n               FROM (\n                   SELECT d.scene, md5($4::uuid::text || d.scene::text) COLLATE \"C\" AS key\n                   FROM (\n                       SELECT DISTINCT COALESCE(a.scene_id, a.id) AS scene\n                       FROM assets a\n                       WHERE a.kind = $7 AND (a.kind = 'photo' OR a.frame_clips IS NOT NULL)\n                         AND a.status = 'ready' AND a.deleted_at IS NULL\n                         AND a.frame_excluded_at IS NULL\n                         AND a.derivatives->'preview'->'formats' ? 'webp'\n                         AND ($1::text = 'all'\n                              OR ($1 = 'babies' AND EXISTS (\n                                    SELECT 1 FROM asset_babies ab\n                                    WHERE ab.asset_id = a.id AND ab.baby_id = ANY($2::uuid[])))\n                              OR ($1 = 'album' AND EXISTS (\n                                    SELECT 1 FROM album_assets aa\n                                    WHERE aa.asset_id = a.id AND aa.album_id = $3)))\n                   ) d\n               ) k\n               WHERE $5::text IS NULL OR key > $5\n               ORDER BY key\n               LIMIT $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scene!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "key!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int8",
+        {
+          "Custom": {
+            "name": "asset_kind",
+            "kind": {
+              "Enum": [
+                "photo",
+                "video"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "b67ee96d9c89174e6b6ff9d8e9cf299950dea2c3a4b165429c2ad6d7de1fd1b5"
+}

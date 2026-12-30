@@ -209,7 +209,7 @@ impl Fx {
         let id: Uuid = self.frame_id.parse().unwrap();
         sqlx::query_as!(
             Laps,
-            "SELECT recent_seed, recent_cursor, all_seed, all_cursor, video_seed, video_cursor
+            "SELECT all_seed, all_cursor, video_seed, video_cursor
              FROM frames WHERE id = $1",
             id
         )
@@ -227,8 +227,6 @@ impl Fx {
 
 #[derive(Debug, PartialEq)]
 struct Laps {
-    recent_seed: Option<Uuid>,
-    recent_cursor: Option<String>,
     all_seed: Option<Uuid>,
     all_cursor: Option<String>,
     video_seed: Option<Uuid>,
@@ -496,7 +494,7 @@ async fn new_photos_scene_not_repeated(pool: PgPool) {
     for _ in 0..20 {
         sqlx::query!(
             "UPDATE frames
-             SET recent_seed = NULL, recent_cursor = NULL, all_seed = NULL, all_cursor = NULL"
+             SET all_seed = NULL, all_cursor = NULL"
         )
         .execute(&pool)
         .await
@@ -788,20 +786,6 @@ async fn memory_ignores_ineligible_photos(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn recent_photos_are_preferred_share(pool: PgPool) {
-    let fx = fx(&pool).await;
-    let recent = fx.photo().await;
-    for _ in 0..20 {
-        fx.photo_with(|s| s.taken_at = at("2020-01-02T00:00:00Z"))
-            .await;
-    }
-    // 6장 중 3분의 1(2장)이 최근 몫인데 최근은 1장뿐이라 그 1장은 반드시 포함
-    let body = fx.photos("?limit=6").await;
-    assert_eq!(ids(&body).len(), 6);
-    assert!(id_set(&body).contains(&recent.to_string()));
-}
-
-#[sqlx::test]
 async fn no_duplicates_and_limit(pool: PgPool) {
     let fx = fx(&pool).await;
     let base = at("2026-03-01T10:00:00Z");
@@ -970,36 +954,20 @@ async fn new_lap_uses_new_order(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn recent_share_is_a_third(pool: PgPool) {
+async fn recent_scenes_not_repeated_within_lap(pool: PgPool) {
     let fx = fx(&pool).await;
-    for _ in 0..40 {
-        fx.photo().await;
+    let mut all = vec![];
+    for i in 0..15 {
+        all.push(fx.photo().await);
+        let day = at("2020-01-01T09:00:00Z") + Duration::days(i);
+        all.push(fx.photo_with(|s| s.taken_at = day).await);
     }
-    for i in 0..40 {
-        fx.photo_with(|s| s.taken_at = at("2020-01-01T09:00:00Z") + Duration::days(i))
-            .await;
+    let mut got = vec![];
+    for _ in 0..3 {
+        got.extend(scenes(&fx.photos("?limit=10").await));
     }
-    let recent_from = db_today(&pool).await - Duration::days(60);
-    let body = fx.photos("?limit=30").await;
-    assert_eq!(ids(&body).len(), 30);
-    unique_scenes(&body);
-    let recent = body["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|i| {
-            i["local_date"]
-                .as_str()
-                .unwrap()
-                .parse::<NaiveDate>()
-                .unwrap()
-                >= recent_from
-        })
-        .count();
-    assert!(recent >= 10, "최근 {recent}");
-    let laps = fx.laps().await;
-    assert!(laps.recent_seed.is_some() && laps.recent_cursor.is_some());
-    assert!(laps.all_seed.is_some() && laps.all_cursor.is_some());
+    assert_eq!(got.len(), 30);
+    assert_eq!(got.into_iter().collect::<HashSet<_>>(), strs(&all));
 }
 
 #[sqlx::test]
@@ -1082,7 +1050,6 @@ async fn scope_change_restarts_laps(pool: PgPool) {
     fx.show_videos(true).await;
     fx.photos("").await;
     let before = fx.laps().await;
-    assert!(before.recent_seed.is_some() && before.recent_cursor.is_some());
     assert!(before.all_seed.is_some() && before.all_cursor.is_some());
     assert!(before.video_seed.is_some() && before.video_cursor.is_some());
 
@@ -1094,8 +1061,6 @@ async fn scope_change_restarts_laps(pool: PgPool) {
     assert_eq!(
         fx.laps().await,
         Laps {
-            recent_seed: None,
-            recent_cursor: None,
             all_seed: None,
             all_cursor: None,
             video_seed: None,

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE frames\n                 SET all_seed = NULL, all_cursor = NULL,\n                     video_seed = NULL, video_cursor = NULL\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db7610697d8ece5ceb9230b02c816e5ac96d8faa5749c0392a7043a7d2e139b3"
+}

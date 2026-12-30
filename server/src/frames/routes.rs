@@ -210,7 +210,7 @@ struct PhotosQuery {
     path = "/api/frame/photos",
     params(PhotosQuery),
     responses(
-        (status = 200, description = "사진 묶음. 새 사진, 추억, 바퀴(최근 60일, 전체) 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음. 영상 표시를 켜면 10개마다 영상 최대 하나를 고르게 배치", body = FramePhotos),
+        (status = 200, description = "사진 묶음. 새 사진, 추억, 바퀴 순. 한 묶음에 같은 장면 없음. 바퀴는 액자별로 이어지며 다 돌기 전에는 같은 장면을 다시 고르지 않음. 영상 표시를 켜면 10개마다 영상 최대 하나를 고르게 배치", body = FramePhotos),
         (status = 400, description = "쿼리 오류 (`request.invalidQuery`)", body = ErrorBody),
         (status = 401, description = "승인된 액자 아님 (`frame.notConnected`)", body = ErrorBody),
     )
