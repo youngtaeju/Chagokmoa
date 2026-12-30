@@ -47,6 +47,18 @@ async fn video(pool: &PgPool, by: Uuid, taken_at: DateTime<Utc>) -> Uuid {
     insert_asset(pool, s).await
 }
 
+/// 장면 직접 지정. 대표는 가장 작은 ID.
+async fn set_scene(pool: &PgPool, members: &[Uuid]) {
+    sqlx::query!(
+        "UPDATE assets SET scene_id = $1 WHERE id = ANY($2)",
+        members.iter().min().unwrap(),
+        members
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 /// UTC 기준 2024-05-`day` `hour`시.
 fn at(day: u32, hour: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2024, 5, day, hour, 0, 0).unwrap()
@@ -117,6 +129,97 @@ async fn days_group_by_local_date(pool: PgPool) {
     assert_eq!(items[0]["preview"][0]["local_date"], "2024-05-03");
     assert_eq!(uuids(&items[0]["uploader_ids"]), [me]);
     assert_eq!(items[0]["baby_ids"], json!([]));
+}
+
+#[sqlx::test]
+async fn preview_one_per_scene(pool: PgPool) {
+    let app = media_app(&pool, Role::Family).await;
+    set_timezone(&pool, "UTC").await;
+    let mut p = Vec::new();
+    for h in 1..=6 {
+        p.push(photo(&pool, app.user.id, at(3, h)).await);
+    }
+    let [_, b1, b2, c1, c2, d] = p[..] else {
+        unreachable!()
+    };
+    set_scene(&pool, &[b1, b2]).await;
+    set_scene(&pool, &[c1, c2]).await;
+
+    let page: Value = app.server.get("/api/days").await.json();
+    let day = day_of(&page, "2024-05-03");
+    assert_eq!(preview_ids(day), [d, c2, b2]);
+    assert_eq!(day["photo_count"], 6);
+}
+
+#[sqlx::test]
+async fn preview_shrinks_when_scenes_are_few(pool: PgPool) {
+    let app = media_app(&pool, Role::Family).await;
+    set_timezone(&pool, "UTC").await;
+    let me = app.user.id;
+    let mut burst = Vec::new();
+    for h in 1..=4 {
+        burst.push(photo(&pool, me, at(1, h)).await);
+    }
+    set_scene(&pool, &burst).await;
+    // 비슷한 사진 사이에 낀 영상
+    let p1 = photo(&pool, me, at(2, 1)).await;
+    let p2 = photo(&pool, me, at(2, 2)).await;
+    let v = video(&pool, me, at(2, 3)).await;
+    let p3 = photo(&pool, me, at(2, 4)).await;
+    set_scene(&pool, &[p1, p2, p3]).await;
+
+    let page: Value = app.server.get("/api/days").await.json();
+    let day = day_of(&page, "2024-05-01");
+    assert_eq!(preview_ids(day), [burst[3]]);
+    assert_eq!(day["photo_count"], 4);
+    let day = day_of(&page, "2024-05-02");
+    assert_eq!(preview_ids(day), [p3, v]);
+    assert_eq!(
+        (&day["photo_count"], &day["video_count"]),
+        (&json!(3), &json!(1))
+    );
+}
+
+#[sqlx::test]
+async fn preview_uses_visible_member(pool: PgPool) {
+    let app = media_app(&pool, Role::Family).await;
+    set_timezone(&pool, "UTC").await;
+    let a = baby(&pool, "a").await;
+    let first = photo(&pool, app.user.id, at(1, 1)).await;
+    let second = photo(&pool, app.user.id, at(1, 2)).await;
+    let latest = photo(&pool, app.user.id, at(1, 3)).await;
+    set_scene(&pool, &[first, second, latest]).await;
+    assets::queries::add_babies(&pool, first, &[a], app.user.id)
+        .await
+        .unwrap();
+    sqlx::query!("UPDATE assets SET deleted_at = now() WHERE id = $1", latest)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let page: Value = app.server.get("/api/days").await.json();
+    assert_eq!(preview_ids(day_of(&page, "2024-05-01")), [second]);
+    let page: Value = app
+        .server
+        .get("/api/days")
+        .add_query_param("baby_id", a)
+        .await
+        .json();
+    assert_eq!(preview_ids(day_of(&page, "2024-05-01")), [first]);
+}
+
+/// 촬영일 수정 뒤 다시 묶기 전. 같은 장면이 두 날짜에 걸친 상태.
+#[sqlx::test]
+async fn preview_scene_across_days(pool: PgPool) {
+    let app = media_app(&pool, Role::Family).await;
+    set_timezone(&pool, "UTC").await;
+    let d1 = photo(&pool, app.user.id, at(1, 12)).await;
+    let d2 = photo(&pool, app.user.id, at(2, 12)).await;
+    set_scene(&pool, &[d1, d2]).await;
+
+    let page: Value = app.server.get("/api/days").await.json();
+    assert_eq!(preview_ids(day_of(&page, "2024-05-01")), [d1]);
+    assert_eq!(preview_ids(day_of(&page, "2024-05-02")), [d2]);
 }
 
 #[sqlx::test]
@@ -1104,16 +1207,20 @@ const PERF_PREVIEWS_SQL: &str = r#"SELECT p.id AS id, p.kind AS kind, p.status A
                  WHERE ab.asset_id = p.id), '{}') AS baby_ids,
        p.derivatives AS derivatives
 FROM (
-    SELECT a.id, a.kind, a.status, a.taken_at, a.width, a.height, a.duration_ms,
-           a.blurhash, a.dominant_color, a.uploaded_by, a.derivatives,
-           (a.taken_at AT TIME ZONE $1)::date AS local_date,
-           row_number() OVER (PARTITION BY (a.taken_at AT TIME ZONE $1)::date
-                              ORDER BY a.taken_at DESC, a.id DESC) AS rn
-    FROM assets a
-    WHERE a.deleted_at IS NULL
-      AND (a.taken_at AT TIME ZONE $1)::date = ANY($2::date[])
-      AND ($3::uuid IS NULL OR EXISTS (
-            SELECT 1 FROM asset_babies ab WHERE ab.asset_id = a.id AND ab.baby_id = $3))
+    SELECT s.*, row_number() OVER (PARTITION BY s.local_date
+                                   ORDER BY s.taken_at DESC, s.id DESC) AS rn
+    FROM (
+        SELECT DISTINCT ON (local_date, COALESCE(a.scene_id, a.id))
+               a.id, a.kind, a.status, a.taken_at, a.width, a.height, a.duration_ms,
+               a.blurhash, a.dominant_color, a.uploaded_by, a.derivatives,
+               (a.taken_at AT TIME ZONE $1)::date AS local_date
+        FROM assets a
+        WHERE a.deleted_at IS NULL
+          AND (a.taken_at AT TIME ZONE $1)::date = ANY($2::date[])
+          AND ($3::uuid IS NULL OR EXISTS (
+                SELECT 1 FROM asset_babies ab WHERE ab.asset_id = a.id AND ab.baby_id = $3))
+        ORDER BY local_date, COALESCE(a.scene_id, a.id), a.taken_at DESC, a.id DESC
+    ) s
 ) p
 WHERE p.rn <= 3
 ORDER BY p.local_date DESC, p.taken_at DESC, p.id DESC"#;

@@ -1975,7 +1975,7 @@ export interface components {
             milestones: components["schemas"]["MilestoneSummary"][];
             /** Format: int64 */
             photo_count: number;
-            /** @description 그날 최신 3장. 촬영 시각 최신순. 사진 없는 날은 빈 배열. */
+            /** @description 그날 서로 다른 장면의 최신 사진 최대 3장. 비슷한 사진은 한 장만. 촬영 시각 최신순. 사진 없는 날은 빈 배열. */
             preview: components["schemas"]["AssetSummary"][];
             /** @description 그날 이야기. 쓴 시각 오래된 순. */
             stories: components["schemas"]["StorySummary"][];
@@ -2516,7 +2516,7 @@ export interface components {
                 milestones: components["schemas"]["MilestoneSummary"][];
                 /** Format: int64 */
                 photo_count: number;
-                /** @description 그날 최신 3장. 촬영 시각 최신순. 사진 없는 날은 빈 배열. */
+                /** @description 그날 서로 다른 장면의 최신 사진 최대 3장. 비슷한 사진은 한 장만. 촬영 시각 최신순. 사진 없는 날은 빈 배열. */
                 preview: components["schemas"]["AssetSummary"][];
                 /** @description 그날 이야기. 쓴 시각 오래된 순. */
                 stories: components["schemas"]["StorySummary"][];

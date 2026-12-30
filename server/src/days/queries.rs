@@ -117,7 +117,8 @@ pub async fn list(
         .collect())
 }
 
-/// 날짜별 최신 3장을 한 번에. 날짜 내림차순, 그 안에서 촬영 시각 최신순.
+/// 날짜별 서로 다른 장면의 최신 사진 최대 3장을 한 번에. 날짜 내림차순, 그 안에서 촬영 시각 최신순.
+/// 장면은 `COALESCE(scene_id, id)`. 날짜 이동 뒤 다시 묶기 전에는 한 장면이 여러 날짜에 걸침.
 pub async fn previews(
     exec: impl PgExecutor<'_>,
     timezone: &str,
@@ -135,16 +136,20 @@ pub async fn previews(
                             WHERE ab.asset_id = p.id), '{}') AS "baby_ids!",
                   p.derivatives AS "derivatives!"
            FROM (
-               SELECT a.id, a.kind, a.status, a.taken_at, a.width, a.height, a.duration_ms,
-                      a.blurhash, a.dominant_color, a.uploaded_by, a.derivatives,
-                      (a.taken_at AT TIME ZONE $1)::date AS local_date,
-                      row_number() OVER (PARTITION BY (a.taken_at AT TIME ZONE $1)::date
-                                         ORDER BY a.taken_at DESC, a.id DESC) AS rn
-               FROM assets a
-               WHERE a.deleted_at IS NULL
-                 AND (a.taken_at AT TIME ZONE $1)::date = ANY($2::date[])
-                 AND ($3::uuid IS NULL OR EXISTS (
-                       SELECT 1 FROM asset_babies ab WHERE ab.asset_id = a.id AND ab.baby_id = $3))
+               SELECT s.*, row_number() OVER (PARTITION BY s.local_date
+                                              ORDER BY s.taken_at DESC, s.id DESC) AS rn
+               FROM (
+                   SELECT DISTINCT ON (local_date, COALESCE(a.scene_id, a.id))
+                          a.id, a.kind, a.status, a.taken_at, a.width, a.height, a.duration_ms,
+                          a.blurhash, a.dominant_color, a.uploaded_by, a.derivatives,
+                          (a.taken_at AT TIME ZONE $1)::date AS local_date
+                   FROM assets a
+                   WHERE a.deleted_at IS NULL
+                     AND (a.taken_at AT TIME ZONE $1)::date = ANY($2::date[])
+                     AND ($3::uuid IS NULL OR EXISTS (
+                           SELECT 1 FROM asset_babies ab WHERE ab.asset_id = a.id AND ab.baby_id = $3))
+                   ORDER BY local_date, COALESCE(a.scene_id, a.id), a.taken_at DESC, a.id DESC
+               ) s
            ) p
            WHERE p.rn <= 3
            ORDER BY p.local_date DESC, p.taken_at DESC, p.id DESC"#,
