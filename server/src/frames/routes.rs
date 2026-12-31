@@ -297,14 +297,14 @@ async fn frame_video_clip(
     responses(
         (status = 200, description = "승인된 액자. 만든 순", body = FramesResponse),
         (status = 401, description = "인증 필요", body = ErrorBody),
-        (status = 403, description = "owner 아님", body = ErrorBody),
+        (status = 403, description = "guardian 이상 아님", body = ErrorBody),
     )
 )]
 async fn list_frames(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> AppResult<AxumJson<FramesResponse>> {
-    current.require(Role::Owner)?;
+    current.require(Role::Guardian)?;
     Ok(AxumJson(FramesResponse {
         frames: queries::list(&state.pool).await?,
     }))
@@ -318,7 +318,7 @@ async fn list_frames(
         (status = 201, description = "승인된 액자. 범위 외에는 기본 설정, 코드는 비워짐", body = Frame),
         (status = 400, description = "이름 오류 (`frame.nameInvalid`), 범위 오류나 없는 아기, 앨범 (`frame.settingsInvalid`). 코드는 그대로 유효", body = ErrorBody),
         (status = 401, description = "인증 필요", body = ErrorBody),
-        (status = 403, description = "owner 아님 또는 CSRF 헤더 누락", body = ErrorBody),
+        (status = 403, description = "guardian 이상 아님 또는 CSRF 헤더 누락", body = ErrorBody),
         (status = 404, description = "코드 없음, 만료, 이미 사용됨 (`frame.codeNotFound`)", body = ErrorBody),
     )
 )]
@@ -327,7 +327,7 @@ async fn approve_frame(
     current: CurrentUser,
     Json(req): Json<ApproveFrameRequest>,
 ) -> AppResult<(StatusCode, AxumJson<Frame>)> {
-    current.require(Role::Owner)?;
+    current.require(Role::Guardian)?;
     let name = normalize_name(&req.name)?;
     let target = validate_target(
         req.scope.unwrap_or(FrameScope::All),
@@ -348,7 +348,7 @@ async fn approve_frame(
         (status = 200, description = "수정된 액자. 보여 줄 사진 범위가 바뀌면 사진 바퀴를 처음부터", body = Frame),
         (status = 400, description = "이름 오류 (`frame.nameInvalid`), 설정 오류 (`frame.settingsInvalid`)", body = ErrorBody),
         (status = 401, description = "인증 필요", body = ErrorBody),
-        (status = 403, description = "owner 아님 또는 CSRF 헤더 누락", body = ErrorBody),
+        (status = 403, description = "guardian 이상 아님 또는 CSRF 헤더 누락", body = ErrorBody),
         (status = 404, description = "액자 없음 (`frame.notFound`)", body = ErrorBody),
     )
 )]
@@ -358,7 +358,7 @@ async fn update_frame(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateFrameRequest>,
 ) -> AppResult<AxumJson<Frame>> {
-    current.require(Role::Owner)?;
+    current.require(Role::Guardian)?;
     let name = req.name.as_deref().map(normalize_name).transpose()?;
     let settings = req
         .settings
@@ -384,7 +384,7 @@ async fn update_frame(
     responses(
         (status = 204, description = "삭제. 그 액자의 연결은 즉시 끊김"),
         (status = 401, description = "인증 필요", body = ErrorBody),
-        (status = 403, description = "owner 아님 또는 CSRF 헤더 누락", body = ErrorBody),
+        (status = 403, description = "guardian 이상 아님 또는 CSRF 헤더 누락", body = ErrorBody),
         (status = 404, description = "액자 없음 (`frame.notFound`)", body = ErrorBody),
     )
 )]
@@ -393,7 +393,7 @@ async fn delete_frame(
     current: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
-    current.require(Role::Owner)?;
+    current.require(Role::Guardian)?;
     queries::delete(&state.pool, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -406,7 +406,7 @@ async fn delete_frame(
         (status = 200, description = "모든 액자에서 제외한 사진과 영상. 제외한 시각 최신순, 휴지통 제외", body = Page<ExcludedItem>),
         (status = 400, description = "쿼리 오류 (`request.invalidQuery`, `asset.invalidCursor`)", body = ErrorBody),
         (status = 401, description = "인증 필요", body = ErrorBody),
-        (status = 403, description = "owner 아님", body = ErrorBody),
+        (status = 403, description = "guardian 이상 아님", body = ErrorBody),
     )
 )]
 async fn list_excluded_photos(
@@ -414,7 +414,7 @@ async fn list_excluded_photos(
     current: CurrentUser,
     Query(q): Query<ExcludedQuery>,
 ) -> AppResult<AxumJson<Page<ExcludedItem>>> {
-    current.require(Role::Owner)?;
+    current.require(Role::Guardian)?;
     let limit = q.limit.unwrap_or(EXCLUDED_DEFAULT_LIMIT);
     if !(1..=EXCLUDED_MAX_LIMIT).contains(&limit) {
         return Err(AppError::bad_request("request.invalidQuery"));

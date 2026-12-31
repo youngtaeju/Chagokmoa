@@ -342,28 +342,50 @@ async fn credentials_do_not_mix(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn owner_only(pool: PgPool) {
+async fn guardian_manages_frames(pool: PgPool) {
+    let (owner, _) = server_as(&pool, "mom", Role::Owner).await;
+    let (_, by_owner) = connected(&pool, &owner, "거실").await;
+    let (guardian, _) = server_as(&pool, "dad", Role::Guardian).await;
+    let (_, by_guardian) = connected(&pool, &guardian, "안방").await;
+
+    let list = guardian.get("/api/frames").await;
+    list.assert_status_ok();
+    let list: Value = list.json();
+    assert_eq!(list["frames"], json!([by_owner, by_guardian]));
+
+    // 관리자가 연결한 액자도 수정과 연결 끊기 가능.
+    let id = by_owner["id"].as_str().expect("id");
+    let renamed = patch(&guardian, id, json!({ "name": "주방" })).await;
+    renamed.assert_status_ok();
+    assert_eq!(renamed.json::<Value>()["name"], "주방");
+    guardian
+        .delete(&format!("/api/frames/{id}"))
+        .add_header(XRW, XRW_VALUE)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test]
+async fn family_forbidden(pool: PgPool) {
     let (owner, _) = server_as(&pool, "mom", Role::Owner).await;
     let (_, frame) = connected(&pool, &owner, "거실").await;
     let id = frame["id"].as_str().expect("id").to_string();
-    for (name, role) in [("dad", Role::Guardian), ("aunt", Role::Family)] {
-        let (other, _) = server_as(&pool, name, role).await;
-        other
-            .get("/api/frames")
-            .await
-            .assert_status(StatusCode::FORBIDDEN);
-        approve(&other, "123456", "x")
-            .await
-            .assert_status(StatusCode::FORBIDDEN);
-        patch(&other, &id, json!({ "name": "x" }))
-            .await
-            .assert_status(StatusCode::FORBIDDEN);
-        other
-            .delete(&format!("/api/frames/{id}"))
-            .add_header(XRW, XRW_VALUE)
-            .await
-            .assert_status(StatusCode::FORBIDDEN);
-    }
+    let (family, _) = server_as(&pool, "aunt", Role::Family).await;
+    family
+        .get("/api/frames")
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    approve(&family, "123456", "x")
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    patch(&family, &id, json!({ "name": "x" }))
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    family
+        .delete(&format!("/api/frames/{id}"))
+        .add_header(XRW, XRW_VALUE)
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
 }
 
 async fn make_baby(pool: &PgPool, name: &str) -> Uuid {

@@ -102,7 +102,7 @@ describe('SettingsPage', () => {
     ).toEqual([ko.me.profile, ko.me.password, ko.me.devices, ko.me.loginMethod])
   })
 
-  // 내 계정, 앱, 우리 집(가족, 휴지통), 시스템(owner). 즐겨찾기는 앨범 탭, 아기는 아기 탭으로만.
+  // 내 계정, 앱, 우리 집(가족, 디지털 액자, 휴지통), 시스템(owner). 즐겨찾기는 앨범 탭, 아기는 아기 탭으로만.
   it('groups_by_role', async () => {
     const account = [
       ko.me.account,
@@ -111,21 +111,18 @@ describe('SettingsPage', () => {
     const app = [ko.me.app, [ko.me.notifications, ko.me.appearance]]
     const expected = {
       family: [account, app, [ko.me.home, [ko.me.family]]],
-      guardian: [account, app, [ko.me.home, [ko.me.family, ko.me.trash]]],
+      guardian: [
+        account,
+        app,
+        [ko.me.home, [ko.me.family, ko.me.frames, ko.me.trash]],
+      ],
       owner: [
         account,
         app,
-        [ko.me.home, [ko.me.family, ko.me.trash]],
+        [ko.me.home, [ko.me.family, ko.me.frames, ko.me.trash]],
         [
           ko.me.system,
-          [
-            ko.me.general,
-            ko.me.frames,
-            ko.me.media,
-            ko.me.backup,
-            ko.me.mail,
-            ko.me.login,
-          ],
+          [ko.me.general, ko.me.media, ko.me.backup, ko.me.mail, ko.me.login],
         ],
       ],
     } as const
@@ -224,15 +221,13 @@ describe('SettingsPage', () => {
     expect(window.history.length).toBe(length)
   })
 
-  it.each([
-    '/settings/backup',
-    '/settings/general',
-    '/settings/media',
-    '/settings/frames',
-  ])('system_pages_owner_only %s', async (path) => {
-    const { router } = renderMe('guardian', path)
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/settings')
-    })
-  })
+  it.each(['/settings/backup', '/settings/general', '/settings/media'])(
+    'system_pages_owner_only %s',
+    async (path) => {
+      const { router } = renderMe('guardian', path)
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/settings')
+      })
+    },
+  )
 })
