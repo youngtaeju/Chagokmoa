@@ -206,7 +206,7 @@ export function FramesPage() {
   const { t } = useTranslation()
   const frames = useQuery(framesQuery)
   return (
-    <SubPage section={t('me.system')} title={t('me.frames')}>
+    <SubPage section={t('me.home')} title={t('me.frames')}>
       <div className="mx-auto grid w-full max-w-xl gap-6">
         <FrameAddress />
         <ConnectForm />

@@ -442,8 +442,14 @@ describe('ExcludedPage', () => {
     ).toBeDisabled()
   })
 
-  it('guardian_is_redirected', async () => {
+  it('guardian_sees_list', async () => {
     const { router } = setup({ role: 'guardian' })
+    expect(await tiles('link')).toHaveLength(3)
+    expect(router.state.location.pathname).toBe('/settings/frames/excluded')
+  })
+
+  it('family_is_redirected', async () => {
+    const { router } = setup({ role: 'family' })
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/settings')
     })

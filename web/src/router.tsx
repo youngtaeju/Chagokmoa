@@ -563,14 +563,14 @@ const settingsLoginRoute = createRoute({
 const settingsFramesRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings/frames',
-  beforeLoad: requireRole('owner', '/settings'),
+  beforeLoad: requireRole('guardian', '/settings'),
   component: FramesPage,
 })
 
 const settingsFramesExcludedRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings/frames/excluded',
-  beforeLoad: requireRole('owner', '/settings'),
+  beforeLoad: requireRole('guardian', '/settings'),
   component: ExcludedPage,
 })
 

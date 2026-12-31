@@ -4277,7 +4277,7 @@
             }
           },
           "403": {
-            "description": "owner 아님",
+            "description": "guardian 이상 아님",
             "content": {
               "application/json": {
                 "schema": {
@@ -4332,7 +4332,7 @@
             }
           },
           "403": {
-            "description": "owner 아님 또는 CSRF 헤더 누락",
+            "description": "guardian 이상 아님 또는 CSRF 헤더 누락",
             "content": {
               "application/json": {
                 "schema": {
@@ -4410,7 +4410,7 @@
             }
           },
           "403": {
-            "description": "owner 아님",
+            "description": "guardian 이상 아님",
             "content": {
               "application/json": {
                 "schema": {
@@ -4567,7 +4567,7 @@
             }
           },
           "403": {
-            "description": "owner 아님 또는 CSRF 헤더 누락",
+            "description": "guardian 이상 아님 또는 CSRF 헤더 누락",
             "content": {
               "application/json": {
                 "schema": {
@@ -4644,7 +4644,7 @@
             }
           },
           "403": {
-            "description": "owner 아님 또는 CSRF 헤더 누락",
+            "description": "guardian 이상 아님 또는 CSRF 헤더 누락",
             "content": {
               "application/json": {
                 "schema": {

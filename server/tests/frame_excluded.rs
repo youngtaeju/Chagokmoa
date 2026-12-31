@@ -279,18 +279,16 @@ async fn roles(pool: PgPool) {
             "auth.forbidden",
         );
     }
-    for server in [&family, &guardian] {
-        assert_error(
-            &server.get(EXCLUDE).await,
-            StatusCode::FORBIDDEN,
-            "auth.forbidden",
-        );
-    }
+    assert_error(
+        &family.get(EXCLUDE).await,
+        StatusCode::FORBIDDEN,
+        "auth.forbidden",
+    );
     for server in [&guardian, &app.server] {
         exclude(server, &[id]).await;
+        assert_eq!(list(server, "").await.0, [id]);
         post(server, REMOVE, &[id])
             .await
             .assert_status(StatusCode::NO_CONTENT);
     }
-    list(&app.server, "").await;
 }

@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Frame } from '@/api/types'
+import type { Frame, Role } from '@/api/types'
 import { initI18n } from '@/i18n'
 import ko from '@/locales/ko.json'
 import { json, mockFetch } from '@/test/fetch'
@@ -52,7 +52,7 @@ function frameFixture(over: Partial<Frame> = {}): Frame {
 function renderFrames(
   frames: Frame[],
   extra: Parameters<typeof mockFetch>[0] = {},
-  role: 'owner' | 'guardian' = 'owner',
+  role: Role = 'owner',
 ) {
   mockFetch({
     ...emptyFeedRoutes,
@@ -632,14 +632,30 @@ describe('frame editor edge cases', () => {
 })
 
 describe('frames access', () => {
-  it('guardian_is_redirected', async () => {
+  it('guardian_manages_frames', async () => {
+    renderFrames([frameFixture()], {}, 'guardian')
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: `${ko.me.home} ${ko.me.frames}`,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: ko.frames.connect }),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: /거실 액자/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('family_is_redirected', async () => {
     const { router, queryClient } = renderFrames(
       [],
       {
         'GET /api/auth/status': () =>
           json(200, { signup_open: false, oidc: null }),
       },
-      'guardian',
+      'family',
     )
     await screen.findByRole('heading', { name: ko.me.account })
     expect(router.state.location.pathname).toBe('/settings')

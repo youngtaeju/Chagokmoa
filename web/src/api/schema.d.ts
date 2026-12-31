@@ -6685,7 +6685,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description owner 아님 */
+            /** @description guardian 이상 아님 */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6736,7 +6736,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description owner 아님 또는 CSRF 헤더 누락 */
+            /** @description guardian 이상 아님 또는 CSRF 헤더 누락 */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6797,7 +6797,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description owner 아님 */
+            /** @description guardian 이상 아님 */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6945,7 +6945,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description owner 아님 또는 CSRF 헤더 누락 */
+            /** @description guardian 이상 아님 또는 CSRF 헤더 누락 */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7008,7 +7008,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description owner 아님 또는 CSRF 헤더 누락 */
+            /** @description guardian 이상 아님 또는 CSRF 헤더 누락 */
             403: {
                 headers: {
                     [name: string]: unknown;
