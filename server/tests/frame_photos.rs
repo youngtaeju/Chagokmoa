@@ -1618,7 +1618,7 @@ async fn videos_follow_scope_and_exclusion(pool: PgPool) {
     }
 }
 
-/// 65초 영상은 세 조각. 번호 하나가 무작위로 나오고 모두 재생 가능.
+/// 95초 영상은 세 조각. 번호 하나가 무작위로 나오고 모두 재생 가능.
 #[sqlx::test]
 async fn clip_served(pool: PgPool) {
     let fx = fx(&pool).await;
@@ -1627,7 +1627,7 @@ async fn clip_served(pool: PgPool) {
     let src = dir.path().join("long.mp4");
     let status = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-f", "lavfi", "-i"])
-        .arg("testsrc=size=64x48:rate=10:duration=65")
+        .arg("testsrc=size=64x48:rate=10:duration=95")
         .args(["-c:v", "libx264", "-preset", "ultrafast"])
         .args(["-pix_fmt", "yuv420p"])
         .arg(&src)

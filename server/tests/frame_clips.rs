@@ -58,7 +58,7 @@ async fn clip_is_small_silent_and_bounded() {
     let dir = TempDir::new().unwrap();
     let src = dir.path().join("src.mp4");
     let dst = dir.path().join("clip.mp4");
-    sample(&src, "1920x1080", 60, 23).await;
+    sample(&src, "1920x1080", 60, 33).await;
     let info = probe(&src).await.unwrap();
     make_clip(&src, &dst, 1_500, &info).await.unwrap();
 
@@ -68,7 +68,7 @@ async fn clip_is_small_silent_and_bounded() {
     assert_eq!(p.pix_fmt.as_deref(), Some("yuv420p"));
     assert_eq!(p.audio_codec, None);
     let d = p.duration_ms.unwrap();
-    assert!((19_900..=20_100).contains(&d), "duration {d}");
+    assert!((29_900..=30_100).contains(&d), "duration {d}");
     assert_eq!(frame_rate(&dst).await, "30/1");
 }
 
@@ -285,8 +285,8 @@ async fn section_without_picture_is_not_counted(pool: PgPool) {
     let src = app.data.path().join("src.mp4");
     let status = Command::new("ffmpeg")
         .args(["-v", "error", "-f", "lavfi", "-i"])
-        .arg("testsrc=size=64x48:rate=10:duration=30")
-        .args(["-f", "lavfi", "-i", "sine=duration=70"])
+        .arg("testsrc=size=64x48:rate=10:duration=40")
+        .args(["-f", "lavfi", "-i", "sine=duration=100"])
         .args(["-c:v", "libx264", "-preset", "ultrafast"])
         .args(["-pix_fmt", "yuv420p", "-c:a", "aac"])
         .arg(&src)
@@ -297,6 +297,42 @@ async fn section_without_picture_is_not_counted(pool: PgPool) {
     let id = finalize_bytes(&app, &std::fs::read(&src).unwrap(), "a.mp4").await;
     drain(&app).await;
     assert_eq!(frame_clips(&pool, id).await, Some(2));
+}
+
+/// 20초 기준으로 만든 짧은 영상 중 길이가 달라지는 것만 다시 생성.
+#[sqlx::test]
+async fn migration_rebuilds_only_clips_cut_at_twenty_seconds(pool: PgPool) {
+    let app = media_app(&pool, Role::Owner).await;
+    let frame = frame(&app).await;
+    show_videos(&app, &frame, true).await;
+    let mut ids = vec![];
+    for (duration_ms, clips) in [
+        (Some(20_000), 1_i16),
+        (Some(20_001), 1),
+        (Some(70_000), 3),
+        (None, 1),
+    ] {
+        let mut seed = AssetSeed::photo(app.user.id);
+        seed.kind = "video";
+        let id = insert_asset(&pool, seed).await;
+        sqlx::query("UPDATE assets SET duration_ms = $2, frame_clips = $3 WHERE id = $1")
+            .bind(id)
+            .bind(duration_ms)
+            .bind(clips)
+            .execute(&pool)
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    sqlx::raw_sql(include_str!("../migrations/0017_longer_frame_clips.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(frame_clips(&pool, ids[0]).await, Some(1));
+    for id in &ids[1..] {
+        assert_eq!(frame_clips(&pool, *id).await, None);
+    }
+    assert_eq!(clips::enqueue_missing(&pool).await.unwrap(), 3);
 }
 
 #[sqlx::test]
