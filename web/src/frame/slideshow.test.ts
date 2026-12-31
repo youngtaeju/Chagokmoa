@@ -259,7 +259,7 @@ describe('Slideshow', () => {
       const el = elements()[0]
       expect(el?.muted).toBe(true)
       expect(el?.playsInline).toBe(true)
-      await seconds(20)
+      await seconds(30)
       expect(shownIds(show.el)).toEqual(['v1'])
       video.fire('ended')
       await flush()
@@ -290,13 +290,13 @@ describe('Slideshow', () => {
 
     it('interval_shorter_than_clip_does_not_cut_it', async () => {
       await start({ interval_seconds: 10 })
-      await seconds(19)
+      await seconds(30)
       expect(shownIds(show.el)).toEqual(['v1'])
     })
 
-    it('stuck_playback_moves_on_after_thirty_seconds', async () => {
+    it('stuck_playback_moves_on_after_forty_seconds', async () => {
       await start({ interval_seconds: 300 })
-      await seconds(29)
+      await seconds(39)
       expect(shownIds(show.el)).toEqual(['v1'])
       await seconds(1)
       expect(shownIds(show.el)).toEqual(['a1'])

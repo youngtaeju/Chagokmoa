@@ -971,7 +971,7 @@
     "blurFill": "Blur the margins",
     "blurFillHint": "When a photo is narrower or shorter than the screen, fill the leftover space with a blurred copy of the photo. When off, it is filled with the photo's main color.",
     "showVideos": "Show videos",
-    "showVideosHint": "Play videos silently between photos, up to 20 seconds each. When you first turn this on, short clips are prepared for the frame, so videos appear as they become ready.",
+    "showVideosHint": "Play videos silently between photos, up to 30 seconds each. When you first turn this on, short clips are prepared for the frame, so videos appear as they become ready.",
     "saved": "Frame settings saved",
     "disconnect": "Disconnect",
     "disconnectTitle": "Disconnect this frame?",

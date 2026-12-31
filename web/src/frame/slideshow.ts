@@ -30,8 +30,8 @@ const MIN_DELAY_MS = 1000
 const IMAGE_TIMEOUT_MS = 30_000
 // 이보다 일찍 끝난 영상은 다시 재생.
 const MIN_CLIP_MS = 10_000
-// 재생이 멈춘 영상이 슬라이드쇼를 세우지 않게. 가장 긴 영상(20초)보다 넉넉히.
-const MAX_CLIP_MS = 30_000
+// 재생이 멈춘 영상이 슬라이드쇼를 세우지 않게. 가장 긴 영상(30초)보다 넉넉히.
+const MAX_CLIP_MS = 40_000
 const MAX_FAILURES = 5
 const MAX_HISTORY = 20
 const MAX_QUEUE = 100

@@ -15,10 +15,10 @@ const MAX_LONG_SIDE: u32 = 1920;
 /// 액자용 짧은 영상의 긴 변. 액자 화면 해상도 수준.
 const CLIP_LONG_SIDE: u32 = 1280;
 /// 액자용 짧은 영상 하나의 최대 길이.
-const CLIP_MS: i64 = 20_000;
-/// 이보다 길면 여러 구간으로.
-const CLIP_SPLIT_MS: i64 = 60_000;
+const CLIP_MS: i64 = 30_000;
 const CLIP_SPLIT: i64 = 3;
+/// 이보다 길면 여러 구간으로. 구간끼리 겹치지 않는 최소 길이.
+const CLIP_SPLIT_MS: i64 = CLIP_SPLIT * CLIP_MS;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const POSTER_TIMEOUT: Duration = Duration::from_secs(60);
@@ -325,7 +325,7 @@ pub async fn make_playback(src: &Path, dst: &Path, plan: Playback, probe: &Probe
     run("ffmpeg", args, timeout).await.map(|_| ())
 }
 
-/// 액자용 짧은 영상들의 시작 위치(ms). 짧은 영상은 처음부터, 1분 이하는 가운데,
+/// 액자용 짧은 영상들의 시작 위치(ms). 짧은 영상은 처음부터, 1분 30초 이하는 가운데,
 /// 더 길면 같은 길이로 나눈 구간마다 가운데.
 pub fn clip_starts(duration_ms: Option<i64>) -> Vec<i64> {
     match duration_ms {
@@ -337,7 +337,7 @@ pub fn clip_starts(duration_ms: Option<i64>) -> Vec<i64> {
     }
 }
 
-/// `start_ms` 부터 최대 20초. 소리와 메타데이터(촬영 위치 등) 제외, 초당 30장 이하.
+/// `start_ms` 부터 최대 30초. 소리와 메타데이터(촬영 위치 등) 제외, 초당 30장 이하.
 pub async fn make_clip(src: &Path, dst: &Path, start_ms: i64, probe: &Probe) -> Result<()> {
     let secs = |ms: i64| format!("{}.{:03}", ms / 1000, ms % 1000);
     let mut args = os_args(&["-v", "error", "-y", "-ss", &secs(start_ms), "-i"]);
@@ -464,11 +464,12 @@ mod tests {
     fn clip_start_positions() {
         assert_eq!(clip_starts(None), [0]);
         assert_eq!(clip_starts(Some(8_000)), [0]);
-        assert_eq!(clip_starts(Some(20_000)), [0]);
-        assert_eq!(clip_starts(Some(30_000)), [5_000]);
-        assert_eq!(clip_starts(Some(60_000)), [20_000]);
-        assert_eq!(clip_starts(Some(60_001)), [0, 20_000, 40_000]);
-        assert_eq!(clip_starts(Some(90_000)), [5_000, 35_000, 65_000]);
+        assert_eq!(clip_starts(Some(30_000)), [0]);
+        assert_eq!(clip_starts(Some(40_000)), [5_000]);
+        assert_eq!(clip_starts(Some(61_000)), [15_500]);
+        assert_eq!(clip_starts(Some(90_000)), [30_000]);
+        assert_eq!(clip_starts(Some(90_001)), [0, 30_000, 60_000]);
+        assert_eq!(clip_starts(Some(120_000)), [5_000, 45_000, 85_000]);
     }
 
     #[tokio::test]
