@@ -59,10 +59,10 @@ function buttonNames(el: HTMLElement): (string | null)[] {
 }
 
 describe('AppShell', () => {
-  // 모아보기와 아기 화면은 자체 머리글. 휴대폰 셸 머리글(우리 집 이름) 숨김.
+  // 모아보기, 아기, 설정 화면은 자체 머리글. 휴대폰 셸 머리글(우리 집 이름) 숨김.
   it('own_header_routes', async () => {
     const sky = babyFixture()
-    const { router } = await renderShell('guardian', '/settings', [sky], {
+    const { router } = await renderShell('guardian', '/', [sky], {
       'GET /api/favorites': () => json(200, { items: [], next_cursor: null }),
       'GET /api/assets': () => json(200, { items: [], next_cursor: null }),
       'GET /api/albums': () => json(200, []),
@@ -91,6 +91,7 @@ describe('AppShell', () => {
       '/albums/videos',
       '/babies',
       `/babies/${sky.id}`,
+      '/settings',
     ]) {
       await router.navigate({ href })
       await waitFor(() => {

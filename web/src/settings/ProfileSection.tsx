@@ -40,6 +40,10 @@ export function ProfileSection({ user }: { user: User }) {
         if (Object.keys(body).length > 0) save.mutate(body)
       }}
     >
+      <p className="text-sm">
+        <span className="font-semibold">{t('auth.username')}</span>{' '}
+        <span className="text-muted-foreground">@{user.username}</span>
+      </p>
       <Field
         label={t('settings.displayName')}
         name="display_name"

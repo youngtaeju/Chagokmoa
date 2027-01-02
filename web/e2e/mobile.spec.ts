@@ -118,8 +118,9 @@ test('screens_fit_width', async ({ ownerPage: page }) => {
 
   await page.goto('/settings')
   await expect(
-    page.getByRole('heading', { name: OWNER.displayName }),
+    page.getByRole('link', { name: `${OWNER.displayName} 관리자` }),
   ).toBeVisible()
+  await expect(page.getByRole('link', { name: /^가족 \d+명$/ })).toBeVisible()
   await expectNoHorizontalOverflow(page)
 
   await page.goto('/settings/general')

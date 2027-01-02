@@ -128,9 +128,40 @@ describe('i18n', () => {
   })
 
   it('ko_en_have_same_keys', () => {
-    // 복수형 접미사(_one/_other)는 언어별 카테고리가 달라 기본 키로 합쳐 비교.
+    // 복수형(_one/_other)은 언어별 카테고리가 다르고 조사(_batchim/_unknown)는 ko 에만 필요해 기본 키로 합쳐 비교.
     const base = (keys: string[]) =>
-      [...new Set(keys.map((k) => k.replace(/_(one|other)$/, '')))].sort()
+      [
+        ...new Set(
+          keys.map((k) => k.replace(/_(one|other|batchim|unknown)$/, '')),
+        ),
+      ].sort()
     expect(base(flatten(en))).toEqual(base(flatten(ko)))
+  })
+
+  // 조사를 고르는 문장은 기본, _batchim, _unknown 셋이 한 벌.
+  it('ko_josa_keys_complete', () => {
+    const keys = new Set(flatten(ko))
+    // josa context 로 부르는 문장. 둘 다 빠지면 키만 봐서는 모르므로 직접 적음.
+    const called = [
+      'feed.uploadedBy',
+      'feed.recordedBy',
+      'notifications.uploadOne',
+      'notifications.uploadMany',
+      'notifications.commentMyPhoto',
+      'notifications.commentPhoto',
+      'notifications.commentStory',
+      'notifications.mention',
+      'notifications.story',
+      'notifications.milestone',
+    ]
+    const found = [...keys]
+      .filter((k) => /_(batchim|unknown)$/.test(k))
+      .map((k) => k.replace(/_(batchim|unknown)$/, ''))
+    // 새로 더한 문장도 목록에 적게.
+    expect([...new Set(found)].filter((k) => !called.includes(k))).toEqual([])
+    const missing = called
+      .flatMap((k) => [k, `${k}_batchim`, `${k}_unknown`])
+      .filter((k) => !keys.has(k))
+    expect(missing).toEqual([])
   })
 })

@@ -21,11 +21,14 @@ const OWNER_KINDS: PushKind[] = [...KINDS, 'backup']
 
 const ROW = 'flex min-h-14 items-center gap-3 px-4 text-sm'
 
-// 설정 화면과 같은 규칙: 그룹 위 실선, 진한 라벨.
+// 설정 화면과 같은 규칙: 그룹 사이는 간격, 강조색 라벨.
 function Group({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
   return (
-    <section className="border-t border-border pt-3 pb-2">
-      <h2 className="px-4 pb-1 text-xs font-bold">{title}</h2>
+    <section role="group" aria-labelledby={id} className="pb-6">
+      <h2 id={id} className="px-4 pb-1 text-xs font-semibold text-accent-ink">
+        {title}
+      </h2>
       {children}
     </section>
   )
@@ -128,8 +131,8 @@ export function NotificationSettingsPage() {
   const { t } = useTranslation()
   return (
     <SubPage section={t('me.app')} title={t('me.notifications')}>
-      {/* 휴대폰은 실선이 화면 끝까지(-mx-4), 넓은 화면은 가운데 열. */}
-      <div className="-mx-4 grid sm:mx-auto sm:max-w-xl">
+      {/* 휴대폰은 줄이 화면 끝까지(-mx-4), 넓은 화면은 가운데 열. */}
+      <div className="-mx-4 grid sm:mx-auto sm:w-full sm:max-w-xl">
         <DeviceGroup />
         <KindsGroup />
       </div>

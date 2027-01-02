@@ -166,7 +166,7 @@ describe('PushPromptCard 보이는 조건', () => {
     })
     pushManager.getSubscription.mockResolvedValue(sub)
     // 기기 확인이 없는 화면 경유. 확인이 기억을 고쳐 주지 않게.
-    await act(() => router.navigate({ to: '/settings' }))
+    await act(() => router.navigate({ to: '/settings/appearance' }))
     const release = holdCheck(getRegistration)
     await act(() => router.navigate({ to: '/' }))
     await settle()

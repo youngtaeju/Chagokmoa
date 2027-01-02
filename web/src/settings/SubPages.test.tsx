@@ -71,6 +71,16 @@ describe('settings sub pages', () => {
     ).toBeInTheDocument()
   })
 
+  it('profile_shows_username', async () => {
+    renderPage({
+      'GET /api/auth/me': () =>
+        json(200, {
+          user: { ...userFixture('guardian'), username: 'gildong' },
+        }),
+    })
+    expect(await screen.findByText('@gildong')).toBeVisible()
+  })
+
   it('wrong_current_password_stays_logged_in', async () => {
     const { user, router } = renderPage(
       {

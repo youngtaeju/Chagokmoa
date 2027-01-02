@@ -698,7 +698,7 @@ test('story_round_trip', async ({
     await expect(page).toHaveURL(/\/notifications$/)
     await page
       .getByRole('main')
-      .getByRole('link', { name: /이야기에 댓글을 남겼어요: "좋았겠다"/ })
+      .getByRole('link', { name: /이야기에 댓글을 남겼어요 좋았겠다/ })
       .first()
       .click()
     await expect(page).toHaveURL(storyUrl)
@@ -1168,7 +1168,15 @@ test('tabs_navigation', async ({ ownerPage: page }) => {
 
   // 설정 → 우리 집 → 가족. 설정 탭이 계속 선택.
   await nav.getByRole('link', { name: '설정' }).click()
-  await page.getByRole('link', { name: '가족', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: '설정', level: 1 }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', {
+      name: /^화면과 언어 (시스템|밝게|어둡게), 한국어$/,
+    }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: /^가족 \d+명$/ }).click()
   await expect(page).toHaveURL(/\/family$/)
   await expect(
     page.getByRole('heading', { name: '가족', level: 1 }),
@@ -1314,7 +1322,7 @@ test('security_headers_and_no_csp_violations', async ({ ownerPage: page }) => {
   await nav.getByRole('link', { name: '설정' }).click()
   await page
     .getByRole('main')
-    .getByRole('link', { name: '가족', exact: true })
+    .getByRole('link', { name: /^가족 \d+명$/ })
     .click()
   await expect(
     page.getByRole('heading', { name: '가족', level: 1 }),
@@ -1323,7 +1331,7 @@ test('security_headers_and_no_csp_violations', async ({ ownerPage: page }) => {
   await expect(page).toHaveURL(/\/settings$/)
   await nav.getByRole('link', { name: '설정' }).click()
   await expect(
-    page.getByRole('heading', { name: OWNER.displayName }),
+    page.getByRole('heading', { name: '설정', level: 1 }),
   ).toBeVisible()
   // 휴지통은 설정 화면 우리 집에서.
   await page.getByRole('main').getByRole('link', { name: '휴지통' }).click()
@@ -1401,8 +1409,12 @@ test('notifications_flow', async ({
     await expect(bell).toBeVisible()
     await bell.click()
     await expect(guest).toHaveURL(/\/notifications$/)
-    const row = guest.getByText(/님이 사진을 올렸어요/)
+    // 이름만 굵게 나뉘어도 한 문장으로 읽힘.
+    const row = guest.getByRole('link', {
+      name: `${OWNER.displayName}가 사진을 올렸어요`,
+    })
     await expect(row).toBeVisible()
+    await expect(row.locator('b')).toHaveText(OWNER.displayName)
 
     // 화면을 열면 읽음 처리.
     await guest.goBack()
@@ -1411,7 +1423,7 @@ test('notifications_flow', async ({
     ).toBeVisible()
 
     await header.getByRole('link', { name: '알림', exact: true }).click()
-    await guest.getByText(/님이 사진을 올렸어요/).click()
+    await row.click()
     await expect(guest).toHaveURL(/\/photos\//)
   } finally {
     // 이어지는 모바일 프로젝트가 타일 수를 단정. 휴지통은 픽스처가 복구하므로 완전 삭제.
