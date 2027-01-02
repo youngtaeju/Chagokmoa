@@ -1400,6 +1400,29 @@ describe('ViewerPage', () => {
     expect(await within(next).findAllByRole('listitem')).toHaveLength(2)
   })
 
+  // 반응 없는 사진에서는 정보 탭, 그다음 사진에서 다시 댓글 탭.
+  it('desktop_comments_tab_survives_unreactable', async () => {
+    wideScreen()
+    const { router, user } = renderViewer({
+      path: '/photos/a',
+      assets: { b: assetFixture('b', { status: 'failed' }) },
+      extra: Object.fromEntries(
+        ['a', 'c'].map((id) => [
+          `GET /api/assets/${id}/comments`,
+          () => json(200, { items: [], next_cursor: null }),
+        ]),
+      ),
+    })
+    await user.click(await screen.findByRole('button', { name: '댓글' }))
+    await screen.findByRole('complementary', { name: ko.comments.label })
+    await user.keyboard('{ArrowRight}')
+    await screen.findByRole('complementary', { name: ko.viewer.info })
+    expect(router.state.location.pathname).toBe('/photos/b')
+    await user.keyboard('{ArrowRight}')
+    await screen.findByRole('complementary', { name: ko.comments.label })
+    expect(router.state.location.pathname).toBe('/photos/c')
+  })
+
   it('typing_arrow_does_not_navigate', async () => {
     wideScreen()
     const { router, user } = renderViewer({
@@ -1511,6 +1534,349 @@ describe('ViewerPage', () => {
     expect(
       await within(panel).findByRole('tab', { name: '댓글 1' }),
     ).toHaveAttribute('aria-selected', 'true')
+  })
+
+  // 휴대폰 시트는 방문 기록 한 칸. 뒤로 가기는 시트만 닫음.
+  describe('sheet_history', () => {
+    const extra: Routes = {
+      'GET /api/assets/a/comments': () =>
+        json(200, { items: [], next_cursor: null }),
+      'GET /api/assets/b/comments': () =>
+        json(200, { items: [], next_cursor: null }),
+    }
+
+    // 홈에서 사진 a 로 들어온 상태.
+    async function enter(more: Routes = {}) {
+      const app = renderViewer({ path: '/', extra: { ...extra, ...more } })
+      await screen.findAllByRole('link', { name: /^사진,/ })
+      await act(() =>
+        app.router.navigate({ to: '/photos/$id', params: { id: 'a' } }),
+      )
+      await detailLoaded()
+      return app
+    }
+    type App = Awaited<ReturnType<typeof enter>>
+
+    const SHEETS: [string, RegExp, (user: App['user']) => Promise<void>][] = [
+      [
+        'comments',
+        /^댓글/,
+        async (user) => {
+          await user.click(screen.getByRole('button', { name: '댓글' }))
+        },
+      ],
+      ['info', /^정보$/, (user) => clickMenu(user, ko.viewer.info)],
+    ]
+
+    function back(router: App['router']) {
+      act(() => {
+        router.history.back()
+      })
+    }
+    async function closed() {
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull()
+      })
+    }
+    async function atHome(router: App['router']) {
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/')
+      })
+    }
+
+    it.each(SHEETS)('back_closes_only_sheet %s', async (panel, name, open) => {
+      const { router, user } = await enter()
+      await open(user)
+      await screen.findByRole('dialog', { name })
+      expect(router.state.location.search).toEqual({ panel })
+
+      back(router)
+      await closed()
+      expect(router.state.location.href).toBe('/photos/a')
+      expect(screen.getByRole('button', { name: LIKE })).toBeVisible()
+
+      back(router)
+      await atHome(router)
+    })
+
+    it.each(SHEETS)('close_undoes_entry %s', async (_, name, open) => {
+      const { router, user } = await enter()
+      await open(user)
+      const sheet = await screen.findByRole('dialog', { name })
+      await user.click(
+        within(sheet).getByRole('button', { name: ko.common.close }),
+      )
+      await closed()
+      expect(router.state.location.href).toBe('/photos/a')
+
+      back(router)
+      await atHome(router)
+    })
+
+    it.each(SHEETS)('forward_reopens_closable %s', async (_, name, open) => {
+      const { router, user } = await enter()
+      await open(user)
+      await screen.findByRole('dialog', { name })
+      await user.keyboard('{Escape}')
+      await closed()
+
+      act(() => {
+        router.history.forward()
+      })
+      await screen.findByRole('dialog', { name })
+      await user.keyboard('{Escape}')
+      await closed()
+      expect(router.state.location.href).toBe('/photos/a')
+    })
+
+    // 브라우저의 뒤로 이동은 비동기. 그 사이 다시 눌러도 한 칸.
+    it('double_close_moves_once', async () => {
+      const { router, user } = await enter()
+      await user.click(screen.getByRole('button', { name: '댓글' }))
+      const sheet = await screen.findByRole('dialog', { name: /^댓글/ })
+      const original = router.history.back
+      const spy = vi.spyOn(router.history, 'back').mockImplementation(() => {
+        setTimeout(() => {
+          act(() => {
+            original()
+          })
+        }, 50)
+      })
+      const button = within(sheet).getByRole('button', {
+        name: ko.common.close,
+      })
+      fireEvent.click(button)
+      fireEvent.click(button)
+      await closed()
+      await new Promise((r) => setTimeout(r, 100))
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(router.state.location.href).toBe('/photos/a')
+    })
+
+    // 알림 진입. 쌓은 기록이 없어 주소에서 panel 만 제거.
+    it('entry_sheet_closes_in_place', async () => {
+      const { router, user } = renderViewer({
+        path: '/photos/a?panel=comments',
+        extra,
+      })
+      await screen.findByRole('dialog', { name: /^댓글/ })
+      const length = router.history.length
+      await user.keyboard('{Escape}')
+      await closed()
+      expect(router.state.location.href).toBe('/photos/a')
+      expect(router.history.length).toBe(length)
+    })
+
+    it('wide_panel_adds_no_entry', async () => {
+      wideScreen()
+      const { router, user } = await enter()
+      const length = router.history.length
+      await user.click(screen.getByRole('button', { name: '댓글' }))
+      const panel = await screen.findByRole('complementary', {
+        name: ko.comments.label,
+      })
+      await user.click(within(panel).getByRole('tab', { name: ko.viewer.info }))
+      await screen.findByRole('complementary', { name: ko.viewer.info })
+      await user.keyboard('{ArrowRight}')
+      await waitFor(() => {
+        expect(router.state.location.href).toBe('/photos/b?panel=info')
+      })
+      await user.click(
+        await screen.findByRole('button', { name: ko.viewer.closeInfo }),
+      )
+      await waitFor(() => {
+        expect(screen.queryByRole('complementary')).toBeNull()
+      })
+      expect(router.state.location.href).toBe('/photos/b')
+      expect(router.history.length).toBe(length)
+
+      back(router)
+      await atHome(router)
+    })
+
+    // 시트를 연 채 가로로 돌려 옆 패널이 된 뒤 넘김. 닫아도 보던 사진.
+    it('rotated_panel_keeps_photo_on_close', async () => {
+      const rotate = rotatableScreen()
+      const { router, user } = await enter()
+      await user.click(screen.getByRole('button', { name: '댓글' }))
+      await screen.findByRole('dialog', { name: /^댓글/ })
+      act(rotate)
+      await screen.findByRole('complementary', { name: ko.comments.label })
+      await user.keyboard('{ArrowRight}')
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/photos/b')
+      })
+      await user.click(
+        await screen.findByRole('button', { name: ko.comments.close }),
+      )
+      await waitFor(() => {
+        expect(screen.queryByRole('complementary')).toBeNull()
+      })
+      await waitFor(() => {
+        expect(router.state.location.href).toBe('/photos/b')
+      })
+
+      back(router)
+      await atHome(router)
+    })
+
+    // 시트가 열린 사이 끝난 앨범에서 빼기. 마지막 사진이면 시트가 아니라 사진 화면을 떠남.
+    it('leaving_skips_sheet_entry', async () => {
+      let respond: (r: Response) => void = () => undefined
+      const { router, user } = renderViewer({
+        path: '/',
+        ids: ['a'],
+        assets: { a: assetFixture('a', { album_ids: [ALBUM] }) },
+        extra: {
+          ...extra,
+          ...albumRoutes(['a']),
+          [`POST /api/albums/${ALBUM}/assets/remove`]: () =>
+            new Promise<Response>((r) => {
+              respond = r
+            }),
+        },
+      })
+      await screen.findAllByRole('link', { name: /^사진,/ })
+      await act(() =>
+        router.navigate({
+          to: '/photos/$id',
+          params: { id: 'a' },
+          search: { from: 'album', of: ALBUM },
+        }),
+      )
+      await clickMenuWhenReady(user, ko.albums.removeFromAlbum)
+      await user.click(screen.getByRole('button', { name: '댓글' }))
+      await screen.findByRole('dialog', { name: /^댓글/ })
+      respond(json(204, null))
+      await atHome(router)
+    })
+  })
+
+  // 보고 있는 사진의 알림 클릭. 기록을 쌓지 않고 이전/다음 목록 유지.
+  describe('push_while_viewing', () => {
+    let sw: EventTarget
+    beforeEach(() => {
+      sw = Object.assign(new EventTarget(), {
+        controller: null,
+        ready: new Promise(() => undefined),
+        getRegistration: () => Promise.resolve(undefined),
+      })
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: sw,
+      })
+    })
+    afterEach(() => {
+      cleanup()
+      Reflect.deleteProperty(navigator, 'serviceWorker')
+    })
+    async function push(url: string) {
+      await act(async () => {
+        sw.dispatchEvent(
+          new MessageEvent('message', { data: { type: 'cgm.navigate', url } }),
+        )
+        await new Promise((r) => setTimeout(r, 50))
+      })
+    }
+
+    const SEARCH = { from: 'album', of: ALBUM } as const
+
+    // 홈에서 앨범 사진 a 로 들어온 상태. add: 다른 가족의 새 댓글.
+    async function enter() {
+      const items = [commentFixture('c1')]
+      const app = renderViewer({
+        path: '/',
+        extra: {
+          ...albumRoutes(['a', 'b']),
+          'GET /api/assets/a': () =>
+            json(
+              200,
+              assetFixture('a', {
+                album_ids: [ALBUM],
+                comment_count: items.length,
+              }),
+            ),
+          'GET /api/assets/a/comments': () =>
+            json(200, { items, next_cursor: null }),
+          'GET /api/assets/b/comments': () =>
+            json(200, { items: [], next_cursor: null }),
+        },
+      })
+      await screen.findAllByRole('link', { name: /^사진,/ })
+      await act(() =>
+        app.router.navigate({
+          to: '/photos/$id',
+          params: { id: 'a' },
+          search: SEARCH,
+        }),
+      )
+      await detailLoaded()
+      const add = () => {
+        items.push(commentFixture('c2', { body: '방금 단 댓글' }))
+      }
+      return { ...app, add }
+    }
+
+    it('open_sheet_keeps_entry', async () => {
+      const { router, user, add } = await enter()
+      await user.click(screen.getByRole('button', { name: '댓글 1' }))
+      await screen.findByRole('dialog', { name: '댓글 1' })
+      const length = router.history.length
+      add()
+      await push('/photos/a?panel=comments')
+      expect(await screen.findByText('방금 단 댓글')).toBeInTheDocument()
+      await screen.findByRole('dialog', { name: '댓글 2' })
+      expect(router.history.length).toBe(length)
+      expect(router.state.location.search).toEqual({
+        ...SEARCH,
+        panel: 'comments',
+      })
+
+      await user.keyboard('{Escape}')
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull()
+      })
+      expect(router.state.location.search).toEqual(SEARCH)
+      act(() => {
+        router.history.back()
+      })
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/')
+      })
+    })
+
+    it('closed_sheet_opens_in_place', async () => {
+      const { router, add } = await enter()
+      const length = router.history.length
+      add()
+      await push('/photos/a?panel=comments')
+      await screen.findByRole('dialog', { name: '댓글 2' })
+      expect(router.history.length).toBe(length)
+      expect(router.state.location.search).toEqual({
+        ...SEARCH,
+        panel: 'comments',
+      })
+    })
+
+    it('without_panel_keeps_sheet', async () => {
+      const { router, user } = await enter()
+      await user.click(screen.getByRole('button', { name: '댓글 1' }))
+      await screen.findByRole('dialog', { name: '댓글 1' })
+      const { href, state } = router.history.location
+      await push('/photos/a')
+      expect(router.history.location.href).toBe(href)
+      expect(router.history.location.state.__TSR_index).toBe(state.__TSR_index)
+      expect(screen.getByRole('dialog', { name: '댓글 1' })).toBeVisible()
+    })
+
+    it('other_photo_adds_entry', async () => {
+      const { router } = await enter()
+      const length = router.history.length
+      await push('/photos/b?panel=comments')
+      await screen.findByRole('dialog', { name: /^댓글/ })
+      expect(router.state.location.href).toBe('/photos/b?panel=comments')
+      expect(router.history.length).toBe(length + 1)
+    })
   })
 
   it('favorites_neighbors', async () => {
@@ -1900,6 +2266,19 @@ describe('ViewerPage', () => {
     await clickMenu(user, ko.viewer.editTakenAt)
     await screen.findByRole('dialog', { name: ko.viewer.info })
     expect(document.activeElement?.tagName).toBe('INPUT')
+  })
+
+  // 데스크톱 옆 패널도 메뉴가 입력칸의 포커스를 되찾지 않음.
+  it('wide_edit_taken_at_focuses_input', async () => {
+    wideScreen()
+    const { user } = renderViewer({ path: '/photos/a', ids: ['a'] })
+    await detailLoaded()
+    await clickMenu(user, ko.viewer.editTakenAt)
+    const panel = await screen.findByRole('complementary', {
+      name: ko.viewer.info,
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(within(panel).getByLabelText(ko.viewer.takenAt)).toHaveFocus()
   })
 
   // 메뉴에서 연 시트, 대화상자를 닫으면 더 보기로 포커스 복귀. 포인터 잠금도 남지 않음.
@@ -2465,6 +2844,30 @@ async function frameMenuItem(user: ReturnType<typeof renderViewer>['user']) {
   return within(await screen.findByRole('menu')).findByRole('menuitem', {
     name: FRAME_MENU,
   })
+}
+
+// 좁은 화면으로 시작. 돌려준 함수를 부르면 1024px 이상.
+function rotatableScreen() {
+  let wide = false
+  const listeners = new Set<(e: { matches: boolean }) => void>()
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query: string) =>
+      ({
+        get matches() {
+          return wide && query === '(min-width: 1024px)'
+        },
+        media: query,
+        addEventListener: (_: string, l: () => void) =>
+          query === '(min-width: 1024px)' && listeners.add(l),
+        removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+      }) as unknown as MediaQueryList,
+  )
+  return () => {
+    wide = true
+    listeners.forEach((l) => {
+      l({ matches: true })
+    })
+  }
 }
 
 const ALBUM = '00000000-0000-4000-8000-0000000000a1'

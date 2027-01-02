@@ -228,13 +228,13 @@ function calendarSearch(s: Record<string, unknown>): {
   }
 }
 
-// 뷰어 전용. from = 이전/다음 목록(없으면 타임라인), of = 이야기, 마일스톤, 앨범 id, panel = 진입 시 열 패널.
-// 그 밖의 값, of 없는 story/milestone/album 은 버림. of 는 story/milestone/album 일 때만. panel 은 comments 만.
+// 뷰어 전용. from = 이전/다음 목록(없으면 타임라인), of = 이야기, 마일스톤, 앨범 id, panel = 열린 패널(데스크톱 옆 패널, 휴대폰 시트).
+// 그 밖의 값, of 없는 story/milestone/album 은 버림. of 는 story/milestone/album 일 때만.
 function viewerSearch(s: Record<string, unknown>): {
   baby?: string
   from?: 'favorites' | 'videos' | 'story' | 'milestone' | 'album'
   of?: string
-  panel?: 'comments'
+  panel?: 'comments' | 'info'
 } {
   const of = typeof s.of === 'string' && s.of !== '' ? s.of : undefined
   const from =
@@ -251,7 +251,7 @@ function viewerSearch(s: Record<string, unknown>): {
       from === 'story' || from === 'milestone' || from === 'album'
         ? of
         : undefined,
-    panel: s.panel === 'comments' ? 'comments' : undefined,
+    panel: s.panel === 'comments' || s.panel === 'info' ? s.panel : undefined,
   }
 }
 
@@ -471,7 +471,7 @@ const storyNewRoute = createRoute({
 const storyRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/stories/$id',
-  // panel = 댓글 알림 진입. 휴대폰은 시트 열림 상태, 데스크톱은 댓글 위치로 이동. comments 만.
+  // panel: 휴대폰은 댓글 시트 열림 상태, 데스크톱은 댓글 알림 진입(댓글 위치로 이동). comments 만.
   validateSearch: (s: Record<string, unknown>): { panel?: 'comments' } => ({
     panel: s.panel === 'comments' ? 'comments' : undefined,
   }),

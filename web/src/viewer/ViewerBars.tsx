@@ -158,6 +158,15 @@ export function ViewerBars({
                 collisionPadding={8}
                 // 낮은 창에서는 메뉴 안에서 스크롤. 아래에 더 있으면 끝에 그늘.
                 className="dark z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto rounded-xl border scroll-hint p-1 text-popover-foreground shadow-lg"
+                // 정보 시트와 옆 패널은 주소 이동 뒤라 메뉴가 닫힌 다음 열림. 그 안으로 옮겨 간 포커스를 되찾지 않게.
+                onCloseAutoFocus={(e) => {
+                  if (
+                    document.activeElement?.closest(
+                      '[role="dialog"], [data-comment-panel]',
+                    )
+                  )
+                    e.preventDefault()
+                }}
               >
                 {/* 오프라인이면 서버에 쓰는 항목은 막음. 대기한 요청이 재연결 때 나가 화면을 옮기지 않게. */}
                 {reactions && (

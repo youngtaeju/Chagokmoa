@@ -1,10 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  getRouteApi,
-  Link,
-  useCanGoBack,
-  useRouter,
-} from '@tanstack/react-router'
+import { getRouteApi, Link, useRouter } from '@tanstack/react-router'
 import IconBack from '~icons/material-symbols/arrow-back-rounded'
 import IconMore from '~icons/material-symbols/more-vert-rounded'
 import { DropdownMenu } from 'radix-ui'
@@ -30,6 +25,7 @@ import {
 import { AgeLine, ageParts } from '@/feed/dayMeta'
 import { errorMessage } from '@/i18n'
 import { formatDay, formatDayWithYear } from '@/lib/dates'
+import { leaveScreen, useSheetEntry } from '@/lib/sheetEntry'
 import { useMediaQuery, WIDE } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useUsers } from '@/members/useUsers'
@@ -58,7 +54,6 @@ function StoryMenu({ story }: { story: Story }) {
   const { t } = useTranslation()
   const { user } = useMe()
   const router = useRouter()
-  const canGoBack = useCanGoBack()
   const qc = useQueryClient()
   const [deleting, setDeleting] = useState(false)
   const [likersOpen, setLikersOpen] = useState(false)
@@ -88,8 +83,9 @@ function StoryMenu({ story }: { story: Story }) {
         unsubscribe()
         qc.removeQueries({ queryKey: storyKey(story.id) })
       })
-      if (canGoBack) router.history.back()
-      else void router.navigate({ to: '/', replace: true })
+      if (!leaveScreen(router.history)) {
+        void router.navigate({ to: '/', replace: true })
+      }
     },
   })
 
@@ -270,7 +266,7 @@ export function StoryPage() {
   const { panel } = route.useSearch()
   const wide = useMediaQuery(WIDE)
   const router = useRouter()
-  const canGoBack = useCanGoBack()
+  const undoSheet = useSheetEntry(panel === 'comments')
   const commentsRef = useRef<HTMLButtonElement>(null)
   const today = useToday()
   const timezone = useSettings()?.timezone
@@ -285,13 +281,16 @@ export function StoryPage() {
         : false,
   })
   // 시트 열림은 주소 기준. 보고 있는 이야기의 댓글 알림을 눌러도 열림.
+  // 휴대폰에서 열 때만 방문 기록 추가. 뒤로 가기는 시트만 닫음.
   function setPanel(open: boolean) {
+    if (!open && undoSheet()) return
+    const push = open && !wide && !router.history.location.state.sheet
     void router.navigate({
       to: '/stories/$id',
       params: { id },
       search: open ? { panel: 'comments' } : {},
-      replace: true,
       resetScroll: false,
+      ...(push ? { state: { sheet: true } } : { replace: true, state: true }),
     })
   }
   // 다른 곳에서 지워진 이야기. 이전 응답이 남아 있어도 찾을 수 없음으로.
@@ -402,8 +401,9 @@ export function StoryPage() {
           size="icon"
           aria-label={t('stories.back')}
           onClick={() => {
-            if (canGoBack) router.history.back()
-            else void router.navigate({ to: '/', replace: true })
+            if (!leaveScreen(router.history)) {
+              void router.navigate({ to: '/', replace: true })
+            }
           }}
         >
           <IconBack aria-hidden className="size-6" />

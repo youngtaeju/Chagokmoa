@@ -1,4 +1,11 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role, Story, StoryComment, User } from '@/api/types'
 import { meQueryKey } from '@/auth/session'
@@ -266,7 +273,7 @@ describe('StoryPage', () => {
     expect(await menuNames(user)).toEqual([ko.reactions.likersTitle])
   })
 
-  // 휴대폰. 시트 열림은 주소의 panel 기준, 방문 기록은 쌓지 않음.
+  // 휴대폰. 시트 열림은 주소의 panel 기준. 열며 쌓은 방문 기록은 닫으면 되돌림.
   it('comment_button_toggles_sheet', async () => {
     const { user, router } = setup(WITH_COMMENT)
     const button = await screen.findByRole('button', {
@@ -276,7 +283,7 @@ describe('StoryPage', () => {
       screen.queryByRole('textbox', { name: ko.comments.input }),
     ).toBeNull()
     expect(screen.queryByRole('complementary')).toBeNull()
-    const length = router.history.length
+    const index = router.history.location.state.__TSR_index
 
     await user.click(button)
     const sheet = await screen.findByRole('dialog', { name: '댓글 1' })
@@ -289,6 +296,89 @@ describe('StoryPage', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })
+    expect(router.state.location.href).toBe('/stories/s')
+    expect(router.history.location.state.__TSR_index).toBe(index)
+  })
+
+  // 홈에서 이야기로 들어와 댓글 시트를 연 상태.
+  async function openFromHome() {
+    const app = setup({ ...WITH_COMMENT, path: '/' })
+    await waitFor(() => {
+      expect(app.router.state.location.pathname).toBe('/')
+    })
+    await act(() =>
+      app.router.navigate({ to: '/stories/$id', params: { id: 's' } }),
+    )
+    await app.user.click(await screen.findByRole('button', { name: '댓글 1' }))
+    await screen.findByRole('dialog', { name: '댓글 1' })
+    return app
+  }
+  function back(router: ReturnType<typeof setup>['router']) {
+    act(() => {
+      router.history.back()
+    })
+  }
+  async function sheetClosed() {
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+  }
+
+  it('back_closes_only_sheet', async () => {
+    const { router } = await openFromHome()
+    back(router)
+    await sheetClosed()
+    expect(router.state.location.href).toBe('/stories/s')
+    expect(screen.getByRole('button', { name: '댓글 1' })).toBeVisible()
+
+    back(router)
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/')
+    })
+  })
+
+  // 앞으로 가기로 다시 열린 시트도 닫히고, 닫은 뒤에는 한 번에 온 화면으로.
+  it('forward_reopens_closable_sheet', async () => {
+    const { user, router } = await openFromHome()
+    await user.keyboard('{Escape}')
+    await sheetClosed()
+    act(() => {
+      router.history.forward()
+    })
+    await screen.findByRole('dialog', { name: '댓글 1' })
+    await user.keyboard('{Escape}')
+    await sheetClosed()
+    expect(router.state.location.href).toBe('/stories/s')
+
+    back(router)
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/')
+    })
+  })
+
+  // 전체 높이로 키운 채 뒤로 닫아도 다음에는 반쯤부터.
+  it('back_resets_sheet_height', async () => {
+    const { user, router } = await openFromHome()
+    fireEvent.click(screen.getByRole('button', { name: ko.comments.expand }))
+    await screen.findByRole('button', { name: ko.comments.collapse })
+    back(router)
+    await sheetClosed()
+    await user.click(screen.getByRole('button', { name: '댓글 1' }))
+    expect(
+      await screen.findByRole('button', { name: ko.comments.expand }),
+    ).toBeInTheDocument()
+  })
+
+  // 알림 진입. 쌓은 기록이 없어 주소에서 panel 만 제거.
+  it('entry_sheet_closes_in_place', async () => {
+    const { user, router } = setup({
+      ...WITH_COMMENT,
+      path: '/stories/s?panel=comments',
+    })
+    await screen.findByRole('dialog', { name: '댓글 1' })
+    const length = router.history.length
+    await user.keyboard('{Escape}')
+    await sheetClosed()
     expect(router.state.location.href).toBe('/stories/s')
     expect(router.history.length).toBe(length)
   })
@@ -346,11 +436,11 @@ describe('StoryPage', () => {
       cleanup()
       Reflect.deleteProperty(navigator, 'serviceWorker')
     })
-    const push = () => {
+    const push = (url = URL_COMMENTS) => {
       act(() => {
         sw.dispatchEvent(
           new MessageEvent('message', {
-            data: { type: 'cgm.navigate', url: URL_COMMENTS },
+            data: { type: 'cgm.navigate', url },
           }),
         )
       })
@@ -414,6 +504,31 @@ describe('StoryPage', () => {
         expect(router.state.location.href).toBe('/stories/s')
       })
       expect(screen.getByText('방금 단 댓글')).toBeInTheDocument()
+    })
+
+    // 직접 연 시트에서 알림을 눌러도 쌓은 기록 표시 유지.
+    it('sheet_still_undone_after_push', async () => {
+      const { user, router } = await openFromHome()
+      push()
+      await new Promise((r) => setTimeout(r, 50))
+      await user.keyboard('{Escape}')
+      await sheetClosed()
+      expect(router.state.location.href).toBe('/stories/s')
+      back(router)
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/')
+      })
+    })
+
+    // 본문 멘션 등 댓글 아닌 알림. 열린 시트와 기록 그대로.
+    it('without_panel_keeps_sheet', async () => {
+      const { router } = await openFromHome()
+      const { href, state } = router.history.location
+      push('/stories/s')
+      await new Promise((r) => setTimeout(r, 50))
+      expect(router.history.location.href).toBe(href)
+      expect(router.history.location.state.__TSR_index).toBe(state.__TSR_index)
+      expect(screen.getByRole('dialog', { name: '댓글 1' })).toBeVisible()
     })
 
     it('deleted_story_shows_not_found', async () => {
