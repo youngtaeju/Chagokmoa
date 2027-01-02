@@ -96,6 +96,15 @@ const WITH_COMMENT = {
   ],
 }
 
+async function menuNames(user: ReturnType<typeof setup>['user']) {
+  await user.click(screen.getByRole('button', { name: ko.stories.menu }))
+  const names = within(await screen.findByRole('menu'))
+    .getAllByRole('menuitem')
+    .map((m) => m.textContent)
+  await user.keyboard('{Escape}')
+  return names
+}
+
 describe('StoryPage', () => {
   it('detail_renders_and_reacts', async () => {
     let liked = false
@@ -128,8 +137,6 @@ describe('StoryPage', () => {
           liked = true
           return json(204, null)
         },
-        'GET /api/stories/s/likes': () =>
-          json(200, [{ user_id: me('guardian').id, created_at: '2024-05-10' }]),
       },
     })
 
@@ -159,36 +166,109 @@ describe('StoryPage', () => {
       '/photos/a1?from=story&of=s',
     ])
 
-    // 하트 → 누른 가족 시트(앱 테마, 어둡게 고정 아님).
-    const like = within(main).getByRole('button', { name: ko.reactions.like })
+    // 누른 가족 보기는 1명 이상일 때 이야기 메뉴에.
+    const like = within(main).getByRole('button', { name: '좋아요' })
     expect(like).toHaveAttribute('aria-pressed', 'false')
-    expect(
-      within(main).queryByRole('button', { name: /좋아요 누른 가족 보기/ }),
-    ).toBeNull()
+    expect(await menuNames(user)).toEqual([ko.stories.delete])
     await user.click(like)
     expect(like).toHaveAttribute('aria-pressed', 'true')
+    expect(like).toHaveTextContent('좋아요 1')
     expect(likes).toBe(1)
-    const likers = await within(main).findByRole('button', {
-      name: '좋아요 누른 가족 보기, 1명',
+    expect(
+      within(main).getByRole('button', { name: '댓글 1' }),
+    ).toBeInTheDocument()
+  })
+
+  it('likers_reachable_on_story', async () => {
+    const { user } = setup({
+      story: storyFixture('s', { author_id: DAD.id, like_count: 1 }),
+      extra: {
+        'GET /api/stories/s/likes': () =>
+          json(200, [{ user_id: GRANDMA.id, created_at: '2024-05-10' }]),
+      },
     })
-    await user.click(likers)
+    await screen.findByRole('button', { name: '좋아요 1' })
+    expect(await menuNames(user)).toEqual([
+      ko.reactions.likersTitle,
+      ko.stories.delete,
+    ])
+    await user.click(screen.getByRole('button', { name: ko.stories.menu }))
+    await user.click(
+      await screen.findByRole('menuitem', { name: ko.reactions.likersTitle }),
+    )
     const sheet = await screen.findByRole('dialog', {
       name: ko.reactions.likersTitle,
     })
-    expect(await within(sheet).findByText('엄마')).toBeInTheDocument()
+    expect(await within(sheet).findByText('할머니')).toBeInTheDocument()
     expect(sheet.closest('.dark')).toBeNull()
     await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: ko.stories.menu }),
+      ).toHaveFocus()
+    })
+  })
 
-    expect(
-      within(main).getByRole('button', { name: '댓글 보기, 1개' }),
-    ).toBeInTheDocument()
+  // 가족은 좋아요가 0 이면 메뉴가 없지만, 보던 시트는 닫을 때까지 유지.
+  it('likers_sheet_stays_when_likes_drop', async () => {
+    let likers = [{ user_id: GRANDMA.id, created_at: '2024-05-10' }]
+    const { user, queryClient } = setup({
+      role: 'family',
+      extra: {
+        'GET /api/stories/s': () =>
+          json(
+            200,
+            storyFixture('s', {
+              author_id: DAD.id,
+              like_count: likers.length,
+            }),
+          ),
+        'GET /api/stories/s/likes': () => json(200, likers),
+      },
+    })
+    await user.click(
+      await screen.findByRole('button', { name: ko.stories.menu }),
+    )
+    await user.click(
+      await screen.findByRole('menuitem', { name: ko.reactions.likersTitle }),
+    )
+    const sheet = await screen.findByRole('dialog', {
+      name: ko.reactions.likersTitle,
+    })
+    await within(sheet).findByText('할머니')
+
+    likers = []
+    await act(() => queryClient.invalidateQueries({ queryKey: ['story'] }))
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: '좋아요', hidden: true }),
+      ).toBeInTheDocument()
+    })
+    expect(sheet).toBeInTheDocument()
+    expect(sheet).toContainElement(document.activeElement as HTMLElement)
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(screen.queryByRole('button', { name: ko.stories.menu })).toBeNull()
+  })
+
+  // 메뉴가 없던 가족. 좋아요가 있으면 누른 가족 보기만 있는 메뉴.
+  it('story_menu_for_family', async () => {
+    const { user } = setup({
+      role: 'family',
+      story: storyFixture('s', { author_id: DAD.id, like_count: 2 }),
+    })
+    await screen.findByRole('button', { name: '좋아요 2' })
+    expect(await menuNames(user)).toEqual([ko.reactions.likersTitle])
   })
 
   // 휴대폰. 시트 열림은 주소의 panel 기준, 방문 기록은 쌓지 않음.
   it('comment_button_toggles_sheet', async () => {
     const { user, router } = setup(WITH_COMMENT)
     const button = await screen.findByRole('button', {
-      name: '댓글 보기, 1개',
+      name: '댓글 1',
     })
     expect(
       screen.queryByRole('textbox', { name: ko.comments.input }),
@@ -211,6 +291,23 @@ describe('StoryPage', () => {
     expect(router.history.length).toBe(length)
   })
 
+  // 버튼으로 열든 알림에서 열린 채 들어오든 닫으면 댓글 버튼으로.
+  it.each(['/stories/s', '/stories/s?panel=comments'])(
+    'comment_sheet_returns_focus %s',
+    async (path) => {
+      const { user } = setup({ ...WITH_COMMENT, path })
+      if (path === '/stories/s') {
+        await user.click(await screen.findByRole('button', { name: '댓글 1' }))
+      }
+      await screen.findByRole('dialog', { name: '댓글 1' })
+      await user.keyboard('{Escape}')
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: '댓글 1' })).toHaveFocus()
+      })
+      expect(screen.queryByRole('dialog')).toBeNull()
+    },
+  )
+
   it('panel_opens_sheet_on_entry', async () => {
     setup({ ...WITH_COMMENT, path: '/stories/s?panel=comments' })
     expect(
@@ -221,7 +318,7 @@ describe('StoryPage', () => {
   // 보고 있는 이야기의 댓글 알림. 다시 마운트되지 않음.
   it('panel_opens_sheet_while_viewing', async () => {
     const { router } = setup(WITH_COMMENT)
-    await screen.findByRole('button', { name: '댓글 보기, 1개' })
+    await screen.findByRole('button', { name: '댓글 1' })
     await act(() => router.navigate({ href: '/stories/s?panel=comments' }))
     expect(
       await screen.findByRole('dialog', { name: '댓글 1' }),
@@ -331,7 +428,7 @@ describe('StoryPage', () => {
               : json(200, { items: [], next_cursor: null }),
         },
       })
-      await screen.findByRole('button', { name: '댓글 보기, 1개' })
+      await screen.findByRole('button', { name: '댓글 1' })
       gone = true
       push()
       expect(
@@ -352,7 +449,7 @@ describe('StoryPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  // 데스크톱. 하트와 댓글은 늘 열린 오른쪽 패널.
+  // 데스크톱. 좋아요와 댓글은 늘 열린 오른쪽 패널.
   it('wide_shows_comment_panel', async () => {
     wideScreen()
     setup({
@@ -365,12 +462,9 @@ describe('StoryPage', () => {
       within(panel).getByRole('textbox', { name: ko.comments.input }),
     ).toBeInTheDocument()
     expect(
-      within(panel).getByRole('button', { name: ko.reactions.like }),
+      within(panel).getByRole('button', { name: '좋아요 2' }),
     ).toBeInTheDocument()
-    expect(
-      within(panel).getByRole('button', { name: /2명/ }),
-    ).toHaveTextContent('2')
-    expect(screen.queryByRole('button', { name: /댓글 보기/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: '댓글 1' })).toBeNull()
   })
 
   // 받는 동안 자리 유지(본문이 옆으로 밀리지 않게), 못 찾으면 없음.
@@ -609,7 +703,7 @@ describe('StoryPage', () => {
     expect(
       screen.getByRole('button', { name: ko.reactions.like }),
     ).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /^댓글 보기/ }))
+    await user.click(screen.getByRole('button', { name: '댓글' }))
     const box = await screen.findByRole('textbox', { name: ko.comments.input })
     await user.type(box, '좋아요')
     await user.click(screen.getByRole('button', { name: ko.comments.post }))

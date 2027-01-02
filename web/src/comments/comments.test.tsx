@@ -78,7 +78,7 @@ async function openSheet(opts: {
     ...opts.extra,
   })
   const { user, queryClient } = renderApp('/photos/a')
-  await user.click(await screen.findByRole('button', { name: /댓글 보기/ }))
+  await user.click(await screen.findByRole('button', { name: /^댓글( \d+)?$/ }))
   const sheet = await screen.findByRole('dialog', { name: /^댓글/ })
   return { user, sheet, queryClient }
 }
@@ -607,6 +607,7 @@ describe('comments', () => {
           target={{ kind: 'story', id: 's' }}
           open
           onOpenChange={() => {}}
+          opener={{ current: null }}
           count={2}
           likeCount={1}
         />

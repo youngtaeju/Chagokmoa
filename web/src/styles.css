@@ -3,6 +3,8 @@
 @import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 
 @custom-variant dark (&:is(.dark *));
+/* 가로로 눕힌 휴대폰처럼 낮은 창. */
+@custom-variant short (@media (height < 30rem));
 
 :root {
   --background: #ffffff;
@@ -29,8 +31,9 @@
   --accent-soft: #ffe6d1;
   --destructive: #b0303a;
   --destructive-foreground: #ffffff;
-  /* 누른 좋아요. 바탕 대비 4.8:1. */
-  --like: #d92645;
+  /* 누른 좋아요. 바탕 대비 4.8:1. 사진 화면의 흰 버튼은 어두운 테마에서도 이 값. */
+  --like-on-white: #d92645;
+  --like: var(--like-on-white);
   --border: #e4e6ea;
   /* 입력칸, 체크박스 테두리. 바탕 대비 3.4:1(WCAG 1.4.11). */
   --input: #858b94;
@@ -45,6 +48,8 @@
   /* 화면 아래 고정 줄(ActionBar)과 업로드 알약이 차지하는 높이. 없으면 0. */
   --action-bar: 0px;
   --upload-pill: 0px;
+  /* 사진 화면 아래 막대 높이. 막대가 없으면(휴지통, 처리 실패) 안전 영역만. */
+  --viewer-bar: env(safe-area-inset-bottom, 0px);
   /* 1024px 이상 왼쪽 메뉴 폭. */
   --sidebar: 220px;
   color-scheme: light;
@@ -188,6 +193,16 @@
   --default-transition-timing-function: ease-out;
 }
 
+/* 메뉴 바탕. 아래에 더 있으면 끝에 그늘. 끝까지 내리면 내용과 함께 움직이는 면이 그늘을 덮음. */
+@utility scroll-hint {
+  background:
+    linear-gradient(var(--popover), var(--popover)) bottom / 100% 2.5rem
+      no-repeat local,
+    linear-gradient(to top, rgb(255 255 255 / 0.28), transparent) bottom / 100%
+      2.5rem no-repeat scroll,
+    var(--popover);
+}
+
 @layer base {
   *,
   ::before,
@@ -234,12 +249,27 @@
       ) !important;
     }
   }
-  /* 사진 화면. 토스트를 아래 막대(3.5rem) 위로. 영상은 재생 막대(2.75rem)까지 더함. */
+  /* 위 여백 12px + 버튼 54px + 아래 여백(안전 영역, 최소 22px). 낮은 창은 6px + 44px + 최소 6px. */
+  body:has([data-viewer-bar]) {
+    --viewer-bar-top: 0.75rem;
+    --viewer-bar-button: 3.375rem;
+    --viewer-bar-bottom: max(1.375rem, env(safe-area-inset-bottom, 0px));
+    --viewer-bar: calc(
+      var(--viewer-bar-top) + var(--viewer-bar-button) +
+        var(--viewer-bar-bottom)
+    );
+    @variant short {
+      --viewer-bar-top: 0.375rem;
+      --viewer-bar-button: 2.75rem;
+      --viewer-bar-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));
+    }
+  }
+  /* 사진 화면. 토스트를 아래 막대 위로. 영상은 재생 막대(2.75rem)까지 더함. */
   body:has([data-viewer]) [data-sonner-toaster] {
-    bottom: calc(3.5rem + env(safe-area-inset-bottom) + 1rem) !important;
+    bottom: calc(var(--viewer-bar) + 1rem) !important;
   }
   body:has([data-viewer] video) [data-sonner-toaster] {
-    bottom: calc(6.25rem + env(safe-area-inset-bottom) + 1rem) !important;
+    bottom: calc(var(--viewer-bar) + 3.75rem) !important;
   }
   /* sonner 기본 24px 은 누르기에 작음. */
   [data-sonner-toast] [data-button] {

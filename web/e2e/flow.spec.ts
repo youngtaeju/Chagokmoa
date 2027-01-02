@@ -4,6 +4,7 @@ import {
   disconnectFrames,
   FILES,
   INSTANCE_NAME,
+  openViewerMenu,
   OWNER,
   expect,
   expectClearOfActionBar,
@@ -263,7 +264,7 @@ test('viewer_edit_trash_restore', async ({ ownerPage: page }) => {
   const id = new URL(page.url()).pathname.split('/').at(-1) ?? ''
 
   // 1024px 이상은 오른쪽 고정 패널(모달 아님).
-  await page.getByRole('button', { name: '정보', exact: true }).click()
+  await openViewerMenu(page, '정보')
   const info = page.getByRole('complementary', { name: '정보' })
   await info.getByRole('button', { name: '설명 고치기' }).click()
   const caption = `첫 나들이 ${String(test.info().retry)}`
@@ -271,8 +272,7 @@ test('viewer_edit_trash_restore', async ({ ownerPage: page }) => {
   await info.getByRole('button', { name: '저장' }).click()
   await expect(info.getByText(caption)).toBeVisible()
 
-  // 아래 막대 휴지통.
-  await page.getByRole('button', { name: '휴지통', exact: true }).click()
+  await openViewerMenu(page, '휴지통으로 옮기기')
   await page
     .getByRole('dialog', { name: '휴지통으로 옮길까요?' })
     .getByRole('button', { name: '휴지통으로 옮기기' })
@@ -421,16 +421,27 @@ test('reactions_round_trip', async ({
     await expect(page).toHaveURL(/\/photos\//)
     const photoUrl = page.url()
 
-    const like = page.getByRole('button', { name: '좋아요', exact: true })
-    await expect(like).toHaveAttribute('aria-pressed', 'false')
-    await like.click()
-    await expect(like).toHaveAttribute('aria-pressed', 'true')
+    // 보이는 글자가 곧 이름.
     await expect(
-      page.getByRole('button', { name: '좋아요 누른 가족 보기, 1명' }),
-    ).toHaveText('1')
+      page.getByRole('button', { name: '좋아요', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'false')
+    await page.getByRole('button', { name: '좋아요', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: '좋아요 1', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    // 누른 가족은 더 보기에서. 닫으면 더 보기로 포커스 복귀.
+    await openViewerMenu(page, '좋아요 누른 가족')
+    const likers = page.getByRole('dialog', { name: '좋아요 누른 가족' })
+    await expect(likers.getByRole('listitem')).toHaveText([
+      new RegExp(OWNER.displayName),
+    ])
+    await page.keyboard.press('Escape')
+    await expect(likers).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '더 보기' })).toBeFocused()
 
     // 1024px 이상은 오른쪽 댓글 탭. `@` 로 가족 이름 고르기.
-    await page.getByRole('button', { name: '댓글 보기, 0개' }).click()
+    await page.getByRole('button', { name: '댓글', exact: true }).click()
     const panel = page.getByRole('complementary', { name: '댓글' })
     const input = panel.getByRole('textbox', { name: '댓글 입력' })
     await input.click()
@@ -444,7 +455,7 @@ test('reactions_round_trip', async ({
     await expect(panel.getByText(`@${aunt}`, { exact: true })).toBeVisible()
     await expect(panel.getByText(/고마워요/)).toBeVisible()
     await expect(
-      page.getByRole('button', { name: '댓글 보기, 1개' }),
+      page.getByRole('button', { name: '댓글 1', exact: true }),
     ).toBeVisible()
     // 작성자 본인에게는 메뉴가 있음. 아래 가족 쪽 부재 확인의 양성 대조.
     await expect(panel.getByRole('button', { name: '댓글 메뉴' })).toHaveCount(
@@ -460,7 +471,7 @@ test('reactions_round_trip', async ({
 
     // 가족은 남의 댓글을 지울 수 없음(메뉴 자체가 없음).
     await guest.goto(photoUrl)
-    await guest.getByRole('button', { name: '댓글 보기, 1개' }).click()
+    await guest.getByRole('button', { name: '댓글 1', exact: true }).click()
     const guestPanel = guest.getByRole('complementary', { name: '댓글' })
     await expect(guestPanel.getByText(/고마워요/)).toBeVisible()
     await expect(
@@ -486,28 +497,35 @@ async function resetFavorites(page: Page): Promise<void> {
   }
 }
 
+// 담긴 사진은 더 보기 항목이 빼기로 바뀜.
+async function expectFavorited(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '더 보기' }).click()
+  await expect(
+    page.getByRole('menuitem', { name: '즐겨찾기에서 빼기' }),
+  ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+}
+
 test('favorites_flow', async ({ ownerPage: page }) => {
   await resetFavorites(page)
   await page.goto('/')
   await expectThumbnailsLoaded(page, 2)
 
-  // 첫 사진 ★ → 다음 사진 ★. 첫 사진은 목록 중간(영상이 최신)이라 다음 항목 존재.
+  // 첫 사진 담기 → 다음 사진 담기. 첫 사진은 목록 중간(영상이 최신)이라 다음 항목 존재.
   await page
     .getByRole('main')
     .getByRole('link', { name: /^사진,/ })
     .first()
     .click()
   await expect(page).toHaveURL(/\/photos\//)
-  const star = page.getByRole('button', { name: '즐겨찾기', exact: true })
-  await expect(star).toHaveAttribute('aria-pressed', 'false')
-  await star.click()
-  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  await openViewerMenu(page, '즐겨찾기에 담기')
+  await expectFavorited(page)
   const first = new URL(page.url()).pathname
   await page.getByRole('button', { name: '다음', exact: true }).click()
   await expect.poll(() => new URL(page.url()).pathname).not.toBe(first)
-  await expect(star).toHaveAttribute('aria-pressed', 'false')
-  await star.click()
-  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  await openViewerMenu(page, '즐겨찾기에 담기')
+  await expectFavorited(page)
   const second = new URL(page.url()).pathname
   await expect
     .poll(async () => {
@@ -660,7 +678,7 @@ test('story_round_trip', async ({
       guest.getByRole('complementary', { name: '댓글 11' }),
     ).toBeVisible()
 
-    // 소유자: 낮은 창에서도 스크롤 없이 하트와 입력칸이 보임. 목록은 처음부터.
+    // 소유자: 낮은 창에서도 스크롤 없이 좋아요와 입력칸이 보임. 목록은 처음부터.
     await page.setViewportSize({ width: 1280, height: 420 })
     await page.goto(storyUrl)
     const panel = page.getByRole('complementary', { name: '댓글 11' })
@@ -825,7 +843,7 @@ test('records_round_trip', async ({ ownerPage: page }) => {
       page.getByRole('heading', { level: 1, name: '혼자 걷기' }),
     ).toBeVisible()
     await expect(
-      page.getByText('보통 8~18개월 · 아이마다 시기가 달라요'),
+      page.getByText('보통 8~18개월, 아이마다 시기가 달라요'),
     ).toBeVisible()
     await expect(page.getByText('거실에서 세 걸음')).toBeVisible()
 
@@ -1052,9 +1070,7 @@ test('album_round_trip', async ({
     const lastId = new URL(page.url()).pathname.split('/').at(-1) ?? ''
 
     // ⋮ 앨범에 담기: 체크 끄고 다시 켜기(누르는 즉시 저장).
-    const more = page.getByRole('button', { name: '더 보기' })
-    await more.click()
-    await page.getByRole('menuitem', { name: '앨범에 담기' }).click()
+    await openViewerMenu(page, '앨범에 담기')
     const sheet = page.getByRole('dialog', { name: '앨범에 담기' })
     const check = sheet.getByRole('checkbox', { name })
     await expect(check).toBeChecked()
@@ -1072,8 +1088,7 @@ test('album_round_trip', async ({
     await expect(sheet).toHaveCount(0)
 
     // 앨범에서 빼기: 마지막 사진이라 앨범 화면으로. 1장 남음.
-    await more.click()
-    await page.getByRole('menuitem', { name: '앨범에서 빼기' }).click()
+    await openViewerMenu(page, '앨범에서 빼기')
     await expect(page).toHaveURL(albumUrl)
     await expect(grid.getByRole('link', { name: /^사진,/ })).toHaveCount(1)
     await expect(page.getByText(/^사진 1/)).toBeVisible()
@@ -1101,10 +1116,11 @@ test('album_round_trip', async ({
     await guestGrid.getByRole('link').click()
     await expect(guest).toHaveURL(/\/photos\/[0-9a-f-]+\?from=album&of=/)
     await guest.getByRole('button', { name: '더 보기' }).click()
-    await expect(
-      guest.getByRole('menuitem', { name: '원본 내려받기' }),
-    ).toBeVisible()
-    await expect(guest.getByRole('menuitem')).toHaveCount(1)
+    await expect(guest.getByRole('menuitem')).toHaveText([
+      '즐겨찾기에 담기',
+      '정보',
+      '원본 내려받기',
+    ])
     await guest.keyboard.press('Escape')
     await guest.goto('/albums')
     await expect(
@@ -1834,8 +1850,7 @@ test('frame_exclude_and_restore', async ({ ownerPage: page }) => {
       .click()
     await expect(page).toHaveURL(/\/photos\//)
     const id = new URL(page.url()).pathname.split('/').at(-1) ?? ''
-    await page.getByRole('button', { name: '더 보기' }).click()
-    await page.getByRole('menuitem', { name: '액자에서 제외' }).click()
+    await openViewerMenu(page, '액자에서 제외')
     await expect(
       page.getByText('액자에서 제외했어요', { exact: true }),
     ).toBeVisible()

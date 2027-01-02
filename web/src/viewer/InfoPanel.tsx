@@ -40,7 +40,7 @@ function cameraText(make: string | null, model: string | null): string {
   return make ?? model ?? ''
 }
 
-// 예 "4032 × 3024 · 2.3MB · HEIC". 형식은 파일 확장자, 없으면 MIME.
+// 예 "4032 × 3024, 2.3MB, HEIC". 형식은 파일 확장자, 없으면 MIME.
 function fileText(asset: Asset, lng: string): string {
   const mb = asset.size_bytes / 1_000_000
   const size = new Intl.NumberFormat(lng, {
@@ -61,7 +61,7 @@ function fileText(asset: Asset, lng: string): string {
     format,
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(', ')
 }
 
 // 편집 종료 시 편집 버튼으로 포커스 복귀.

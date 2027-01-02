@@ -4,6 +4,7 @@ import {
   createRecords,
   createStory,
   FILES,
+  openViewerMenu,
   OWNER,
   expect,
   expectClearOfActionBar,
@@ -228,8 +229,7 @@ test('browse_screens_fit_width', async ({ ownerPage: page }) => {
 
     await grid.getByRole('link').first().click()
     await expect(page).toHaveURL(/\/photos\/[0-9a-f-]+\?from=album&of=/)
-    await page.getByRole('button', { name: '더 보기' }).click()
-    await page.getByRole('menuitem', { name: '앨범에 담기' }).click()
+    await openViewerMenu(page, '앨범에 담기')
     const sheet = page.getByRole('dialog', { name: '앨범에 담기' })
     await expect(sheet.getByRole('checkbox', { name })).toBeChecked()
     await expectNoHorizontalOverflow(page)
@@ -528,7 +528,8 @@ test('comment_sheet_fits_width', async ({ ownerPage: page }) => {
   await expectThumbnailsLoaded(page, 2)
   await tiles(page).first().click()
   await expect(page).toHaveURL(/\/photos\//)
-  await page.getByRole('button', { name: /^댓글 보기/ }).click()
+  await expectNoHorizontalOverflow(page)
+  await page.getByRole('button', { name: /^댓글/ }).click()
   const sheet = page.getByRole('dialog', { name: /^댓글/ })
   await expect(sheet.getByRole('textbox', { name: '댓글 입력' })).toBeVisible()
   await expect(sheet.getByText(/고마워요/)).toBeVisible()
@@ -546,6 +547,22 @@ test('viewer_nav_buttons_visible', async ({ ownerPage: page }) => {
   await expect(page.locator('main video')).toBeVisible()
   const videoUrl = page.url()
   await expect(next).toBeInViewport()
+  // 재생 막대는 좋아요, 댓글 막대 바로 위. 겹침 없음.
+  const gap = await page.evaluate(() => {
+    const seek = document.querySelector('main input[type="range"]')
+    const bar = document.querySelector('[data-viewer-bar]')
+    if (!seek?.parentElement || !bar) throw new Error('막대 없음')
+    return (
+      bar.getBoundingClientRect().top -
+      seek.parentElement.getBoundingClientRect().bottom
+    )
+  })
+  expect(Math.abs(gap)).toBeLessThanOrEqual(1)
+  for (const name of [/^좋아요/, /^댓글/]) {
+    const button = page.getByRole('button', { name })
+    await expect(button).toBeInViewport({ ratio: 1 })
+    expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  }
   // 재생 버튼으로 재생 시작. 자동 재생 없음.
   const video = page.locator('main video')
   expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true)
@@ -780,16 +797,14 @@ test('story_screens_fit_width', async ({ ownerPage: page }) => {
     await expect(
       page.getByRole('list', { name: '붙인 사진' }).locator('img'),
     ).toHaveCount(2)
-    // 긴 이야기에서도 스크롤 없이 하트 줄이 탭 바 위에 붙어 보임. 끝까지 내려도 같음.
-    const comments = page.getByRole('button', { name: '댓글 보기, 0개' })
+    // 긴 이야기에서도 스크롤 없이 좋아요 줄이 탭 바 위에 붙어 보임. 끝까지 내려도 같음.
+    const comments = page.getByRole('button', { name: '댓글', exact: true })
     await expect(comments).toBeInViewport({ ratio: 1 })
     const layout = () =>
       page.evaluate(() => {
         const tabs = document.querySelector('[data-testid="tab-bar"]')
-        const bar = document.querySelector(
-          'main [aria-label^="댓글 보기"]',
-        )?.parentElement
-        if (!tabs || !bar) throw new Error('하트 줄 없음')
+        const bar = document.querySelector('main [data-action-bar]')
+        if (!tabs || !bar) throw new Error('좋아요 줄 없음')
         return {
           screens: document.documentElement.scrollHeight / window.innerHeight,
           gap: Math.abs(

@@ -41,6 +41,7 @@ export function useLikes(target: ReactionTarget, enabled: boolean) {
 }
 
 // 즉시 반영 후 요청. 같은 대상의 같은 반응은 scope 로 순서대로 전송, 마지막 누른 값이 서버에 남음.
+// onSaved: 서버 반영 뒤. 그사이 다른 사진으로 넘겨도 실행.
 // quiet: 오류 알림 생략 조건. 되돌리기와 재조회는 그대로.
 function useToggle<T>(
   target: ReactionTarget,
@@ -49,6 +50,7 @@ function useToggle<T>(
   apply: (a: T, next: boolean) => T,
   related: QueryKey,
   quiet: (e: unknown, next: boolean) => boolean = () => false,
+  onSaved?: (next: boolean) => void,
 ) {
   const qc = useQueryClient()
   const { t } = useTranslation()
@@ -64,6 +66,9 @@ function useToggle<T>(
       const prev = qc.getQueryData<T>(key)
       if (prev) qc.setQueryData(key, apply(prev, next))
       return { prev }
+    },
+    onSuccess: (_, next) => {
+      onSaved?.(next)
     },
     onError: (e, next, ctx) => {
       if (ctx?.prev) qc.setQueryData(key, ctx.prev)
@@ -119,6 +124,7 @@ export function useToggleFavorite(
   assetId: string,
   { fromFavorites = false }: { fromFavorites?: boolean } = {},
 ) {
+  const { t } = useTranslation()
   return useToggle<Asset>(
     { kind: 'asset', id: assetId },
     'favorite',
@@ -136,5 +142,10 @@ export function useToggleFavorite(
       e instanceof ApiError &&
       e.status === 404 &&
       e.key === 'asset.notFound',
+    (next) => {
+      toast(t(next ? 'reactions.favorited' : 'reactions.unfavorited'), {
+        duration: 2000,
+      })
+    },
   )
 }

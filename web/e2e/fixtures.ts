@@ -322,6 +322,12 @@ export function uniqueJpeg(tag: string): Buffer {
   return Buffer.concat([src.subarray(0, at), head, text, src.subarray(at)])
 }
 
+// 사진 화면의 더 보기에서 항목 하나 누르기.
+export async function openViewerMenu(page: Page, item: string): Promise<void> {
+  await page.getByRole('button', { name: '더 보기' }).click()
+  await page.getByRole('menuitem', { name: item, exact: true }).click()
+}
+
 // 휴지통 전부 복구. 앞 테스트가 휴지통 이동 후 실패해도 사진 3장 상태로 시작.
 async function restoreTrash(page: Page): Promise<void> {
   const res = await page.request.get('/api/trash?limit=500')

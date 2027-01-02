@@ -234,7 +234,6 @@
     "editCaption": "설명 고치기",
     "editTakenAt": "촬영일 고치기",
     "editBabies": "아기 태그 고치기",
-    "download": "내려받기",
     "setAvatar": "대표 사진으로",
     "setAvatarTitle": "어느 아기의 대표 사진으로 할까요?",
     "avatarSet": "{{name}} 대표 사진으로 정했어요",
@@ -245,7 +244,6 @@
     "undo": "실행 취소",
     "restored": "복구했어요",
     "downloadOriginal": "원본 내려받기",
-    "trashShort": "휴지통",
     "more": "더 보기",
     "closeInfo": "정보 닫기",
     "panelTabs": "정보와 댓글",
@@ -631,7 +629,7 @@
   },
   "favorites": {
     "empty": "아직 즐겨찾기가 없어요",
-    "emptyHint": "사진의 더 보기에서 즐겨찾기를 누르면 여기에 모여요"
+    "emptyHint": "사진의 더 보기에서 즐겨찾기에 담기를 누르면 여기에 모여요"
   },
   "trash": {
     "retention_one": "휴지통에 넣은 지 {{count}}일이 지나면 영구 삭제돼요.",
@@ -1026,17 +1024,15 @@
   },
   "reactions": {
     "like": "좋아요",
-    "likers_one": "좋아요 누른 가족 보기, {{count}}명",
-    "likers_other": "좋아요 누른 가족 보기, {{count}}명",
-    "likersTitle": "좋아요를 누른 가족",
-    "favorite": "즐겨찾기",
+    "likersTitle": "좋아요 누른 가족",
+    "favoriteAdd": "즐겨찾기에 담기",
+    "favoriteRemove": "즐겨찾기에서 빼기",
     "favorited": "즐겨찾기에 담았어요",
+    "unfavorited": "즐겨찾기에서 뺐어요",
     "saveFailed": "반영하지 못했어요. 다시 해 주세요",
     "pair": "{{a}}, {{b}}",
     "many_one": "{{a}}, {{b}} 외 {{count}}명",
-    "many_other": "{{a}}, {{b}} 외 {{count}}명",
-    "comments_one": "댓글 보기, {{count}}개",
-    "comments_other": "댓글 보기, {{count}}개"
+    "many_other": "{{a}}, {{b}} 외 {{count}}명"
   },
   "comments": {
     "label": "댓글",
@@ -1153,7 +1149,7 @@
     },
     "rangeWho": "보통 {{from}}~{{to}}개월",
     "rangeCdc": "대부분 {{by}}개월까지",
-    "rangeNote": "{{range}} · 아이마다 시기가 달라요",
+    "rangeNote": "{{range}}, 아이마다 시기가 달라요",
     "recordedOn": "{{date}} 기록함",
     "custom": "직접 입력",
     "customTitle": "직접 입력",

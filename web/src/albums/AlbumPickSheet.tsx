@@ -69,9 +69,11 @@ function Cover({ album }: { album: AlbumSummary }) {
 export function AlbumPickSheet({
   assetId,
   onClose,
+  onCloseAutoFocus,
 }: {
   assetId: string
   onClose: () => void
+  onCloseAutoFocus: (e: Event) => void
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -136,6 +138,7 @@ export function AlbumPickSheet({
         <SheetContent
           side="bottom"
           aria-describedby={undefined}
+          onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
             'mx-auto max-h-[85dvh] w-full max-w-lg gap-0 overflow-y-auto text-foreground',
           )}

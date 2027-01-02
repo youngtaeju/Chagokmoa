@@ -661,7 +661,10 @@ describe('FeedPage', () => {
     })
 
     await user.click(
-      await screen.findByRole('button', { name: ko.viewer.trashShort }),
+      await screen.findByRole('button', { name: ko.viewer.more }),
+    )
+    await user.click(
+      await screen.findByRole('menuitem', { name: ko.viewer.trash }),
     )
     const confirm = await screen.findByRole('dialog', {
       name: ko.viewer.trashTitle,

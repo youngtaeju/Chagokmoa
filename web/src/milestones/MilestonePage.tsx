@@ -204,7 +204,7 @@ export function MilestonePage() {
           <p className="text-sm wrap-anywhere text-muted-foreground tabular-nums">
             {[formatDate(m.achieved_on, i18n.language), ageText]
               .filter(Boolean)
-              .join(' · ')}
+              .join(', ')}
           </p>
           {range && (
             <p className="text-sm">{t('milestones.rangeNote', { range })}</p>
@@ -218,7 +218,7 @@ export function MilestonePage() {
         {m.assets.length > 0 && (
           <ul
             aria-label={t('milestones.photoGrid')}
-            className="-mx-4 grid grid-cols-3 gap-[2px] sm:grid-cols-4"
+            className="-mx-4 grid grid-cols-3 gap-[3px] sm:mx-0 sm:grid-cols-4"
           >
             {m.assets.map((a) => (
               <li key={a.id}>

@@ -1,5 +1,11 @@
 import IconLiked from '~icons/material-symbols/favorite-rounded'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { hasRole, useMe } from '@/auth/session'
 import { FormError } from '@/components/Field'
@@ -197,12 +203,15 @@ export function CommentSheet({
   target,
   open,
   onOpenChange,
+  opener,
   count,
   likeCount,
 }: {
   target: ReactionTarget
   open: boolean
   onOpenChange: (open: boolean) => void
+  // 닫은 뒤 포커스 복귀 대상. 시트 밖 버튼이나 주소로 열려 직접 되돌림.
+  opener: RefObject<HTMLElement | null>
   count: number
   likeCount: number
 }) {
@@ -238,6 +247,10 @@ export function CommentSheet({
       <SheetContent
         side="bottom"
         aria-describedby={undefined}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault()
+          opener.current?.focus()
+        }}
         onEscapeKeyDown={(e) => {
           // 멘션 목록이 열려 있으면 목록만 닫음(입력칸이 처리). 쓰던 글이 있으면 닫지 않음(실수로 유실 방지).
           const el = e.target instanceof Element ? e.target : null
@@ -292,7 +305,7 @@ export function CommentSheet({
           </SheetTitle>
           {summary && (
             <p className="pointer-events-none relative ml-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-              <IconLiked aria-hidden className="size-4 shrink-0 text-primary" />
+              <IconLiked aria-hidden className="size-4 shrink-0 text-like" />
               <span className="truncate">{summary}</span>
             </p>
           )}

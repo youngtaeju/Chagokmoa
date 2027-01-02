@@ -548,9 +548,9 @@ describe('milestones', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: '혼자 걷기' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('2026년 11월 1일 · 1살 1개월')).toBeInTheDocument()
+    expect(screen.getByText('2026년 11월 1일, 1살 1개월')).toBeInTheDocument()
     expect(
-      screen.getByText('보통 8~18개월 · 아이마다 시기가 달라요'),
+      screen.getByText('보통 8~18개월, 아이마다 시기가 달라요'),
     ).toBeInTheDocument()
     const grid = screen.getByRole('list', { name: ko.milestones.photoGrid })
     expect(within(grid).getByRole('link')).toHaveAttribute(
@@ -572,7 +572,7 @@ describe('milestones', () => {
     // CDC 기준 문구.
     await router.navigate({ to: '/milestones/$id', params: { id: 'm3' } })
     expect(
-      await screen.findByText('대부분 2개월까지 · 아이마다 시기가 달라요'),
+      await screen.findByText('대부분 2개월까지, 아이마다 시기가 달라요'),
     ).toBeInTheDocument()
   })
 

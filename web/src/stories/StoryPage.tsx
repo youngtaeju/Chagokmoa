@@ -6,12 +6,9 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import IconBack from '~icons/material-symbols/arrow-back-rounded'
-import IconComment from '~icons/material-symbols/chat-bubble-outline-rounded'
-import IconLike from '~icons/material-symbols/favorite-outline-rounded'
-import IconLiked from '~icons/material-symbols/favorite-rounded'
 import IconMore from '~icons/material-symbols/more-vert-rounded'
 import { DropdownMenu } from 'radix-ui'
-import { useId, useState } from 'react'
+import { useId, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { api, call } from '@/api/client'
@@ -36,8 +33,11 @@ import { formatDay, formatDayWithYear } from '@/lib/dates'
 import { useMediaQuery, WIDE } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useUsers } from '@/members/useUsers'
-import { useBrowserOnline } from '@/pwa/OfflineBanner'
 import { LikersSheet } from '@/reactions/LikersSheet'
+import {
+  ReactionButtons,
+  type CommentButton,
+} from '@/reactions/ReactionButtons'
 import { useToggleLike } from '@/reactions/useReactions'
 import { useSettings, useToday } from '@/settings/useSettings'
 import { Tile } from '@/timeline/Tile'
@@ -53,7 +53,7 @@ const MENU_ITEM =
 // 처리 중 사진이 있으면 끝날 때까지 상세 재조회.
 const POLL_MS = 5000
 
-// 고치기는 작성자(보호자 이상), 지우기는 작성자 또는 보호자 이상.
+// 누른 가족 보기는 모두(좋아요 1명 이상), 고치기는 작성자(보호자 이상), 지우기는 작성자 또는 보호자 이상.
 function StoryMenu({ story }: { story: Story }) {
   const { t } = useTranslation()
   const { user } = useMe()
@@ -61,6 +61,13 @@ function StoryMenu({ story }: { story: Story }) {
   const canGoBack = useCanGoBack()
   const qc = useQueryClient()
   const [deleting, setDeleting] = useState(false)
+  const [likersOpen, setLikersOpen] = useState(false)
+  // 메뉴에서 연 시트, 대화상자를 닫은 뒤 포커스 복귀 대상.
+  const trigger = useRef<HTMLButtonElement>(null)
+  function focusTrigger(e: Event) {
+    e.preventDefault()
+    trigger.current?.focus()
+  }
   const mine = user?.id === story.author_id
   const canEdit = mine && hasRole(user, 'guardian')
   const canDelete = mine || hasRole(user, 'guardian')
@@ -86,13 +93,19 @@ function StoryMenu({ story }: { story: Story }) {
     },
   })
 
-  if (!canEdit && !canDelete) return null
+  // 누른 가족을 보는 중에 좋아요가 0 이 되어도 닫을 때까지 유지.
+  if (!canDelete && story.like_count === 0 && !likersOpen) return null
   return (
     <>
-      {/* 메뉴에서 대화상자를 여니 비모달. */}
+      {/* 메뉴에서 시트, 대화상자를 여니 비모달. */}
       <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger asChild>
-          <Button variant="ghost" size="icon" aria-label={t('stories.menu')}>
+          <Button
+            ref={trigger}
+            variant="ghost"
+            size="icon"
+            aria-label={t('stories.menu')}
+          >
             <IconMore aria-hidden className="size-6" />
           </Button>
         </DropdownMenu.Trigger>
@@ -102,6 +115,16 @@ function StoryMenu({ story }: { story: Story }) {
             sideOffset={4}
             className="z-50 min-w-40 rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
           >
+            {story.like_count > 0 && (
+              <DropdownMenu.Item
+                className={MENU_ITEM}
+                onSelect={() => {
+                  setLikersOpen(true)
+                }}
+              >
+                {t('reactions.likersTitle')}
+              </DropdownMenu.Item>
+            )}
             {canEdit && (
               <DropdownMenu.Item
                 className={MENU_ITEM}
@@ -115,20 +138,28 @@ function StoryMenu({ story }: { story: Story }) {
                 {t('stories.edit')}
               </DropdownMenu.Item>
             )}
-            <DropdownMenu.Item
-              className={cn(MENU_ITEM, 'text-destructive')}
-              onSelect={() => {
-                remove.reset()
-                setDeleting(true)
-              }}
-            >
-              {t('stories.delete')}
-            </DropdownMenu.Item>
+            {canDelete && (
+              <DropdownMenu.Item
+                className={cn(MENU_ITEM, 'text-destructive')}
+                onSelect={() => {
+                  remove.reset()
+                  setDeleting(true)
+                }}
+              >
+                {t('stories.delete')}
+              </DropdownMenu.Item>
+            )}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      <LikersSheet
+        target={{ kind: 'story', id: story.id }}
+        open={likersOpen}
+        onOpenChange={setLikersOpen}
+        onCloseAutoFocus={focusTrigger}
+      />
       <Dialog open={deleting} onOpenChange={setDeleting}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={focusTrigger}>
           <DialogHeader>
             <DialogTitle>{t('stories.deleteTitle')}</DialogTitle>
             <DialogDescription>
@@ -161,73 +192,31 @@ function StoryMenu({ story }: { story: Story }) {
   )
 }
 
-// 하트, 좋아요 수, 댓글 버튼. 담는 줄은 호출 측.
-// onComments: 휴대폰 댓글 시트 열기. 데스크톱은 아래에 펼친 댓글이 있어 없음.
+// 담는 줄은 호출 측.
+// comments: 휴대폰 댓글 시트. 데스크톱은 아래에 펼친 댓글이 있어 없음.
 function Reactions({
   story,
-  onComments,
+  comments,
+  commentsRef,
 }: {
   story: Story
-  onComments?: () => void
+  comments?: Omit<CommentButton, 'count'>
+  commentsRef?: RefObject<HTMLButtonElement | null>
 }) {
-  const { t } = useTranslation()
-  const online = useBrowserOnline()
   const like = useToggleLike({ kind: 'story', id: story.id })
-  const [likersOpen, setLikersOpen] = useState(false)
   return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="aria-disabled:opacity-50"
-        aria-label={t('reactions.like')}
-        aria-pressed={story.liked}
-        aria-disabled={!online}
-        onClick={
-          online
-            ? () => {
-                like.mutate(!story.liked)
-              }
-            : undefined
-        }
-      >
-        {story.liked ? (
-          <IconLiked aria-hidden className="size-6 text-primary" />
-        ) : (
-          <IconLike aria-hidden className="size-6" />
-        )}
-      </Button>
-      {/* 0 이면 볼 사람 없음. 음수 왼쪽 여백은 하트 버튼 안쪽 여백만큼 당겨 사진 화면과 같은 간격(6px). */}
-      {story.like_count > 0 && (
-        <Button
-          variant="ghost"
-          className="-ml-1.5 h-11 min-w-0 pr-4 pl-0.5 text-sm font-semibold tabular-nums"
-          aria-label={t('reactions.likers', { count: story.like_count })}
-          onClick={() => {
-            setLikersOpen(true)
-          }}
-        >
-          {story.like_count}
-        </Button>
-      )}
-      {onComments && (
-        <Button
-          variant="ghost"
-          className="h-11 min-w-11 gap-1 px-2 text-sm font-semibold tabular-nums"
-          aria-label={t('reactions.comments', { count: story.comment_count })}
-          aria-haspopup="dialog"
-          onClick={onComments}
-        >
-          <IconComment aria-hidden className="size-6" />
-          {story.comment_count > 0 && story.comment_count}
-        </Button>
-      )}
-      <LikersSheet
-        target={{ kind: 'story', id: story.id }}
-        open={likersOpen}
-        onOpenChange={setLikersOpen}
-      />
-    </>
+    <ReactionButtons
+      tone="page"
+      liked={story.liked}
+      likeCount={story.like_count}
+      onLike={() => {
+        like.mutate(!story.liked)
+      }}
+      {...(comments && {
+        comments: { count: story.comment_count, ...comments },
+      })}
+      commentsRef={commentsRef}
+    />
   )
 }
 
@@ -261,7 +250,7 @@ function StoryPanel({
             key={story.id}
             target={{ kind: 'story', id: story.id }}
             actions={
-              <div className="flex shrink-0 items-center border-t border-border px-1.5 py-1">
+              <div className="shrink-0 border-t border-border px-4 py-2">
                 <Reactions key={story.id} story={story} />
               </div>
             }
@@ -274,7 +263,7 @@ function StoryPanel({
   )
 }
 
-// /stories/$id. 날짜와 나이, 쓴 사람, 본문 전체, 사진 격자, 하트, 댓글(휴대폰은 아래 고정 줄과 시트, 데스크톱은 오른쪽 패널).
+// /stories/$id. 날짜와 나이, 쓴 사람, 본문 전체, 사진 격자, 좋아요, 댓글(휴대폰은 아래 고정 줄과 시트, 데스크톱은 오른쪽 패널).
 export function StoryPage() {
   const { t, i18n } = useTranslation()
   const { id } = route.useParams()
@@ -282,6 +271,7 @@ export function StoryPage() {
   const wide = useMediaQuery(WIDE)
   const router = useRouter()
   const canGoBack = useCanGoBack()
+  const commentsRef = useRef<HTMLButtonElement>(null)
   const today = useToday()
   const timezone = useSettings()?.timezone
   const babies = useBabies().data
@@ -342,7 +332,7 @@ export function StoryPage() {
         {s.assets.length > 0 && (
           <ul
             aria-label={t('stories.photoGrid')}
-            className="-mx-4 grid grid-cols-3 gap-[2px] sm:grid-cols-4"
+            className="-mx-4 grid grid-cols-3 gap-[3px] sm:mx-0 sm:grid-cols-4"
           >
             {s.assets.map((a) => (
               <li key={a.id}>
@@ -353,12 +343,17 @@ export function StoryPage() {
         )}
         {!wide && (
           <>
-            <ActionBar className="px-2">
+            <ActionBar className="px-4">
               <Reactions
                 key={s.id}
                 story={s}
-                onComments={() => {
-                  setPanel(true)
+                commentsRef={commentsRef}
+                comments={{
+                  open: panel === 'comments',
+                  sheet: true,
+                  onOpen: () => {
+                    setPanel(true)
+                  },
                 }}
               />
             </ActionBar>
@@ -367,6 +362,7 @@ export function StoryPage() {
               target={{ kind: 'story', id: s.id }}
               open={panel === 'comments'}
               onOpenChange={setPanel}
+              opener={commentsRef}
               count={s.comment_count}
               likeCount={s.like_count}
             />
@@ -414,7 +410,7 @@ export function StoryPage() {
         <h1 className="min-w-0 flex-1 truncate text-lg font-bold tabular-nums">
           {title}
         </h1>
-        {s && <StoryMenu story={s} />}
+        {s && <StoryMenu key={s.id} story={s} />}
       </header>
       {content}
     </div>

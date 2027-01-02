@@ -15,10 +15,12 @@ export function LikersSheet({
   target,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   target: ReactionTarget
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus: (e: Event) => void
 }) {
   const { t } = useTranslation()
   const likes = useLikes(target, open)
@@ -29,6 +31,7 @@ export function LikersSheet({
       <SheetContent
         side="bottom"
         aria-describedby={undefined}
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
           'mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto text-foreground',
         )}

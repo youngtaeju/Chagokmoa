@@ -234,7 +234,6 @@
     "editCaption": "Edit caption",
     "editTakenAt": "Edit date taken",
     "editBabies": "Edit baby tags",
-    "download": "Download",
     "setAvatar": "Set as profile photo",
     "setAvatarTitle": "Whose profile photo should this be?",
     "avatarSet": "Set as {{name}}'s profile photo",
@@ -245,7 +244,6 @@
     "undo": "Undo",
     "restored": "Restored",
     "downloadOriginal": "Download original",
-    "trashShort": "Trash",
     "more": "More",
     "closeInfo": "Close info",
     "panelTabs": "Info and comments",
@@ -631,7 +629,7 @@
   },
   "favorites": {
     "empty": "No favorites yet",
-    "emptyHint": "Tap Favorite in a photo's More menu to collect it here"
+    "emptyHint": "Tap Add to favorites in a photo's More menu to collect it here"
   },
   "trash": {
     "retention_one": "Items are permanently deleted {{count}} day after they are moved to the trash.",
@@ -1032,17 +1030,15 @@
   },
   "reactions": {
     "like": "Like",
-    "likers_one": "See who liked, {{count}} person",
-    "likers_other": "See who liked, {{count}} people",
     "likersTitle": "Liked by",
-    "favorite": "Favorite",
+    "favoriteAdd": "Add to favorites",
+    "favoriteRemove": "Remove from favorites",
     "favorited": "Added to favorites",
+    "unfavorited": "Removed from favorites",
     "saveFailed": "Couldn't save that. Please try again",
     "pair": "{{a}} and {{b}}",
     "many_one": "{{a}}, {{b}} and {{count}} other",
-    "many_other": "{{a}}, {{b}} and {{count}} others",
-    "comments_one": "Comments, {{count}}",
-    "comments_other": "Comments, {{count}}"
+    "many_other": "{{a}}, {{b}} and {{count}} others"
   },
   "comments": {
     "label": "Comments",
@@ -1159,7 +1155,7 @@
     },
     "rangeWho": "Usually {{from}} to {{to}} months",
     "rangeCdc": "Most babies by {{by}} months",
-    "rangeNote": "{{range}} · Every child grows at their own pace",
+    "rangeNote": "{{range}}, every child grows at their own pace",
     "recordedOn": "Logged {{date}}",
     "custom": "Add your own",
     "customTitle": "Add your own",

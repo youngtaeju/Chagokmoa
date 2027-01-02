@@ -297,6 +297,13 @@ export function ViewerPage() {
   const [likersOpen, setLikersOpen] = useState(false)
   const [albumsOpen, setAlbumsOpen] = useState(false)
   const [scrubbing, setScrubbing] = useState(false)
+  // 더 보기에서 연 시트, 대화상자는 여는 버튼이 따로 없어 닫은 뒤 포커스를 직접 되돌림.
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const commentsRef = useRef<HTMLButtonElement>(null)
+  function focusMore(e: Event) {
+    e.preventDefault()
+    moreRef.current?.focus()
+  }
   if (shownId !== id) {
     setShownId(id)
     zoom.reset()
@@ -640,7 +647,7 @@ export function ViewerPage() {
     media && localDate && babies
       ? ageParts(t, { date: localDate, baby_ids: media.baby_ids }, babies, baby)
           .map((a) => a.text)
-          .join(' · ')
+          .join(', ')
       : ''
 
   // 끌어 내리는 동안 바탕이 옅어짐.
@@ -780,14 +787,12 @@ export function ViewerPage() {
                     setLikersOpen(true)
                   },
                   onFavorite: () => {
-                    const next = !reactable.favorited
-                    favorite.mutate(next)
-                    if (next)
-                      toast(t('reactions.favorited'), { duration: 2000 })
+                    favorite.mutate(!reactable.favorited)
                   },
                   comments: {
                     count: reactable.comment_count,
                     open: shown === 'comments',
+                    sheet: !wide,
                     // 데스크톱은 탭 전환 겸 닫기, 휴대폰은 시트 열기.
                     onOpen: () => {
                       setPanel(wide && shown === 'comments' ? null : 'comments')
@@ -796,6 +801,11 @@ export function ViewerPage() {
                 }
               : null
           }
+          // 오프라인에서 받은 적 없는 사진은 조회가 멈춘 채라 자리를 비움.
+          loading={!detail && !asset.isError && asset.fetchStatus !== 'paused'}
+          moreRef={moreRef}
+          commentsRef={commentsRef}
+          onCloseAutoFocus={focusMore}
         />
         {/* 막대와 함께 숨김. */}
         {prev && (
@@ -908,6 +918,7 @@ export function ViewerPage() {
               side="bottom"
               aria-describedby={undefined}
               className="max-h-[85dvh] overflow-y-auto text-foreground"
+              onCloseAutoFocus={focusMore}
             >
               <SheetHeader>
                 <SheetTitle>{t('viewer.info')}</SheetTitle>
@@ -922,6 +933,7 @@ export function ViewerPage() {
               onOpenChange={(open) => {
                 setPanel(open ? 'comments' : null)
               }}
+              opener={commentsRef}
               count={reactable.comment_count}
               likeCount={reactable.like_count}
             />
@@ -932,6 +944,7 @@ export function ViewerPage() {
         target={{ kind: 'asset', id }}
         open={likersOpen}
         onOpenChange={setLikersOpen}
+        onCloseAutoFocus={focusMore}
       />
       {albumsOpen && (
         <AlbumPickSheet
@@ -939,6 +952,7 @@ export function ViewerPage() {
           onClose={() => {
             setAlbumsOpen(false)
           }}
+          onCloseAutoFocus={focusMore}
         />
       )}
     </div>
