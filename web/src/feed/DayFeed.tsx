@@ -147,7 +147,8 @@ export function DayFeed({ filter }: { filter: DaysFilter }) {
                 day={day}
                 babies={babies}
                 users={users}
-                baby={filter.baby}
+                // 이전 목록이 보이는 동안은 고른 아기 없는 것으로. 다른 아기 날에 새 아기 나이 방지.
+                baby={isPlaceholderData ? undefined : filter.baby}
                 today={today}
                 timezone={timezone}
               />

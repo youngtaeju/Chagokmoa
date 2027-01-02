@@ -166,8 +166,8 @@ test('baby_age_album', async ({ ownerPage: page }) => {
     page.getByRole('heading', { level: 1, name: BABY_NAME }),
   ).toBeVisible()
   await expect(
-    page.getByRole('list', { name: '기록' }).getByRole('listitem'),
-  ).toHaveText(['2사진', '1영상', '2기록한 날'])
+    page.getByText('사진 2장, 영상 1개, 기록한 날 2일', { exact: true }),
+  ).toBeVisible()
 
   // 2024-03-01 생. 사진 2장(5월 1일) = 2개월, 영상(6월 1일) = 3개월. 최신 개월부터.
   const albums = page.getByRole('region', { name: '개월별 앨범' })
@@ -746,7 +746,7 @@ test('records_round_trip', async ({ ownerPage: page }) => {
     // 키와 몸무게(아기 1명이라 고르기 없음, 날짜 오늘).
     await page.goto('/')
     await sidebarAdd(page, '키, 몸무게')
-    const growth = page.getByRole('dialog', { name: '키·몸무게 기록' })
+    const growth = page.getByRole('dialog', { name: '키, 몸무게 기록' })
     await growth.getByLabel('키(cm)').fill('88.5')
     await growth.getByLabel('몸무게(kg)').fill('12.3')
     await growth.getByRole('button', { name: '저장' }).click()
@@ -755,7 +755,10 @@ test('records_round_trip', async ({ ownerPage: page }) => {
     // 아기 화면 차트에 점 하나.
     await page.goto(`/babies/${baby.id}`)
     const section = page.getByRole('region', { name: '성장' })
-    await expect(section.getByText(/^88\.5cm · 12\.3kg · /)).toBeVisible()
+    const latest = section.getByTestId('growth-latest')
+    await expect(latest).toContainText('88.5cm')
+    await expect(latest).toContainText('12.3kg')
+    await expect(latest).toContainText(/\d+월 \d+일$/)
     await expect(
       section.getByTestId('growth-points').locator('circle'),
     ).toHaveCount(1)

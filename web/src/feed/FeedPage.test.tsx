@@ -796,6 +796,46 @@ describe('FeedPage', () => {
     expect(screen.queryByText(ko.feed.emptyFiltered)).not.toBeInTheDocument()
   })
 
+  // 아기를 바꾸고 응답 전까지는 이전 목록. 새로 고른 아기의 나이를 붙이지 않음.
+  it('no_wrong_age_while_switching', async () => {
+    let release: (() => void) | undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { user } = renderFeed({
+      babies: [SKY, SEA],
+      path: `/?baby=${SKY.id}`,
+      days: () => page([]),
+      extra: {
+        'GET /api/days': async (req) => {
+          const baby = new URL(req.url).searchParams.get('baby_id')
+          if (baby === SEA.id) await held
+          return json(
+            200,
+            page([dayFixture('2024-05-10', { baby_ids: baby ? [baby] : [] })]),
+          )
+        },
+      },
+    })
+    expect(
+      within(await screen.findByRole('article')).getByText('3개월 10일'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: SEA.name }))
+    const old = within(screen.getByRole('article'))
+    expect(await old.findByText('하늘 3개월 10일')).toBeInTheDocument()
+    expect(old.queryByText(/1살 2개월/)).toBeNull()
+    expect(old.getByRole('link', { name: '5월 10일' })).toHaveAttribute(
+      'href',
+      '/days/2024-05-10',
+    )
+
+    act(() => {
+      release?.()
+    })
+    expect(await screen.findByText('1살 2개월')).toBeInTheDocument()
+  })
+
   it('processing_cell_polls_until_ready', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const id = 'a1'

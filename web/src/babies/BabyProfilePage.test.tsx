@@ -2,11 +2,13 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Baby, BabyStats, Role } from '@/api/types'
 import { initI18n } from '@/i18n'
+import ko from '@/locales/ko.json'
 import { json, mockFetch } from '@/test/fetch'
 import {
   apiError,
   assetSummaryFixture,
   babyFixture,
+  emptyFeedRoutes,
   settingsFixture,
   userFixture,
 } from '@/test/fixtures'
@@ -74,11 +76,11 @@ function stats(over: Partial<BabyStats> = {}): BabyStats {
 function renderBabies(
   path: string,
   babies: Baby[],
-  opts: { role?: Role; stats?: BabyStats } = {},
+  opts: { role?: Role; stats?: BabyStats; statsFail?: boolean } = {},
 ) {
   const statsRequests: string[] = []
   mockFetch({
-    'GET /api/notifications/unread-count': () => json(200, { count: 0 }),
+    ...emptyFeedRoutes,
     'GET /api/auth/me': () =>
       json(200, { user: userFixture(opts.role ?? 'guardian') }),
     'GET /api/settings': () => json(200, settingsFixture),
@@ -88,6 +90,7 @@ function renderBabies(
         `GET /api/babies/${b.id}/stats`,
         () => {
           statsRequests.push(b.id)
+          if (opts.statsFail) return apiError(500, 'internal')
           return json(200, opts.stats ?? stats())
         },
       ]),
@@ -150,35 +153,91 @@ describe('BabyProfilePage', () => {
     expect(localStorage.getItem('cgm.baby.last')).toBe(SEA.id)
   })
 
-  it('profile_numbers', async () => {
-    renderBabies(`/babies/${SKY.id}`, [SKY])
-    await screen.findByRole('heading', { level: 1, name: '하늘' })
+  // 아래 메뉴 "아기"는 마지막에 고른 아기로.
+  it('switcher_keeps_last_baby', async () => {
+    const { user, router } = renderBabies(`/babies/${SKY.id}`, [SKY, SEA])
+    const nav = await screen.findByRole('navigation', { name: '아기 선택' })
+    await user.click(within(nav).getByRole('link', { name: '바다' }))
+    await screen.findByRole('heading', { level: 1, name: '바다' })
+
+    const tabs = screen.getByTestId('tab-bar')
+    await user.click(within(tabs).getByRole('link', { name: '홈' }))
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/')
+    })
+    await user.click(within(tabs).getByRole('link', { name: '아기' }))
     expect(
-      screen.getByText('1살 1개월 · 2025년 9월 26일생'),
+      await screen.findByRole('heading', { level: 1, name: '바다' }),
     ).toBeInTheDocument()
-    // 태어난 날 = 1일째.
-    expect(screen.getByText('D+411')).toBeInTheDocument()
-    const numbers = await screen.findByRole('list', { name: '기록' })
-    const items = within(numbers).getAllByRole('listitem')
-    expect(items.map((li) => li.textContent)).toEqual([
-      '120사진',
-      '8영상',
-      '45기록한 날',
-    ])
+    expect(router.state.location.pathname).toBe(`/babies/${SEA.id}`)
   })
 
-  // 설정 화면과 같은 규칙: 구역 사이 실선.
-  it('sections_divided_by_line', async () => {
+  it('profile_lines', async () => {
     renderBabies(`/babies/${SKY.id}`, [SKY])
-    for (const name of ['개월별 앨범', '성장', '마일스톤']) {
-      const section = (
-        await screen.findByRole('heading', { level: 2, name })
-      ).closest('section')
+    await screen.findByRole('heading', { level: 1, name: '하늘' })
+    // 태어난 날 = 1일째.
+    expect(screen.getByText('1살 1개월').parentElement).toHaveTextContent(
+      /^1살 1개월, D\+411$/,
+    )
+    expect(screen.getByText('2025년 9월 26일생')).toBeInTheDocument()
+  })
+
+  // 앨범 제목 아래 한 줄. 0 인 사진과 영상은 생략.
+  it.each([
+    [30, 2, 22, '사진 30장, 영상 2개, 기록한 날 22일'],
+    [30, 0, 22, '사진 30장, 기록한 날 22일'],
+    [0, 2, 1, '영상 2개, 기록한 날 1일'],
+  ])(
+    'summary_line %i %i %i',
+    async (photo_count, video_count, day_count, text) => {
+      renderBabies(`/babies/${SKY.id}`, [SKY], {
+        stats: stats({ photo_count, video_count, day_count }),
+      })
+      const albums = await screen.findByRole('region', { name: '개월별 앨범' })
+      expect(await within(albums).findByText(text)).toBeInTheDocument()
+    },
+  )
+
+  it('summary_line_absent_without_stats', async () => {
+    renderBabies(`/babies/${SKY.id}`, [SKY], { statsFail: true })
+    const albums = await screen.findByRole('region', { name: '개월별 앨범' })
+    expect(
+      await within(albums).findByRole('button', { name: '다시 시도' }),
+    ).toBeInTheDocument()
+    expect(within(albums).queryByText(/기록한 날/)).toBeNull()
+    cleanup()
+
+    // 사진이 하나도 없으면 빈 안내만.
+    renderBabies(`/babies/${SKY.id}`, [SKY], {
+      stats: stats({
+        photo_count: 0,
+        video_count: 0,
+        day_count: 0,
+        age_months: [],
+      }),
+    })
+    expect(
+      await screen.findByText('이 아기의 사진이 아직 없어요'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/기록한 날/)).toBeNull()
+  })
+
+  // 구역은 선 없이 제목과 간격으로 구분. 순서는 앨범, 성장, 마일스톤.
+  it('sections_without_lines', async () => {
+    renderBabies(`/babies/${SKY.id}`, [SKY])
+    await screen.findByRole('heading', { level: 1, name: '하늘' })
+    const headings = screen.getAllByRole('heading', { level: 2 })
+    expect(headings.map((h) => h.textContent)).toEqual([
+      '개월별 앨범',
+      '성장',
+      '마일스톤',
+    ])
+    for (const h of headings) {
+      const section = h.closest('section')
       if (!section) throw new Error('구역 없음')
-      expect(section.parentElement).toHaveClass('border-t', 'border-border')
+      expect(section).not.toHaveClass('border-t')
+      expect(section.parentElement).not.toHaveClass('border-t')
     }
-    const numbers = await screen.findByRole('list', { name: '기록' })
-    expect(numbers.parentElement).not.toHaveClass('border-t')
   })
 
   it('month_card_labels', async () => {
@@ -202,6 +261,23 @@ describe('BabyProfilePage', () => {
     )
   })
 
+  // 이름과 장수는 사진을 가리지 않고 아래에.
+  it('month_card_caption_below', async () => {
+    renderBabies(`/babies/${SKY.id}`, [SKY])
+    const card = await screen.findByRole('link', { name: '13개월, 128장' })
+    const photo = card.querySelector('img')?.parentElement
+    expect(photo).toHaveClass('aspect-square', 'overflow-hidden')
+    expect(photo).toHaveTextContent('')
+    for (const text of ['13개월', '128장']) {
+      const caption = within(card).getByText(text)
+      expect(photo).not.toContainElement(caption)
+      expect(
+        (photo?.compareDocumentPosition(caption) ?? 0) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    }
+  })
+
   it('processing_cover_has_no_image', async () => {
     renderBabies(`/babies/${SKY.id}`, [SKY], {
       stats: stats({
@@ -220,6 +296,27 @@ describe('BabyProfilePage', () => {
     expect(card.querySelector('img')).toBeNull()
     expect(
       within(card).getByRole('img', { name: '처리 중' }),
+    ).toBeInTheDocument()
+  })
+
+  it('failed_cover_shows_warning', async () => {
+    renderBabies(`/babies/${SKY.id}`, [SKY], {
+      stats: stats({
+        age_months: [
+          {
+            age_month: 13,
+            count: 1,
+            cover: assetSummaryFixture('f1', { status: 'failed' }),
+            from: '2026-10-26',
+            to: '2026-11-25',
+          },
+        ],
+      }),
+    })
+    const card = await screen.findByRole('link', { name: '13개월, 1장' })
+    expect(card.querySelector('img')).toBeNull()
+    expect(
+      within(card).getByRole('img', { name: ko.timeline.failed }),
     ).toBeInTheDocument()
   })
 

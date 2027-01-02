@@ -59,12 +59,22 @@ function buttonNames(el: HTMLElement): (string | null)[] {
 }
 
 describe('AppShell', () => {
-  // 모아보기 화면은 자체 머리글. 휴대폰 셸 머리글(우리 집 이름) 숨김.
+  // 모아보기와 아기 화면은 자체 머리글. 휴대폰 셸 머리글(우리 집 이름) 숨김.
   it('own_header_routes', async () => {
-    const { router } = await renderShell('guardian', '/settings', [], {
+    const sky = babyFixture()
+    const { router } = await renderShell('guardian', '/settings', [sky], {
       'GET /api/favorites': () => json(200, { items: [], next_cursor: null }),
       'GET /api/assets': () => json(200, { items: [], next_cursor: null }),
       'GET /api/albums': () => json(200, []),
+      [`GET /api/babies/${sky.id}/stats`]: () =>
+        json(200, {
+          photo_count: 0,
+          video_count: 0,
+          day_count: 0,
+          age_months: [],
+        }),
+      [`GET /api/babies/${sky.id}/growth`]: () => json(200, []),
+      [`GET /api/babies/${sky.id}/milestones`]: () => json(200, []),
     })
     // 하위 화면 자체 머리글(header)도 banner. 셸 머리글이 문서 순서상 먼저.
     const shellTitle = () => {
@@ -79,6 +89,8 @@ describe('AppShell', () => {
       '/albums',
       '/albums/favorites',
       '/albums/videos',
+      '/babies',
+      `/babies/${sky.id}`,
     ]) {
       await router.navigate({ href })
       await waitFor(() => {

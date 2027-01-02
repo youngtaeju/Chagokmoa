@@ -471,11 +471,11 @@ describe('milestones', () => {
       name: ko.milestones.listLabel,
     })
     const links = within(list).getAllByRole('link')
-    // 최근 순. 이름, 날짜, 그때 나이, 사진 수.
+    // 최근 순. 이름, 그때 나이, 날짜, 사진 수.
     expect(links.map((l) => l.getAttribute('aria-label'))).toEqual([
-      '혼자 걷기, 11월 1일, 1살 1개월, 사진 1장',
-      '첫 수영, 8월 15일, 10개월 20일',
-      '첫 웃음, 2025년 11월 20일, 생후 56일',
+      '혼자 걷기, 1살 1개월, 11월 1일, 사진 1장',
+      '첫 수영, 10개월 20일, 8월 15일',
+      '첫 웃음, 생후 56일, 2025년 11월 20일',
     ])
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
       '/milestones/m1',
@@ -487,6 +487,50 @@ describe('milestones', () => {
     expect(
       within(s).getByRole('button', { name: ko.milestones.addLabel }),
     ).toBeInTheDocument()
+  })
+
+  // 줄마다 사진 하나. 보여 줄 사진이 없으면 아이콘 칸.
+  it('milestone_row_without_photo', async () => {
+    const pending = assetSummaryFixture('p1', { status: 'processing' })
+    setup(`/babies/${SKY.id}`, {
+      milestones: [
+        milestoneFixture('m1', {
+          baby_id: SKY.id,
+          preset_key: 'first_smile',
+          achieved_on: '2025-11-20',
+        }),
+        milestoneFixture('m2', {
+          baby_id: SKY.id,
+          preset_key: 'walk_alone',
+          achieved_on: '2026-11-01',
+          previews: [pending, A1, assetSummaryFixture('a2')],
+          asset_count: 3,
+        }),
+        milestoneFixture('m3', {
+          baby_id: SKY.id,
+          preset_key: 'run',
+          achieved_on: '2026-11-02',
+          previews: [pending],
+          asset_count: 1,
+        }),
+      ],
+    })
+    const s = await section()
+    const run = await within(s).findByRole('link', { name: /^뛰기/ })
+    const walk = within(s).getByRole('link', { name: /^혼자 걷기/ })
+    const smile = within(s).getByRole('link', { name: /^첫 웃음/ })
+    // 첫 사진이 처리 중이면 준비된 다음 사진.
+    expect(walk.querySelectorAll('img')).toHaveLength(1)
+    expect(walk.querySelector('img')).toHaveAttribute(
+      'src',
+      '/api/assets/a1/thumb.webp',
+    )
+    expect(walk.querySelector('svg')).toBeNull()
+    for (const link of [smile, run]) {
+      expect(link.querySelector('img')).toBeNull()
+      expect(link.querySelector('svg')).toBeInTheDocument()
+    }
+    expect(within(smile).getByText('생후 56일, 2025년 11월 20일')).toBeVisible()
   })
 
   it('unborn_cannot_record', async () => {

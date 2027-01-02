@@ -122,7 +122,7 @@ function GrowthList({ baby }: { baby: Baby }) {
                 <>
                   <span className="block text-sm text-muted-foreground tabular-nums">
                     {formatDate(r.measured_on, i18n.language)}
-                    {' · '}
+                    {', '}
                     {formatAgeLine(t, baby.birth_date, r.measured_on)}
                   </span>
                   <span className="block text-base font-semibold tabular-nums">
