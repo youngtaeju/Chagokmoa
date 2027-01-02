@@ -1,10 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  getRouteApi,
-  useCanGoBack,
-  useNavigate,
-  useRouter,
-} from '@tanstack/react-router'
+import { getRouteApi, useNavigate, useRouter } from '@tanstack/react-router'
 import IconChevronLeft from '~icons/material-symbols/chevron-left-rounded'
 import IconChevronRight from '~icons/material-symbols/chevron-right-rounded'
 import IconClose from '~icons/material-symbols/close-rounded'
@@ -40,6 +35,7 @@ import { useFavorites } from '@/favorites/useFavorites'
 import { ageParts } from '@/feed/dayMeta'
 import { excludedKey, useExclude, useInclude } from '@/frames/useExcluded'
 import { errorMessage } from '@/i18n'
+import { leaveScreen, useSheetEntry } from '@/lib/sheetEntry'
 import { useMediaQuery, WIDE } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { LikersSheet } from '@/reactions/LikersSheet'
@@ -184,7 +180,7 @@ function PanelTab({
 export function ViewerPage() {
   const { t, i18n } = useTranslation()
   const { id } = route.useParams()
-  const { baby, from, of, panel: entryPanel } = route.useSearch()
+  const { baby, from, of, panel = null } = route.useSearch()
   const fromFavorites = from === 'favorites'
   // 영상 화면 출처. 이웃은 영상 목록(아기 필터 없음).
   const fromVideos = from === 'videos'
@@ -198,7 +194,6 @@ export function ViewerPage() {
   const albumId = from === 'album' && of ? of : null
   const navigate = useNavigate()
   const router = useRouter()
-  const canGoBack = useCanGoBack()
   const qc = useQueryClient()
   const canEdit = hasRole(useMe().user, 'guardian')
   const tz = useSettings()?.timezone
@@ -288,10 +283,8 @@ export function ViewerPage() {
     },
   })
 
-  // 정보/댓글 패널은 넘겨도 같은 탭 유지(데스크톱 옆 패널). 확대, 편집, 휴지통 확인은 항목마다 초기화.
-  // 첫 패널은 주소의 panel(알림에서 댓글로 진입).
+  // 확대, 편집, 휴지통 확인은 항목마다 초기화. 정보/댓글 패널은 주소 기준이라 넘겨도 같은 탭 유지(go).
   const [shownId, setShownId] = useState(id)
-  const [panel, setPanel] = useState<Panel | null>(entryPanel ?? null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [trashOpen, setTrashOpen] = useState(false)
   const [likersOpen, setLikersOpen] = useState(false)
@@ -353,14 +346,62 @@ export function ViewerPage() {
     fetchNextPage,
   ])
 
-  // 이전/다음은 기록 교체. 닫으면 뷰어 진입 전 위치로.
+  // 휴지통 사진은 반응 404. 처리 실패 사진은 같은 파일 재업로드 시 휴지통 없이 지워져 반응도 유실.
+  const reactable =
+    detail && !detail.deleted_at && detail.status !== 'failed' ? detail : null
+  // 반응 없는 사진이면 데스크톱은 정보 탭, 휴대폰은 시트 없음. 주소는 유지해 다음 사진에서 다시 댓글.
+  const shown: Panel | null =
+    panel === 'comments' && !reactable ? (wide ? 'info' : null) : panel
+
+  // 휴대폰에서 시트를 열 때만 방문 기록 추가. 뒤로 가기는 시트만 닫음. 데스크톱 옆 패널은 기록 교체.
+  const undoSheet = useSheetEntry(shown !== null)
+  function setPanel(next: Panel | null) {
+    if (next === null && undoSheet()) return
+    const push =
+      next !== null &&
+      !wide &&
+      shown === null &&
+      !router.history.location.state.sheet
+    void navigate({
+      to: '/photos/$id',
+      params: { id },
+      search: { baby, from, of, panel: next ?? undefined },
+      resetScroll: false,
+      ...(push ? { state: { sheet: true } } : { replace: true, state: true }),
+    })
+  }
+
+  // 시트 기록에서 다른 사진으로 넘긴 뒤(화면을 돌려 옆 패널이 됐거나 휴지통 뒤 다음 사진) 닫으면
+  // 아래 기록은 시트를 연 사진. 보던 사진으로 교체.
+  useEffect(() => {
+    let last = router.history.location
+    return router.history.subscribe(({ location, action }) => {
+      const left = last
+      last = location
+      if (
+        action.type !== 'BACK' ||
+        !left.state.sheet ||
+        left.pathname === location.pathname
+      )
+        return
+      void navigate({
+        to: '/photos/$id',
+        params: { id: shownRef.current },
+        search: { baby, from, of },
+        replace: true,
+      })
+    })
+  }, [router, navigate, baby, from, of])
+
+  // 이전/다음은 기록 교체(열린 패널과 시트 기록 표시 유지). 닫으면 뷰어 진입 전 위치로.
   function go(target: string | undefined) {
     if (!target) return
     void navigate({
       to: '/photos/$id',
       params: { id: target },
-      search: { baby, from, of },
+      search: { baby, from, of, panel: panel ?? undefined },
       replace: true,
+      state: true,
     })
   }
 
@@ -379,8 +420,8 @@ export function ViewerPage() {
     closeTimer.current = window.setTimeout(
       () => {
         // 직접 진입(앱 내 이전 기록 없음)이면 즐겨찾기나 영상 화면, 그 앨범, 그 이야기나 마일스톤, 그 밖은 홈 타임라인.
-        if (canGoBack) router.history.back()
-        else if (fromFavorites) void navigate({ to: '/albums/favorites' })
+        if (leaveScreen(router.history)) return
+        if (fromFavorites) void navigate({ to: '/albums/favorites' })
         else if (fromVideos) void navigate({ to: '/albums/videos' })
         else if (albumId) {
           void navigate({ to: '/albums/$id', params: { id: albumId } })
@@ -559,12 +600,6 @@ export function ViewerPage() {
     }
   })
 
-  // 휴지통 사진은 반응 404. 처리 실패 사진은 같은 파일 재업로드 시 휴지통 없이 지워져 반응도 유실.
-  const reactable =
-    detail && !detail.deleted_at && detail.status !== 'failed' ? detail : null
-  // 반응 없는 사진이면 데스크톱은 정보 탭, 휴대폰은 시트 없음. 상태는 유지해 다음 사진에서 다시 댓글.
-  const shown: Panel | null =
-    panel === 'comments' && !reactable ? (wide ? 'info' : null) : panel
   const tabsId = useId()
 
   const label =

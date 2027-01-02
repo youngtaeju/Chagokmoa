@@ -223,10 +223,8 @@ export function CommentSheet({
   // 끌기 뒤 따라오는 click 무시.
   const dragged = useRef(false)
 
-  function change(next: boolean) {
-    if (!next) setFull(false)
-    onOpenChange(next)
-  }
+  // 뒤로 가기로 닫혀도 다음에는 반쯤부터.
+  if (!open && full) setFull(false)
 
   const likers = likeCount > 0 ? likes.data : undefined
   const summary =
@@ -243,7 +241,7 @@ export function CommentSheet({
       : null
 
   return (
-    <Sheet open={open} onOpenChange={change}>
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
         aria-describedby={undefined}
@@ -285,7 +283,7 @@ export function CommentSheet({
               dragged.current = true
               if (dy < 0) setFull(true)
               else if (full) setFull(false)
-              else change(false)
+              else onOpenChange(false)
             }}
             onPointerCancel={() => {
               dragStart.current = null

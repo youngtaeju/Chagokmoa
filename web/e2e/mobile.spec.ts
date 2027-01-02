@@ -610,6 +610,29 @@ test('comment_sheet_fits_width', async ({ ownerPage: page }) => {
   await expect(sheet.getByRole('textbox', { name: '댓글 입력' })).toBeVisible()
   await expect(sheet.getByText(/고마워요/)).toBeVisible()
   await expectNoHorizontalOverflow(page)
+
+  // 뒤로 가기는 시트만 닫고, 한 번 더 누르면 온 화면.
+  const photoUrl = page.url().replace(/\?.*/, '')
+  await page.goBack()
+  await expect(sheet).toHaveCount(0)
+  await expect(page).toHaveURL(photoUrl)
+  await expect(page.getByRole('button', { name: /^댓글/ })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(/\/$/)
+
+  // 닫기 버튼으로 닫은 뒤에는 한 번에 온 화면. 정보 시트도 같음.
+  await tiles(page).first().click()
+  await page.getByRole('button', { name: /^댓글/ }).click()
+  await sheet.getByRole('button', { name: '닫기' }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(page).toHaveURL(photoUrl)
+  await openViewerMenu(page, '정보')
+  const info = page.getByRole('dialog', { name: '정보' })
+  await expect(info).toBeVisible()
+  await info.getByRole('button', { name: '닫기' }).click()
+  await expect(info).toHaveCount(0)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/$/)
 })
 
 test('viewer_nav_buttons_visible', async ({ ownerPage: page }) => {
@@ -920,9 +943,20 @@ test('story_screens_fit_width', async ({ ownerPage: page }) => {
     expect((await layout()).gap).toBeLessThanOrEqual(1)
     await expectNoHorizontalOverflow(page)
 
-    // 사진과 같은 댓글 시트.
+    // 사진과 같은 댓글 시트. 뒤로 가기는 시트만 닫고 보던 자리 유지.
+    const scrollY = () => page.evaluate(() => window.scrollY)
+    await page.evaluate(() => {
+      window.scrollTo(0, 200)
+    })
+    await expect.poll(scrollY).toBe(200)
     await comments.click()
     const sheet = page.getByRole('dialog', { name: /^댓글/ })
+    await expect(sheet).toBeVisible()
+    await page.goBack()
+    await expect(sheet).toHaveCount(0)
+    await expect(page).toHaveURL(new RegExp(`/stories/${story.id}$`))
+    expect(await scrollY()).toBe(200)
+    await comments.click()
     await sheet.getByRole('textbox', { name: '댓글 입력' }).fill('파도 좋다')
     await sheet.getByRole('button', { name: '올리기' }).click()
     await expect(sheet.getByText('파도 좋다')).toBeVisible()
@@ -930,6 +964,9 @@ test('story_screens_fit_width', async ({ ownerPage: page }) => {
     await sheet.getByRole('button', { name: '닫기' }).click()
     await expect(sheet).toHaveCount(0)
     await expect(page).toHaveURL(new RegExp(`/stories/${story.id}$`))
+    expect(await scrollY()).toBe(200)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/$/)
 
     // 그날 화면(사진 그리드 뒤 이야기 전체).
     await page.goto(`/days/${video.local_date}`)
