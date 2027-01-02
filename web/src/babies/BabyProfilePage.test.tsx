@@ -179,6 +179,7 @@ describe('BabyProfilePage', () => {
     expect(screen.getByText('1살 1개월').parentElement).toHaveTextContent(
       /^1살 1개월, D\+411$/,
     )
+    expect(screen.getByText('D+411')).toHaveClass('text-accent-ink')
     expect(screen.getByText('2025년 9월 26일생')).toBeInTheDocument()
   })
 
@@ -261,21 +262,16 @@ describe('BabyProfilePage', () => {
     )
   })
 
-  // 이름과 장수는 사진을 가리지 않고 아래에.
-  it('month_card_caption_below', async () => {
+  // 세로로 긴 사진. 이름과 장수는 사진 아래쪽의 어두운 띠 안에.
+  it('month_card_caption_band', async () => {
     renderBabies(`/babies/${SKY.id}`, [SKY])
     const card = await screen.findByRole('link', { name: '13개월, 128장' })
     const photo = card.querySelector('img')?.parentElement
-    expect(photo).toHaveClass('aspect-square', 'overflow-hidden')
-    expect(photo).toHaveTextContent('')
-    for (const text of ['13개월', '128장']) {
-      const caption = within(card).getByText(text)
-      expect(photo).not.toContainElement(caption)
-      expect(
-        (photo?.compareDocumentPosition(caption) ?? 0) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy()
-    }
+    expect(photo).toHaveClass('aspect-[3/4]', 'overflow-hidden')
+    const band = within(card).getByText('13개월').parentElement
+    expect(photo).toContainElement(band)
+    expect(band).toHaveClass('bottom-0', 'bg-black/60', 'text-white')
+    expect(band).toHaveTextContent('13개월128장')
   })
 
   it('processing_cover_has_no_image', async () => {

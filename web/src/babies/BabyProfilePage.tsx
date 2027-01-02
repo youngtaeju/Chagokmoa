@@ -52,7 +52,7 @@ function ProfileHeader({ baby }: { baby: Baby }) {
           {due === null && (
             <>
               {', '}
-              <span>
+              <span className="text-accent-ink">
                 {t('feed.dPlus', { n: dayNumber(baby.birth_date, today) })}
               </span>
             </>
@@ -69,7 +69,7 @@ function ProfileHeader({ baby }: { baby: Baby }) {
   )
 }
 
-// 정사각 사진, 아래에 이름과 장수. 표지는 서버가 ready 우선으로 고름.
+// 세로로 긴 사진, 아래쪽 띠에 이름과 장수. 표지는 서버가 ready 우선으로 고름.
 // 처리 중과 실패(그 개월에 ready 없음)는 blurhash 와 상태 표시.
 function MonthCard({ babyId, month }: { babyId: string; month: AgeMonth }) {
   const { t } = useTranslation()
@@ -82,51 +82,48 @@ function MonthCard({ babyId, month }: { babyId: string; month: AgeMonth }) {
         to="/babies/$id/age/$age"
         params={{ id: babyId, age: ageParam(month.age_month) }}
         aria-label={`${label}, ${count}`}
-        className="block rounded-xl"
+        className="relative block aspect-[3/4] overflow-hidden rounded-xl bg-muted"
+        style={
+          cover.dominant_color
+            ? { backgroundColor: cover.dominant_color }
+            : undefined
+        }
       >
-        <span
-          className="relative block aspect-square overflow-hidden rounded-xl bg-muted"
-          style={
-            cover.dominant_color
-              ? { backgroundColor: cover.dominant_color }
-              : undefined
-          }
-        >
-          {cover.blurhash && (
-            <Blurhash
-              hash={cover.blurhash}
-              className="absolute inset-0 size-full"
-            />
-          )}
-          {cover.status === 'ready' && (
-            <img
-              src={thumbUrl(cover.id)}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              className="absolute inset-0 size-full object-cover"
-            />
-          )}
-          {cover.status === 'processing' && (
-            <span className="absolute top-1 right-1 rounded-full bg-black/50 p-1 text-white">
-              <IconProgress
-                role="img"
-                aria-label={t('timeline.processing')}
-                className="size-4 animate-spin motion-reduce:animate-none"
-              />
-            </span>
-          )}
-          {cover.status === 'failed' && (
-            <IconWarning
+        {cover.blurhash && (
+          <Blurhash
+            hash={cover.blurhash}
+            className="absolute inset-0 size-full"
+          />
+        )}
+        {cover.status === 'ready' && (
+          <img
+            src={thumbUrl(cover.id)}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 size-full object-cover"
+          />
+        )}
+        {cover.status === 'processing' && (
+          <span className="absolute top-1 right-1 rounded-full bg-black/50 p-1 text-white">
+            <IconProgress
               role="img"
-              aria-label={t('timeline.failed')}
-              className="absolute inset-0 m-auto size-6 text-muted-foreground"
+              aria-label={t('timeline.processing')}
+              className="size-4 animate-spin motion-reduce:animate-none"
             />
-          )}
-        </span>
-        <span className="mt-1.5 block text-sm font-bold">{label}</span>
-        <span className="block text-xs text-muted-foreground tabular-nums">
-          {count}
+          </span>
+        )}
+        {cover.status === 'failed' && (
+          <IconWarning
+            role="img"
+            aria-label={t('timeline.failed')}
+            className="absolute inset-0 m-auto size-6 text-muted-foreground"
+          />
+        )}
+        {/* 사진 위 글자 대비용 반투명 띠(그라데이션 아님). */}
+        <span className="absolute inset-x-0 bottom-0 grid bg-black/60 px-2 py-1 text-white">
+          <span className="truncate text-sm font-bold">{label}</span>
+          <span className="text-xs tabular-nums">{count}</span>
         </span>
       </Link>
     </li>
@@ -181,7 +178,7 @@ function MonthAlbums({ id }: { id: string }) {
         <p className="text-sm text-muted-foreground">{t('babies.noPhotos')}</p>
       )}
       {stats.data && stats.data.age_months.length > 0 && (
-        <ul className="grid grid-cols-3 gap-x-2 gap-y-3.5">
+        <ul className="grid grid-cols-3 gap-2">
           {stats.data.age_months.map((m) => (
             <MonthCard key={m.age_month} babyId={id} month={m} />
           ))}
