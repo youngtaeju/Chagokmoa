@@ -141,7 +141,7 @@ describe('SettingsPage', () => {
       })
       expect(groups).toEqual(expected[role])
       expect(
-        screen.queryByRole('link', { name: ko.albums.favorites }),
+        screen.queryByRole('link', { name: ko.gather.favorites }),
       ).toBeNull()
       cleanup()
     }

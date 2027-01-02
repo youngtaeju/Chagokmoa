@@ -3,8 +3,8 @@ import IconAdd from '~icons/material-symbols/add-rounded'
 import { useTranslation } from 'react-i18next'
 import { hasRole, useMe } from '@/auth/session'
 
-// 떠 있는 (+) 화면: 홈, 달력, 앨범 탭, 아기 화면(하위 주소 제외).
-const FAB_PATH = /^\/(calendar|albums|babies\/[^/]+)?$/
+// 떠 있는 (+) 화면: 홈, 날짜, 달력, 앨범, 아기 화면(하위 주소 제외).
+const FAB_PATH = /^\/(dates|calendar|albums|babies\/[^/]+)?$/
 
 // 보호자 이상 && 떠 있는 (+) 화면. 셸의 본문 아래 여백, 알약 정렬 공용.
 export function useShowsFab(): boolean {

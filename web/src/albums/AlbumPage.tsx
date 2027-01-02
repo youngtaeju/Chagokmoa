@@ -348,7 +348,11 @@ export function AlbumPage() {
             timezone={timezone}
             linkSearch={{ from: 'album', of: id }}
             label={t('albums.photoGrid')}
-            empty={canWrite ? t('albums.empty') : t('albums.emptyFamily')}
+            empty={
+              <p className="py-16 text-center text-base">
+                {canWrite ? t('albums.empty') : t('albums.emptyFamily')}
+              </p>
+            }
             selectable={selecting}
             selected={selected}
             onToggle={toggle}

@@ -53,8 +53,8 @@ async function renderShell(path = '/') {
     'GET /api/auth/sessions': () => json(200, { sessions: [] }),
     'GET /api/invites': () => json(200, { invites: [] }),
     'POST /api/auth/logout': () => json(204, null),
-    // 탭 이동 테스트의 앨범 화면 지연 로딩이 끝나면 나가는 요청.
-    'GET /api/albums': () => json(200, []),
+    // 탭 이동 테스트의 모아보기 날짜 화면 지연 로딩이 끝나면 나가는 요청.
+    'GET /api/assets': () => json(200, { items: [], next_cursor: null }),
   })
   const app = renderApp(path)
   await screen.findAllByText(settingsFixture.instance_name)
@@ -238,7 +238,7 @@ describe('UploadPill', () => {
     const label = '1개 올리는 중 · 40%'
     expect(pill(label)).toBeInTheDocument()
     const nav = screen.getByTestId('tab-bar')
-    for (const name of [ko.nav.calendar, ko.nav.albums, ko.nav.me]) {
+    for (const name of [ko.nav.gather, ko.nav.me, ko.nav.home]) {
       await user.click(within(nav).getByRole('link', { name }))
       expect(pill(label)).toBeInTheDocument()
     }

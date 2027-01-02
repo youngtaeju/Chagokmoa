@@ -111,7 +111,7 @@ export function AssetPickerSheet({
             {list.items.map((item) => {
               const order = picked.findIndex((a) => a.id === item.id) + 1
               return (
-                <div key={item.id} className="relative">
+                <div key={item.id} className="group relative">
                   <Tile
                     item={item}
                     timezone={settings?.timezone}
@@ -123,10 +123,11 @@ export function AssetPickerSheet({
                         : undefined
                     }
                   />
+                  {/* 포커스 테두리(5px)가 있으면 그 안쪽. */}
                   {order > 0 && (
                     <span
                       aria-hidden
-                      className="pointer-events-none absolute inset-0 grid place-items-start p-1 ring-3 ring-primary ring-inset"
+                      className="pointer-events-none absolute inset-0 grid place-items-start p-1 ring-3 ring-primary ring-inset group-has-focus-visible:inset-[5px]"
                     >
                       <span className="grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground tabular-nums">
                         {order}

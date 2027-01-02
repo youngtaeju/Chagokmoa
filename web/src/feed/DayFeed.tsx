@@ -32,7 +32,8 @@ function byMonth(days: DaySummary[]): MonthGroup[] {
   return months
 }
 
-function EmptyFeed({ filtered }: { filtered: boolean }) {
+// 사진이 하나도 없을 때. 홈, 모아보기 날짜 공용.
+export function EmptyFeed({ filtered }: { filtered: boolean }) {
   const { t } = useTranslation()
   const { user } = useMe()
   const picker = useUploadPicker()

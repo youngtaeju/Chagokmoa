@@ -53,7 +53,7 @@ function tabBar() {
 }
 
 describe('AppShell', () => {
-  // 달력, 앨범 화면은 자체 머리글. 휴대폰 셸 머리글(우리 집 이름) 숨김.
+  // 모아보기 화면은 자체 머리글. 휴대폰 셸 머리글(우리 집 이름) 숨김.
   it('own_header_routes', async () => {
     const { router } = await renderShell('guardian', '/settings', [], {
       'GET /api/favorites': () => json(200, { items: [], next_cursor: null }),
@@ -68,6 +68,7 @@ describe('AppShell', () => {
     }
     expect(shellTitle().closest('.hidden')).toBeNull()
     for (const href of [
+      '/dates',
       '/calendar',
       '/albums',
       '/albums/favorites',

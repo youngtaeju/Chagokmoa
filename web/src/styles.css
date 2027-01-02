@@ -38,6 +38,8 @@
   --ring: var(--accent-ink);
   /* lg 12px(버튼, 입력), xl 16px(사진 카드), 2xl 20px(면 카드), 3xl 28px(시트 위). */
   --radius: 12px;
+  /* 모아보기 고르기 줄 높이. 칩 44px + 위아래 8px + 아래 선 1px. */
+  --gather-bar: 61px;
   color-scheme: light;
 }
 

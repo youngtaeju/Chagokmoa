@@ -14,7 +14,7 @@ function Tab({ item, active }: { item: NavItem; active: boolean }) {
         aria-current={active ? 'page' : undefined}
         className={cn(
           'flex h-14 w-full flex-col items-center justify-center gap-0.5 text-2xs text-muted-foreground',
-          active && 'font-semibold text-accent-ink',
+          active && 'font-semibold text-foreground',
         )}
       >
         <Icon aria-hidden className="size-6" />

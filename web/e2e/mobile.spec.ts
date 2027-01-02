@@ -6,10 +6,13 @@ import {
   FILES,
   OWNER,
   expect,
+  expectGatherBarSticks,
   expectNoHorizontalOverflow,
   expectThumbnailsLoaded,
   firstBaby,
+  gatherBar,
   listAssets,
+  mockLongLists,
   resetRecords,
   resetStories,
   STORY_FILE,
@@ -99,7 +102,7 @@ test('screens_fit_width', async ({ ownerPage: page }) => {
 
   // desktop favorites_flow 가 담은 사진 2장.
   await page.goto('/albums/favorites')
-  await expect(page.getByRole('heading', { name: '즐겨찾기' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '모아보기' })).toBeVisible()
   await expect(tiles(page)).toHaveCount(2)
   await expectNoHorizontalOverflow(page)
 
@@ -178,6 +181,10 @@ test('day_strip_tap', async ({ ownerPage: page }) => {
 })
 
 test('browse_screens_fit_width', async ({ ownerPage: page }) => {
+  await page.goto('/dates')
+  await expect(tiles(page)).toHaveCount(3)
+  await expectNoHorizontalOverflow(page)
+
   // 사진이 있는 달(2024년 5월)의 달력. 칸 라벨이 사진 수를 포함.
   await page.goto('/calendar?month=2024-05')
   await expect(
@@ -187,7 +194,7 @@ test('browse_screens_fit_width', async ({ ownerPage: page }) => {
 
   await page.goto('/albums')
   await expect(
-    page.getByRole('heading', { level: 1, name: '앨범' }),
+    page.getByRole('heading', { level: 1, name: '모아보기' }),
   ).toBeVisible()
   await expectNoHorizontalOverflow(page)
 
@@ -225,6 +232,47 @@ test('browse_screens_fit_width', async ({ ownerPage: page }) => {
     const del = await page.request.delete(`/api/albums/${id}`, { headers })
     expect(del.status()).toBeLessThan(300)
   }
+})
+
+test.describe('긴 목록', () => {
+  // 목록 가로채기는 서비스 워커가 없어야 동작.
+  test.use({ serviceWorkers: 'block' })
+
+  test('gather_bar_sticks', async ({ ownerPage: page }) => {
+    await mockLongLists(page)
+    await expectGatherBarSticks(page)
+
+    // 좁은 화면에서 영상으로 바로 들어와도 고른 칩이 보임.
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/albums/videos')
+    await expect(
+      gatherBar(page).getByRole('link', { name: '영상' }),
+    ).toBeInViewport({ ratio: 1 })
+  })
+
+  // 모아보기 → 사진 → 닫기. 같은 스크롤 위치.
+  test('dates_flow', async ({ ownerPage: page }) => {
+    await mockLongLists(page)
+    await page.goto('/')
+    await page
+      .getByTestId('tab-bar')
+      .getByRole('link', { name: '모아보기' })
+      .click()
+    await expect(page).toHaveURL(/\/dates$/)
+    // 실제 사진은 복제 뒤, 맨 아래.
+    await expect(tiles(page)).toHaveCount(123)
+    const photo = tiles(page).last()
+    await photo.scrollIntoViewIfNeeded()
+    const before = await page.evaluate(() => window.scrollY)
+    expect(before).toBeGreaterThan(1000)
+    await photo.click()
+    await expect(page).toHaveURL(/\/photos\/[0-9a-f-]+$/)
+    await expect(page.getByRole('button', { name: '닫기' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(/\/dates$/)
+    await expect(photo).toBeInViewport()
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before)
+  })
 })
 
 // 비로그인 화면. ownerPage 와 별개의 새 컨텍스트(쿠키 없음).
@@ -281,9 +329,8 @@ test('family_tab_bar_fits_width', async ({ page, request }) => {
   const tabs = page.getByTestId('tab-bar')
   await expect(tabs.getByRole('link')).toHaveText([
     '홈',
-    '달력',
+    '모아보기',
     '아기',
-    '앨범',
     '설정',
   ])
   await expect(page.getByRole('button', { name: '추가하기' })).toHaveCount(0)
@@ -399,7 +446,13 @@ test('fab_and_pill_fit', async ({ ownerPage: page }) => {
   const baby = await firstBaby(page)
   const fab = page.getByTestId('add-fab')
   const bar = page.getByTestId('tab-bar')
-  for (const path of ['/', '/calendar', '/albums', `/babies/${baby.id}`]) {
+  for (const path of [
+    '/',
+    '/dates',
+    '/calendar',
+    '/albums',
+    `/babies/${baby.id}`,
+  ]) {
     await page.goto(path)
     await expect(fab.getByRole('button', { name: '추가하기' })).toBeVisible()
     await expectNoHorizontalOverflow(page)

@@ -136,6 +136,14 @@ const TrashPage = lazyRouteComponent(
   () => import('@/trash/TrashPage'),
   'TrashPage',
 )
+const GatherLayout = lazyRouteComponent(
+  () => import('@/gather/GatherLayout'),
+  'GatherLayout',
+)
+const DatesPage = lazyRouteComponent(
+  () => import('@/gather/DatesPage'),
+  'DatesPage',
+)
 const DayPage = lazyRouteComponent(() => import('@/feed/DayPage'), 'DayPage')
 const CalendarPage = lazyRouteComponent(
   () => import('@/calendar/CalendarPage'),
@@ -196,7 +204,7 @@ function safeRedirect(v: unknown): string | undefined {
   }
 }
 
-// 홈·그날·뷰어 공용. baby = 목록·이전/다음 필터.
+// 홈, 그날, 모아보기, 뷰어 공용. baby = 목록과 이전/다음 필터.
 function babySearch(s: Record<string, unknown>): { baby?: string } {
   return { baby: typeof s.baby === 'string' ? s.baby : undefined }
 }
@@ -363,9 +371,23 @@ const dayRoute = createRoute({
   component: DayPage,
 })
 
+// 모아보기 틀(제목, 고르기 줄). 주소 없음. 안의 화면을 바꿔도 유지.
+const gatherRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  id: 'gather',
+  component: GatherLayout,
+})
+
+const datesRoute = createRoute({
+  getParentRoute: () => gatherRoute,
+  path: '/dates',
+  validateSearch: babySearch,
+  component: DatesPage,
+})
+
 // 형식, 실존 날짜가 아니면 search 없이 교체 이동. 이번 달 이후는 인스턴스 오늘 기준이라 화면에서.
 const calendarRoute = createRoute({
-  getParentRoute: () => shellRoute,
+  getParentRoute: () => gatherRoute,
   path: '/calendar',
   validateSearch: calendarSearch,
   beforeLoad: ({ search }) => {
@@ -583,19 +605,19 @@ const settingsBackupRoute = createRoute({
 
 // 모든 멤버 읽기.
 const albumsRoute = createRoute({
-  getParentRoute: () => shellRoute,
+  getParentRoute: () => gatherRoute,
   path: '/albums',
   component: AlbumsPage,
 })
 
 const favoritesRoute = createRoute({
-  getParentRoute: () => shellRoute,
+  getParentRoute: () => gatherRoute,
   path: '/albums/favorites',
   component: FavoritesPage,
 })
 
 const videosRoute = createRoute({
-  getParentRoute: () => shellRoute,
+  getParentRoute: () => gatherRoute,
   path: '/albums/videos',
   component: VideosPage,
 })
@@ -697,7 +719,13 @@ const routeTree = rootRoute.addChildren([
     shellRoute.addChildren([
       homeRoute,
       dayRoute,
-      calendarRoute,
+      gatherRoute.addChildren([
+        datesRoute,
+        calendarRoute,
+        albumsRoute,
+        favoritesRoute,
+        videosRoute,
+      ]),
       babiesRoute,
       babyRoute,
       ageAlbumRoute,
@@ -721,9 +749,6 @@ const routeTree = rootRoute.addChildren([
       settingsMailRoute,
       settingsLoginRoute,
       settingsLoginMethodRoute,
-      albumsRoute,
-      favoritesRoute,
-      videosRoute,
       albumRoute,
       trashRoute,
       notificationsRoute,

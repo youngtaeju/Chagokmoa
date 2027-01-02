@@ -19,7 +19,7 @@ import { MonthGrid } from './MonthGrid'
 import { MonthPickerSheet } from './MonthPickerSheet'
 import { useMonth } from './useMonth'
 
-const route = getRouteApi('/authed/shell/calendar')
+const route = getRouteApi('/authed/shell/gather/calendar')
 
 const NO_DAYS: DaySummary[] = []
 
@@ -116,10 +116,10 @@ export function CalendarPage() {
     (babies.length >= 2 || (baby && !babies.some((b) => b.id === baby)))
 
   return (
-    <div className="mx-auto max-w-[960px] lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8">
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8">
       <div>
         <div className="flex h-14 items-center justify-between gap-2">
-          <h1 className="min-w-0 text-xl font-bold tabular-nums">
+          <h2 className="min-w-0 text-xl font-bold tabular-nums">
             <button
               type="button"
               aria-haspopup="dialog"
@@ -131,7 +131,7 @@ export function CalendarPage() {
               {title}
               <IconDropDown aria-hidden className="size-6" />
             </button>
-          </h1>
+          </h2>
           <div className="flex shrink-0">
             <Button
               variant="ghost"
@@ -209,7 +209,7 @@ export function CalendarPage() {
         )}
       </div>
       {selected && query.isSuccess && (
-        <div className="mt-4 border-t pt-2 lg:sticky lg:top-4 lg:mt-0 lg:border-t-0 lg:pt-0">
+        <div className="mt-4 border-t pt-2 lg:sticky lg:top-[calc(var(--gather-bar)+1rem)] lg:mt-0 lg:border-t-0 lg:pt-0">
           <DayPreview
             date={selected}
             day={byDate.get(selected)}

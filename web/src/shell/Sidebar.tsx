@@ -23,7 +23,7 @@ const MORE = [
 
 const LINK =
   'flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground hover:bg-muted'
-const LINK_ACTIVE = 'font-semibold text-accent-ink'
+const LINK_ACTIVE = 'font-semibold text-foreground'
 
 // 1024px 이상 왼쪽 220px. 앱 로고와 이름, 탭과 같은 메뉴, 보조 메뉴(휴지통), 맨 아래 추가하기.
 // onAdd: 휴대폰 떠 있는 (+) 와 같은 셸의 추가 시트 열기.
@@ -103,7 +103,7 @@ export function Sidebar({ onAdd }: { onAdd: () => void }) {
                   to={item.to}
                   className={cn(
                     LINK,
-                    'data-[status=active]:font-semibold data-[status=active]:text-accent-ink',
+                    'data-[status=active]:font-semibold data-[status=active]:text-foreground',
                   )}
                 >
                   {({ isActive }) => {

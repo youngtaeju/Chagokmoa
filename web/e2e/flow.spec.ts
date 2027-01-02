@@ -6,11 +6,14 @@ import {
   INSTANCE_NAME,
   OWNER,
   expect,
+  expectGatherBarSticks,
   expectThumbnailsLoaded,
   firstBaby,
+  gatherBar,
   getAsset,
   listAssets,
   listFrames,
+  mockLongLists,
   resetExcluded,
   resetRecords,
   resetStories,
@@ -342,9 +345,8 @@ test('invite_family_cannot_upload', async ({
     const nav = guest.getByRole('navigation', { name: '주 메뉴' })
     await expect(nav.getByRole('link')).toHaveText([
       '홈',
-      '달력',
+      '모아보기',
       '아기',
-      '앨범',
       '설정',
     ])
     await expect(guest.getByRole('button', { name: '추가하기' })).toHaveCount(0)
@@ -512,16 +514,15 @@ test('favorites_flow', async ({ ownerPage: page }) => {
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/$/)
 
-  // 앨범 → 즐겨찾기. 최근에 담은 사진이 먼저.
+  // 모아보기 → 즐겨찾기. 최근에 담은 사진이 먼저.
   await page
     .getByRole('navigation', { name: '주 메뉴' })
-    .getByRole('link', { name: '앨범' })
+    .getByRole('link', { name: '모아보기' })
     .click()
-  await page.getByRole('main').getByRole('link', { name: '즐겨찾기' }).click()
+  const favorites = gatherBar(page).getByRole('link', { name: '즐겨찾기' })
+  await favorites.click()
   await expect(page).toHaveURL(/\/albums\/favorites$/)
-  await expect(
-    page.getByRole('heading', { level: 1, name: '즐겨찾기' }),
-  ).toBeVisible()
+  await expect(favorites).toHaveAttribute('aria-current', 'page')
   await expect(tiles(page)).toHaveCount(2)
   await expectThumbnailsLoaded(page, 2)
 
@@ -874,8 +875,9 @@ test('calendar_flow', async ({ ownerPage: page }) => {
   await page.goto('/')
   await page
     .getByRole('navigation', { name: '주 메뉴' })
-    .getByRole('link', { name: '달력' })
+    .getByRole('link', { name: '모아보기' })
     .click()
+  await gatherBar(page).getByRole('link', { name: '달력' }).click()
   await expect(page).toHaveURL(/\/calendar$/)
   // 사진은 2024년 5월 1일. 달 고르기에서 이동.
   await page.getByRole('button', { name: /^\d{4}년 \d+월$/ }).click()
@@ -992,9 +994,9 @@ test('album_round_trip', async ({
   await resetAlbums(page)
   let guestClose: (() => Promise<void>) | undefined
   try {
-    // 앨범 탭 → 새 앨범 → 앨범 화면.
+    // 모아보기 앨범 → 새 앨범 → 앨범 화면.
     await page.goto('/albums')
-    await page.getByRole('button', { name: '새 앨범' }).first().click()
+    await page.getByRole('button', { name: '새 앨범' }).click()
     const dialog = page.getByRole('dialog', { name: '새 앨범' })
     await dialog.getByLabel('앨범 이름').fill(name)
     await dialog.getByRole('button', { name: '만들기' }).click()
@@ -1098,17 +1100,26 @@ test('album_round_trip', async ({
 test('tabs_navigation', async ({ ownerPage: page }) => {
   await page.goto('/')
   const nav = page.getByRole('navigation', { name: '주 메뉴' })
-  await nav.getByRole('link', { name: '달력' }).click()
-  await expect(page).toHaveURL(/\/calendar/)
-  await expect(nav.getByRole('link', { name: '달력' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  )
-  await nav.getByRole('link', { name: '앨범' }).click()
-  await expect(page).toHaveURL(/\/albums$/)
+  const gather = nav.getByRole('link', { name: '모아보기' })
+  await gather.click()
+  await expect(page).toHaveURL(/\/dates$/)
   await expect(
-    page.getByRole('heading', { level: 1, name: '앨범' }),
+    page.getByRole('heading', { level: 1, name: '모아보기' }),
   ).toBeVisible()
+  const bar = gatherBar(page)
+  for (const [name, url] of [
+    ['달력', /\/calendar$/],
+    ['앨범', /\/albums$/],
+  ] as const) {
+    const link = bar.getByRole('link', { name })
+    await link.click()
+    await expect(page).toHaveURL(url)
+    await expect(link).toHaveAttribute('aria-current', 'page')
+    await expect(gather).toHaveAttribute('aria-current', 'page')
+  }
+  // 모아보기 안의 이동은 기록에 남지 않음.
+  await page.goBack()
+  await expect(page).toHaveURL(/\/$/)
   await nav.getByRole('link', { name: '설정' }).click()
   await expect(page).toHaveURL(/\/settings$/)
   // 로그인(OIDC) 미설정 스택: 내 계정 묶음에 연결 줄 없음.
@@ -1135,6 +1146,33 @@ test('tabs_navigation', async ({ ownerPage: page }) => {
     page.getByRole('dialog', { name: '무엇을 남길까요?' }),
   ).toBeVisible()
   await page.keyboard.press('Escape')
+})
+
+test.describe('긴 목록', () => {
+  // 목록 가로채기는 서비스 워커가 없어야 동작.
+  test.use({ serviceWorkers: 'block' })
+
+  test('gather_bar_sticks', async ({ ownerPage: page }) => {
+    await mockLongLists(page)
+    await expectGatherBarSticks(page)
+
+    // 달력 옆 미리보기는 붙었을 때도 줄 아래.
+    await page.setViewportSize({ width: 1280, height: 640 })
+    await page.goto('/calendar?month=2024-05&date=2024-05-01')
+    const preview = page
+      .getByRole('main')
+      .getByRole('region', { name: /^5월 1일/ })
+    await expect(preview).toBeVisible()
+    await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight)
+    })
+    const bar = gatherBar(page)
+    await expect.poll(async () => (await bar.boundingBox())?.y).toBe(0)
+    const barBox = await bar.boundingBox()
+    const box = await preview.boundingBox()
+    if (!barBox || !box) throw new Error('줄, 미리보기 위치 없음')
+    expect(box.y).toBeGreaterThanOrEqual(barBox.y + barBox.height)
+  })
 })
 
 test('offline_banner', async ({ ownerPage: page, context }) => {
@@ -1185,11 +1223,13 @@ test('security_headers_and_no_csp_violations', async ({ ownerPage: page }) => {
     await expect(page).toHaveURL(/\/$/)
   }
   const nav = page.getByRole('navigation', { name: '주 메뉴' })
+  await nav.getByRole('link', { name: '모아보기' }).click()
+  await expect(page).toHaveURL(/\/dates$/)
   for (const [name, url] of [
     ['달력', /\/calendar$/],
     ['앨범', /\/albums$/],
   ] as const) {
-    await nav.getByRole('link', { name }).click()
+    await gatherBar(page).getByRole('link', { name }).click()
     await expect(page).toHaveURL(url)
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
   }

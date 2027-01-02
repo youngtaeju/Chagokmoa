@@ -11,6 +11,7 @@ import type {
   Asset,
   AssetPage,
   AssetSummary,
+  AlbumSummary,
   Baby,
   DayPage,
   Frame,
@@ -362,6 +363,105 @@ export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
     clientWidth: document.documentElement.clientWidth,
   }))
   expect(scrollWidth, '가로 넘침').toBeLessThanOrEqual(clientWidth)
+}
+
+// 모아보기 고르기 줄.
+export function gatherBar(page: Page) {
+  return page.getByRole('navigation', { name: '보는 방법' })
+}
+
+// 사진, 영상, 앨범 목록을 스크롤할 만큼 늘림. 실제 항목 앞에 같은 내용의 복제(썸네일 없음)를 붙임.
+// 서비스 워커를 막은 컨텍스트에서만 가로채짐.
+export async function mockLongLists(page: Page): Promise<void> {
+  await page.route(/\/api\/assets\?/, async (route) => {
+    const res = await route.fetch()
+    const body = (await res.json()) as AssetPage
+    const [first] = body.items
+    if (!first) throw new Error('사진 없음')
+    const copies = Array.from({ length: 120 }, (_, i) => ({
+      ...first,
+      id: `copy-${String(i)}`,
+      local_date: `2025-06-${String(28 - Math.floor(i / 10)).padStart(2, '0')}`,
+    }))
+    await route.fulfill({
+      response: res,
+      json: { ...body, items: [...copies, ...body.items] },
+    })
+  })
+  await page.route(/\/api\/albums$/, async (route) => {
+    const album: AlbumSummary = {
+      id: 'copy',
+      name: '앨범',
+      cover: null,
+      photo_count: 1,
+      video_count: 0,
+      from: null,
+      to: null,
+      created_by: 'copy',
+      created_at: '2026-08-01T00:00:00Z',
+      updated_at: '2026-08-01T00:00:00Z',
+    }
+    await route.fulfill({
+      json: Array.from({ length: 24 }, (_, i) => ({
+        ...album,
+        id: `copy-${String(i)}`,
+      })),
+    })
+  })
+  await page.route(/\/api\/assets\/copy-/, (route) => route.abort())
+}
+
+// 고르기 줄이 스크롤해도 화면 맨 위에 붙고, 누르면 그 화면의 처음부터 보이는지.
+// 선은 붙었을 때만. 키보드로 위로 이동할 때 포커스가 줄 뒤에 숨지 않음.
+export async function expectGatherBarSticks(page: Page): Promise<void> {
+  const bar = gatherBar(page)
+  const scrollY = () => page.evaluate(() => window.scrollY)
+  const top = async () => (await bar.boundingBox())?.y
+  const line = () => bar.evaluate((e) => getComputedStyle(e).borderBottomColor)
+  await page.goto('/dates')
+  for (const [name, next] of [
+    ['날짜', '앨범'],
+    ['앨범', '영상'],
+    ['영상', '날짜'],
+  ] as const) {
+    await expect(bar.getByRole('link', { name })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await expect.poll(scrollY).toBe(0)
+    expect(await top()).toBeGreaterThan(0)
+    await expect.poll(line).toBe('rgba(0, 0, 0, 0)')
+    await expect(
+      page
+        .getByRole('main')
+        .getByRole('link', { name: /^(사진|영상|앨범),/ })
+        .nth(20),
+    ).toBeVisible()
+    await page.evaluate(() => {
+      window.scrollTo(0, 700)
+    })
+    await expect.poll(scrollY).toBe(700)
+    await expect.poll(top).toBe(0)
+    await expect.poll(line).not.toBe('rgba(0, 0, 0, 0)')
+    await bar.getByRole('link', { name: next }).click()
+  }
+
+  // 화면 가운데 사진에서 위로 거슬러 감. 줄 아래에서만 포커스.
+  await expect.poll(scrollY).toBe(0)
+  await page.evaluate(() => {
+    window.scrollTo(0, 1200)
+  })
+  await expect.poll(top).toBe(0)
+  await tiles(page).nth(40).focus()
+  const barHeight = (await bar.boundingBox())?.height ?? 0
+  expect(barHeight).toBe(61)
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press('Shift+Tab')
+    const y = await page.evaluate(
+      () => document.activeElement?.getBoundingClientRect().top ?? 0,
+    )
+    expect(y).toBeGreaterThanOrEqual(barHeight)
+  }
 }
 
 // 소유자로 로그인한 페이지. 휴지통은 비운 상태(복구)로 시작.

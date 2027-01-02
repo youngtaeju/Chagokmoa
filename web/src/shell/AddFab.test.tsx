@@ -61,15 +61,17 @@ async function renderShell(role: Role, path: string) {
 }
 
 describe('AddFab', () => {
-  // 보호자 이상, 홈/달력/앨범 탭/아기 화면에서만.
+  // 보호자 이상, 홈/날짜/달력/앨범/아기 화면에서만.
   it.each([
     ['guardian', '/', true],
+    ['guardian', '/dates', true],
     ['guardian', '/calendar', true],
     ['guardian', '/albums', true],
     ['guardian', `/babies/${SKY.id}`, true],
     ['owner', '/', true],
     ['owner', `/babies/${SKY.id}`, true],
     ['family', '/', false],
+    ['family', '/dates', false],
     ['family', '/calendar', false],
     ['family', '/albums', false],
     ['family', `/babies/${SKY.id}`, false],

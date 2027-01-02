@@ -5,6 +5,7 @@ import { initI18n } from '@/i18n'
 import ko from '@/locales/ko.json'
 import { json, mockFetch } from '@/test/fetch'
 import {
+  albumFixture,
   apiError,
   babyFixture,
   emptyFeedRoutes,
@@ -39,6 +40,9 @@ function renderShell(role: Role, path = '/', babies: Baby[] = [SKY]) {
     'GET /api/stories/x': () => apiError(404, 'story.notFound'),
     'GET /api/favorites': () => json(200, { items: [], next_cursor: null }),
     'GET /api/albums': () => json(200, []),
+    'GET /api/albums/x': () => json(200, albumFixture('x')),
+    'GET /api/albums/x/assets': () =>
+      json(200, { items: [], next_cursor: null }),
     [`GET /api/babies/${SKY.id}/stats`]: () =>
       json(200, {
         photo_count: 0,
@@ -66,7 +70,7 @@ function cellNames(tabs: Awaited<ReturnType<typeof tabBar>>): string[] {
 }
 
 describe('TabBar', () => {
-  // 역할 무관 다섯 탭. (+) 는 탭 바 밖(떠 있는 버튼).
+  // 역할 무관 네 탭. (+) 는 탭 바 밖(떠 있는 버튼).
   it.each(['owner', 'guardian', 'family'] as const)(
     'tabs_same_for_all_roles %s',
     async (role) => {
@@ -74,20 +78,15 @@ describe('TabBar', () => {
       const tabs = await tabBar()
       expect(cellNames(tabs)).toEqual([
         ko.nav.home,
-        ko.nav.calendar,
+        ko.nav.gather,
         ko.nav.babies,
-        ko.nav.albums,
         ko.nav.me,
       ])
       expect(
-        [
-          ko.nav.home,
-          ko.nav.calendar,
-          ko.nav.babies,
-          ko.nav.albums,
-          ko.nav.me,
-        ].map((name) => tabs.getByRole('link', { name }).getAttribute('href')),
-      ).toEqual(['/', '/calendar', '/babies', '/albums', '/settings'])
+        [ko.nav.home, ko.nav.gather, ko.nav.babies, ko.nav.me].map((name) =>
+          tabs.getByRole('link', { name }).getAttribute('href'),
+        ),
+      ).toEqual(['/', '/dates', '/babies', '/settings'])
       expect(tabs.queryByRole('button')).toBeNull()
     },
   )
@@ -141,9 +140,11 @@ describe('TabBar', () => {
   it.each([
     ['/', ko.nav.home],
     ['/?baby=x', ko.nav.home],
-    ['/calendar', ko.nav.calendar],
-    ['/albums', ko.nav.albums],
-    ['/albums/favorites', ko.nav.albums],
+    ['/dates', ko.nav.gather],
+    ['/calendar', ko.nav.gather],
+    ['/albums', ko.nav.gather],
+    ['/albums/favorites', ko.nav.gather],
+    ['/albums/x', ko.nav.gather],
     ['/settings', ko.nav.me],
     ['/settings/devices', ko.nav.me],
     [`/babies/${SKY.id}`, ko.nav.babies],

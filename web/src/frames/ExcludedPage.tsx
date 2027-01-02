@@ -104,7 +104,11 @@ export function ExcludedPage() {
         {...photos}
         timezone={timezone}
         label={t('frames.excludedTitle')}
-        empty={t('frames.excludedEmpty')}
+        empty={
+          <p className="py-16 text-center text-base">
+            {t('frames.excludedEmpty')}
+          </p>
+        }
         selectable={selecting}
         selected={selected}
         onToggle={toggle}
