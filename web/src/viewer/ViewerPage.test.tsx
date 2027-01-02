@@ -1208,6 +1208,8 @@ describe('ViewerPage', () => {
       name: ko.reactions.likersTitle,
     })
     expect(sheet.closest('.dark')).toBeNull()
+    // 닫기 버튼이 아니라 시트.
+    expect(sheet).toHaveFocus()
     // 최신순.
     const items = await within(sheet).findAllByRole('listitem')
     expect(items).toHaveLength(2)
@@ -1882,6 +1884,22 @@ describe('ViewerPage', () => {
       ko.viewer.editTakenAt,
       ko.viewer.trash,
     ])
+  })
+
+  // 정보 시트는 시트 자체에 포커스. 찍은 날짜 고치기로 열면 입력칸.
+  it('info_sheet_initial_focus', async () => {
+    const { user } = renderViewer({ path: '/photos/a', ids: ['a'] })
+    await detailLoaded()
+    await clickMenu(user, ko.viewer.info)
+    const dialog = await screen.findByRole('dialog', { name: ko.viewer.info })
+    expect(dialog).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument()
+    })
+    await clickMenu(user, ko.viewer.editTakenAt)
+    await screen.findByRole('dialog', { name: ko.viewer.info })
+    expect(document.activeElement?.tagName).toBe('INPUT')
   })
 
   // 메뉴에서 연 시트, 대화상자를 닫으면 더 보기로 포커스 복귀. 포인터 잠금도 남지 않음.

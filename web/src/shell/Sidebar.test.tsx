@@ -4,7 +4,13 @@ import type { Role } from '@/api/types'
 import { initI18n } from '@/i18n'
 import ko from '@/locales/ko.json'
 import { json, mockFetch } from '@/test/fetch'
-import { emptyFeedRoutes, settingsFixture, userFixture } from '@/test/fixtures'
+import {
+  apiError,
+  emptyFeedRoutes,
+  milestoneFixture,
+  settingsFixture,
+  userFixture,
+} from '@/test/fixtures'
 import { renderApp } from '@/test/router'
 
 beforeEach(() => {
@@ -23,6 +29,11 @@ function renderShell(role: Role, path = '/') {
     'GET /api/auth/me': () => json(200, { user: userFixture(role) }),
     'GET /api/settings': () => json(200, settingsFixture),
     'GET /api/trash': () => json(200, { items: [], next_cursor: null }),
+    'GET /api/notifications': () => json(200, { items: [], next_cursor: null }),
+    'GET /api/days/2024-05-01': () => apiError(404, 'day.notFound'),
+    'GET /api/assets': () => json(200, { items: [], next_cursor: null }),
+    'GET /api/stories/x': () => apiError(404, 'story.notFound'),
+    'GET /api/milestones/x': () => json(200, milestoneFixture('x')),
   })
   return renderApp(path)
 }
@@ -100,5 +111,25 @@ describe('Sidebar', () => {
       .filter((l) => l.getAttribute('aria-current') === 'page')
     expect(current).toHaveLength(1)
     expect(current[0]).toHaveAccessibleName(ko.nav.trash)
+  })
+
+  // 알림은 왼쪽 메뉴에 따로 있어 홈 대신 알림만 선택.
+  it.each([
+    ['/notifications', `${ko.notifications.title}2`],
+    ['/days/2024-05-01', ko.nav.home],
+    ['/stories/x', ko.nav.home],
+    ['/milestones/x', ko.nav.babies],
+  ])('sidebar_current %s', async (path, name) => {
+    const { router } = renderShell('guardian', path)
+    const { root } = await sidebar()
+    await waitFor(() => {
+      expect(router.state.status).toBe('idle')
+      expect(
+        root
+          .getAllByRole('link')
+          .filter((l) => l.getAttribute('aria-current') === 'page')
+          .map((l) => l.textContent),
+      ).toEqual([name])
+    })
   })
 })

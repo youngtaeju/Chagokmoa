@@ -66,7 +66,7 @@ function metaLine(t: TFunction, lng: string, a: AlbumSummary): string {
     range,
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(', ')
 }
 
 // 이름 바꾸기, 앨범 지우기. owner, guardian 만.

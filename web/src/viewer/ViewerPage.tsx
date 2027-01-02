@@ -917,7 +917,12 @@ export function ViewerPage() {
             <SheetContent
               side="bottom"
               aria-describedby={undefined}
-              className="max-h-[85dvh] overflow-y-auto text-foreground"
+              className="max-h-[85dvh] overflow-y-auto text-foreground outline-none"
+              onOpenAutoFocus={(e) => {
+                // 첫 버튼 대신 시트 자체. 눌러서 열 때 테두리 없음, Tab 은 첫 버튼부터.
+                e.preventDefault()
+                ;(e.currentTarget as HTMLElement).focus()
+              }}
               onCloseAutoFocus={focusMore}
             >
               <SheetHeader>

@@ -199,6 +199,8 @@ describe('StoryPage', () => {
     const sheet = await screen.findByRole('dialog', {
       name: ko.reactions.likersTitle,
     })
+    // 닫기 버튼이 아니라 시트.
+    expect(sheet).toHaveFocus()
     expect(await within(sheet).findByText('할머니')).toBeInTheDocument()
     expect(sheet.closest('.dark')).toBeNull()
     await user.keyboard('{Escape}')

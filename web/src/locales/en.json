@@ -18,7 +18,6 @@
     "gather": "Browse",
     "babies": "Babies",
     "me": "Settings",
-    "add": "Upload photos",
     "trash": "Trash",
     "more": "More",
     "logout": "Sign out"
@@ -629,7 +628,7 @@
   },
   "favorites": {
     "empty": "No favorites yet",
-    "emptyHint": "Tap Add to favorites in a photo's More menu to collect it here"
+    "emptyHint": "Tap the three dots at the top right of a photo and choose Add to favorites to collect it here"
   },
   "trash": {
     "retention_one": "Items are permanently deleted {{count}} day after they are moved to the trash.",

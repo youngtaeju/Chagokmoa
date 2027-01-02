@@ -80,7 +80,7 @@ describe('UploadConfirm', () => {
   it('confirm_counts_title', async () => {
     const { user } = await renderShell()
     await user.upload(fileInput(), [jpg(), mp4(), heic(), jpg('b.jpg')])
-    const dialog = await confirmDialog('사진 3장 · 영상 1개 올리기')
+    const dialog = await confirmDialog('사진 3장, 영상 1개 올리기')
     expect(
       within(dialog).getByRole('button', { name: ko.upload.submit }),
     ).toBeInTheDocument()
@@ -202,7 +202,7 @@ describe('UploadConfirm', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL')
     const { user } = await renderShell()
     await user.upload(fileInput(), [jpg(), mp4(), heic()])
-    const dialog = await confirmDialog('사진 2장 · 영상 1개 올리기')
+    const dialog = await confirmDialog('사진 2장, 영상 1개 올리기')
     // HEIC 는 미리보기 시도 없음.
     expect(create).toHaveBeenCalledTimes(2)
     const urls = create.mock.results.map((r) => String(r.value))
@@ -239,9 +239,7 @@ describe('UploadConfirm', () => {
     // 브라우저가 파일을 열며 페이지를 떠나지 않도록 차단.
     expect(drop).toBe(false)
     expect(screen.queryByText(ko.upload.dropHere)).toBeNull()
-    expect(
-      await confirmDialog('사진 1장 · 영상 1개 올리기'),
-    ).toBeInTheDocument()
+    expect(await confirmDialog('사진 1장, 영상 1개 올리기')).toBeInTheDocument()
   })
 
   it('in_page_drag_ignored', async () => {

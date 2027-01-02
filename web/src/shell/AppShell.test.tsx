@@ -307,9 +307,7 @@ describe('AppShell', () => {
     const more = screen.getByRole('navigation', { name: ko.nav.more })
     const sidebar = more.parentElement
     if (!sidebar) throw new Error('사이드바 없음')
-    expect(
-      within(sidebar).queryByRole('button', { name: ko.nav.add }),
-    ).toBeNull()
+    expect(buttonNames(sidebar)).toEqual([ko.addSheet.open])
     await user.click(
       within(sidebar).getByRole('button', { name: ko.addSheet.open }),
     )

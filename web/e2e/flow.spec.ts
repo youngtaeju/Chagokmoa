@@ -73,7 +73,7 @@ test('upload_and_process', async ({ ownerPage: page }) => {
   await sidebarUpload(page)
   await (await chooser).setFiles([FILES.jpg, FILES.heic, FILES.mp4])
   const confirm = page.getByRole('dialog', {
-    name: '사진 2장 · 영상 1개 올리기',
+    name: '사진 2장, 영상 1개 올리기',
   })
   // 미리보기(blob: 주소, CSP 허용). 브라우저가 못 그리는 HEIC 는 형식 표시.
   await expect

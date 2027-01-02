@@ -18,7 +18,6 @@
     "gather": "모아보기",
     "babies": "아기",
     "me": "설정",
-    "add": "사진 올리기",
     "trash": "휴지통",
     "more": "더 보기",
     "logout": "로그아웃"
@@ -328,10 +327,10 @@
     "milestones": "마일스톤 {{names}}",
     "emptyDay": "이 날은 기록이 없어요",
     "dayMark": "{{n}}일",
-    "totalPhotos_one": "사진 {{count}}",
-    "totalPhotos_other": "사진 {{count}}",
-    "totalVideos_one": "영상 {{count}}",
-    "totalVideos_other": "영상 {{count}}",
+    "totalPhotos_one": "사진 {{count}}장",
+    "totalPhotos_other": "사진 {{count}}장",
+    "totalVideos_one": "영상 {{count}}개",
+    "totalVideos_other": "영상 {{count}}개",
     "totalDays_one": "기록한 날 {{count}}일",
     "totalDays_other": "기록한 날 {{count}}일"
   },
@@ -629,7 +628,7 @@
   },
   "favorites": {
     "empty": "아직 즐겨찾기가 없어요",
-    "emptyHint": "사진의 더 보기에서 즐겨찾기에 담기를 누르면 여기에 모여요"
+    "emptyHint": "사진 오른쪽 위의 점 세 개를 누르고 즐겨찾기에 담기를 고르면 여기에 모여요"
   },
   "trash": {
     "retention_one": "휴지통에 넣은 지 {{count}}일이 지나면 영구 삭제돼요.",

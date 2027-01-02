@@ -176,7 +176,7 @@ describe('AlbumPage', () => {
       await screen.findByRole('heading', { level: 1, name: '첫 제주 여행' }),
     ).toBeVisible()
     expect(
-      screen.getByText('사진 44 · 영상 4 · 2026년 8월 2일 ~ 8월 5일'),
+      screen.getByText('사진 44, 영상 4, 2026년 8월 2일 ~ 8월 5일'),
     ).toBeVisible()
     cleanup()
 
@@ -188,7 +188,7 @@ describe('AlbumPage', () => {
       }),
     })
     expect(
-      await screen.findByText('영상 5 · 2025년 12월 30일 ~ 2026년 1월 2일'),
+      await screen.findByText('영상 5, 2025년 12월 30일 ~ 2026년 1월 2일'),
     ).toBeVisible()
     cleanup()
 
@@ -199,7 +199,7 @@ describe('AlbumPage', () => {
         to: '2026-08-02',
       }),
     })
-    expect(await screen.findByText('사진 3 · 2026년 8월 2일')).toBeVisible()
+    expect(await screen.findByText('사진 3, 2026년 8월 2일')).toBeVisible()
   })
 
   it('guardian_buttons', async () => {

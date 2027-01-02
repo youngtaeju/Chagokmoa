@@ -514,12 +514,12 @@ describe('CalendarPage', () => {
   it('month_total_line', async () => {
     const { user } = renderCalendar()
     expect(
-      await screen.findByText('사진 21, 영상 1, 기록한 날 3일'),
+      await screen.findByText('사진 21장, 영상 1개, 기록한 날 3일'),
     ).toBeInTheDocument()
 
     // 0 항목 생략.
     await user.click(screen.getByRole('button', { name: '이전 달' }))
-    expect(await screen.findByText('사진 2, 기록한 날 1일')).toBeVisible()
+    expect(await screen.findByText('사진 2장, 기록한 날 1일')).toBeVisible()
 
     // 기록 없는 달은 줄 없음.
     await user.click(screen.getByRole('button', { name: '이전 달' }))

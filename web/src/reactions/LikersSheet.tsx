@@ -31,9 +31,14 @@ export function LikersSheet({
       <SheetContent
         side="bottom"
         aria-describedby={undefined}
+        onOpenAutoFocus={(e) => {
+          // 닫기 버튼 대신 시트 자체. 눌러서 열 때 테두리 없음, Tab 은 첫 버튼부터.
+          e.preventDefault()
+          ;(e.currentTarget as HTMLElement).focus()
+        }}
         onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
-          'mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto text-foreground',
+          'mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto text-foreground outline-none',
         )}
       >
         <SheetHeader>
