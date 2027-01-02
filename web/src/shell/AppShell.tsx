@@ -17,7 +17,6 @@ import { babiesQuery } from '@/timeline/useBabies'
 import { UploadPickerProvider, useUploadPicker } from '@/upload/picker'
 import { UploadPill } from '@/upload/UploadPill'
 import { useQueueOpen } from '@/upload/useUploadStore'
-import { AddFab, useShowsFab } from './AddFab'
 import { AddSheet } from './AddSheet'
 import { Sidebar } from './Sidebar'
 import { TabBar } from './TabBar'
@@ -49,7 +48,7 @@ function useScrolled(): boolean {
   return useSyncExternalStore(subscribeScroll, () => window.scrollY > 0)
 }
 
-// 휴대폰 떠 있는 (+), 데스크톱 사이드바 공용 추가 시트 하나. 항목 동작 연결 지점.
+// 아래 메뉴, 데스크톱 사이드바 공용 올리기 시트 하나. 항목 동작 연결 지점.
 function ShellAddSheet({
   open,
   onOpenChange,
@@ -60,7 +59,7 @@ function ShellAddSheet({
   const navigate = useNavigate()
   const picker = useUploadPicker()
   const today = useToday()
-  // 시트를 열 때만 조회(가족은 (+) 없음).
+  // 시트를 열 때만 조회(가족은 올리기 없음).
   const babies = useQuery({ ...babiesQuery, enabled: open }).data
   const [growthOpen, setGrowthOpen] = useState(false)
   const [milestoneOpen, setMilestoneOpen] = useState(false)
@@ -124,11 +123,12 @@ export function AppShell() {
     from: '/authed/shell/babies/$id/age/$age',
     shouldThrow: false,
   })
-  // 설정 탭 하위 화면(SubPage, 가족 포함), 달력, 알림, 앨범 탭과 그 하위 화면, 성장 기록 목록, 마일스톤 상세, 이야기 화면(쓰기, 상세, 고치기)은 자체 머리글. 셸 머리글은 오프라인 배너만.
+  // 설정 탭 하위 화면(SubPage, 가족 포함), 모아보기와 앨범, 알림, 성장 기록 목록, 마일스톤 상세, 이야기 화면(쓰기, 상세, 고치기)은 자체 머리글. 셸 머리글은 오프라인 배너만.
   const ownHeader = useRouterState({
     select: (s) =>
       /^\/settings\/[^/]/.test(s.location.pathname) ||
       s.location.pathname === '/family' ||
+      s.location.pathname === '/dates' ||
       s.location.pathname === '/calendar' ||
       s.location.pathname === '/notifications' ||
       /^\/albums(\/|$)/.test(s.location.pathname) ||
@@ -144,7 +144,6 @@ export function AppShell() {
   const storyDetail = useRouterState({
     select: (s) => /^\/stories\/(?!new$)[^/]+$/.test(s.location.pathname),
   })
-  const showsFab = useShowsFab()
   const scrolled = useScrolled()
   const queueOpen = useQueueOpen()
   const [addOpen, setAddOpen] = useState(false)
@@ -192,26 +191,23 @@ export function AppShell() {
             </div>
             <OfflineBanner />
           </header>
-          {/* 아래 여백: 탭 바, 떠 있는 (+) 있으면 그 높이만큼 더(마지막 줄 가림 방지). */}
+          {/* 아래 여백: 아래 메뉴, 고정 줄, 업로드 알약 자리(마지막 줄 가림 방지). */}
           <main
             className={cn(
-              'px-4 pt-4 lg:pb-8',
+              'px-4 pt-4 lg:pb-[calc(var(--action-bar)+2rem)]',
               fullScreen
                 ? 'pb-[calc(2rem+env(safe-area-inset-bottom))]'
-                : showsFab
-                  ? 'pb-[calc(8.5rem+env(safe-area-inset-bottom))]'
-                  : 'pb-[calc(5rem+env(safe-area-inset-bottom))]',
+                : 'pb-[calc(var(--tab-bar)+var(--action-bar)+4rem)]',
               storyDetail && 'lg:min-h-0 lg:flex-1 lg:p-0',
             )}
           >
             <Outlet />
           </main>
         </div>
-        {!fullScreen && <TabBar />}
-        {showsFab && <AddFab onClick={openAdd} />}
+        {!fullScreen && <TabBar onAdd={openAdd} />}
         <ShellAddSheet open={addOpen} onOpenChange={setAddOpen} />
         {/* 모든 탭 공용. 탭 이동에도 유지. */}
-        <UploadPill besideFab={showsFab} storyDetail={storyDetail} />
+        <UploadPill storyDetail={storyDetail} />
         {queueOpen && (
           <Suspense>
             <UploadQueueSheet />

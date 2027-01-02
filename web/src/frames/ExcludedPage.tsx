@@ -1,6 +1,7 @@
 import IconAdd from '~icons/material-symbols/add-rounded'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ActionBar } from '@/components/ActionBar'
 import { SubPage } from '@/components/SubPage'
 import { Button } from '@/components/ui/button'
 import { useBrowserOnline } from '@/pwa/OfflineBanner'
@@ -104,25 +105,29 @@ export function ExcludedPage() {
         {...photos}
         timezone={timezone}
         label={t('frames.excludedTitle')}
-        empty={t('frames.excludedEmpty')}
+        empty={
+          <p className="py-16 text-center text-base">
+            {t('frames.excludedEmpty')}
+          </p>
+        }
         selectable={selecting}
         selected={selected}
         onToggle={toggle}
       />
       {selecting && (
-        // 휴대폰은 하단 탭(h-14 + 테두리) 위에 고정.
-        <div className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-10 -mx-4 flex gap-2 border-t bg-background px-4 py-2 lg:bottom-0">
+        <ActionBar className="gap-2 px-4">
           <Button
             ref={cancelButton}
             variant="outline"
-            className="flex-1"
+            className="flex-1 px-3"
             disabled={including}
             onClick={endSelect}
           >
             {t('common.cancel')}
           </Button>
           <Button
-            className="flex-1"
+            // 좁은 화면의 긴 영문은 두 줄.
+            className="flex-1 px-3 py-0 leading-tight max-[359px]:basis-auto max-[359px]:whitespace-normal"
             disabled={selected.size === 0 || including || !online}
             onClick={() => {
               include.mutate([...selected], { onSuccess: endSelect })
@@ -130,7 +135,7 @@ export function ExcludedPage() {
           >
             {t('frames.includeSelected', { count: selected.size })}
           </Button>
-        </div>
+        </ActionBar>
       )}
       {picking && (
         <AssetPickerSheet

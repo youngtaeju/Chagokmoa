@@ -45,7 +45,7 @@ describe('Sidebar', () => {
     expect(root.queryByText(settingsFixture.instance_name)).toBeNull()
   })
 
-  // 주 메뉴는 역할 무관 다섯. 보조 메뉴, 추가하기는 보호자 이상.
+  // 주 메뉴는 역할 무관 넷. 보조 메뉴, 올리기는 보호자 이상.
   it.each([
     ['owner', true],
     ['guardian', true],
@@ -55,9 +55,8 @@ describe('Sidebar', () => {
     const { main, root } = await sidebar()
     expect(main.getAllByRole('link').map((l) => l.textContent)).toEqual([
       ko.nav.home,
-      ko.nav.calendar,
+      ko.nav.gather,
       ko.nav.babies,
-      ko.nav.albums,
       ko.nav.me,
     ])
     expect(main.getByRole('link', { name: ko.nav.babies })).toHaveAttribute(

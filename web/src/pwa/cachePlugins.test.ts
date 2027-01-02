@@ -136,6 +136,20 @@ describe('cachePlugins', () => {
     expect(match('/api/memories/x')).toBe(false)
   })
 
+  // 날짜 화면 제목 옆 마일스톤. 아기의 다른 하위 주소는 제외.
+  it('baby_milestones_offline_api', () => {
+    const match = (path: string) =>
+      isOfflineApi({ url: new URL(BASE + path), sameOrigin: true })
+    expect(match(`/api/babies/${ID}/milestones`)).toBe(true)
+
+    expect(match(`/api/babies/${ID}`)).toBe(false)
+    expect(match(`/api/babies/${ID}/growth`)).toBe(false)
+    expect(match(`/api/babies/${ID}/stats`)).toBe(false)
+    expect(match(`/api/babies/${ID}/milestones/x`)).toBe(false)
+    expect(match('/api/babies/x/milestones')).toBe(false)
+    expect(match(`/api/milestones/${ID}`)).toBe(false)
+  })
+
   // 글꼴은 precache 대신 런타임 캐시(vite.config.ts globIgnores). 빌드 sw.js 확인은 수동.
   it('fonts_not_precached', () => {
     const match = (path: string, sameOrigin = true) =>

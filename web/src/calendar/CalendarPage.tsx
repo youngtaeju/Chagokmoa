@@ -2,28 +2,48 @@ import { getRouteApi, Navigate } from '@tanstack/react-router'
 import IconDropDown from '~icons/material-symbols/arrow-drop-down-rounded'
 import IconPrev from '~icons/material-symbols/chevron-left-rounded'
 import IconNext from '~icons/material-symbols/chevron-right-rounded'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { DaySummary } from '@/api/types'
+import type { Baby, DaySummary } from '@/api/types'
 import { usePrimaryBaby } from '@/babies/usePrimaryBaby'
 import { Button } from '@/components/ui/button'
 import { BabyChips } from '@/feed/BabyChips'
+import { DayCard } from '@/feed/DayCard'
 import { errorMessage } from '@/i18n'
-import { formatMonth } from '@/lib/dates'
+import { formatMonth, formatMonthDay } from '@/lib/dates'
+import { useUsers } from '@/members/useUsers'
 import { useSettings, useToday } from '@/settings/useSettings'
 import { useBabies } from '@/timeline/useBabies'
 import { useSwipe } from '@/viewer/useSwipe'
-import { DayPreview } from './DayPreview'
 import { addMonths, defaultDate } from './month'
 import { MonthGrid } from './MonthGrid'
 import { MonthPickerSheet } from './MonthPickerSheet'
 import { useMonth } from './useMonth'
 
-const route = getRouteApi('/authed/shell/calendar')
+const route = getRouteApi('/authed/shell/gather/calendar')
 
 const NO_DAYS: DaySummary[] = []
+const NO_BABIES: Baby[] = []
+
+// 기록 없는 날 미리보기. 날짜와 안내.
+function EmptyDay({ label }: { label: string }) {
+  const { t } = useTranslation()
+  const headingId = useId()
+  return (
+    <section aria-labelledby={headingId}>
+      <h3
+        id={headingId}
+        className="flex min-h-11 items-center text-xl font-extrabold tabular-nums"
+      >
+        {label}
+      </h3>
+      <p className="text-muted-foreground">{t('calendar.emptyDay')}</p>
+    </section>
+  )
+}
 
 // 달력. 달, 고른 날, 아기는 주소(뒤로 오면 같은 칸). 휴대폰은 달력 아래, 데스크톱은 오른쪽에 미리보기.
+// 달력 안에서 바꾸는 동안 스크롤 위치 유지.
 // 형식 검사는 라우트, 이번 달 이후 검사는 인스턴스 오늘을 아는 화면에서.
 export function CalendarPage() {
   const { t, i18n } = useTranslation()
@@ -38,10 +58,13 @@ export function CalendarPage() {
   const query = useMonth(month, baby)
   const days = query.data?.items ?? NO_DAYS
   const byDate = useMemo(() => new Map(days.map((d) => [d.date, d])), [days])
-  const babies = useBabies().data
+  const users = useUsers().data?.users
+  const loadedBabies = useBabies().data
+  const babies = loadedBabies ?? NO_BABIES
   const primary = usePrimaryBaby()
-  // 10단위 일수 기준. 칩으로 고른 아기, 아니면 대표 아기.
-  const reference = babies?.find((b) => b.id === baby) ?? primary
+  const picked = babies.find((b) => b.id === baby)
+  // 읽히는 일수 기준. 칩으로 고른 아기(지워졌으면 없음), 전체면 대표 아기.
+  const reference = baby ? picked : primary
   const [picking, setPicking] = useState(false)
 
   // 달 밖, 미래 날짜는 무시.
@@ -56,6 +79,7 @@ export function CalendarPage() {
       void navigate({
         search: { baby, month: m === thisMonth ? undefined : m },
         replace: true,
+        resetScroll: false,
       })
     },
     [navigate, baby, thisMonth],
@@ -67,7 +91,11 @@ export function CalendarPage() {
       if (date === selected) {
         void navigate({ to: '/days/$date', params: { date }, search: { baby } })
       } else {
-        void navigate({ search: (s) => ({ ...s, date }), replace: true })
+        void navigate({
+          search: (s) => ({ ...s, date }),
+          replace: true,
+          resetScroll: false,
+        })
       }
     },
     [navigate, selected, baby],
@@ -110,127 +138,138 @@ export function CalendarPage() {
     days.length > 0 ? t('calendar.totalDays', { count: days.length }) : null,
   ]
     .filter((v) => v != null)
-    .join(' · ')
-  const showChips =
-    babies &&
-    (babies.length >= 2 || (baby && !babies.some((b) => b.id === baby)))
+    .join(', ')
+  // 지워진 아기 주소로 들어와도 전체로 돌아갈 수 있게.
+  const showChips = loadedBabies && (babies.length >= 2 || (baby && !picked))
+  const selectedDay = selected && byDate.get(selected)
+  const selectedLabel = selected && formatMonthDay(selected, i18n.language)
 
   return (
-    <div className="mx-auto max-w-[960px] lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8">
-      <div>
-        <div className="flex h-14 items-center justify-between gap-2">
-          <h1 className="min-w-0 text-xl font-bold tabular-nums">
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              onClick={() => {
-                setPicking(true)
-              }}
-              className="inline-flex min-h-11 items-center gap-0.5 rounded-lg"
-            >
-              {title}
-              <IconDropDown aria-hidden className="size-6" />
-            </button>
-          </h1>
-          <div className="flex shrink-0">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t('calendar.prevMonth')}
-              onClick={() => {
-                goMonth(addMonths(month, -1))
-              }}
-            >
-              <IconPrev aria-hidden className="size-6" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t('calendar.nextMonth')}
-              disabled={!canNext}
-              onClick={() => {
-                goMonth(addMonths(month, 1))
-              }}
-            >
-              <IconNext aria-hidden className="size-6" />
-            </Button>
-          </div>
-        </div>
-        {showChips && (
-          <div className="pb-2">
-            <BabyChips
-              babies={babies}
-              selected={baby}
-              onSelect={(id) => {
-                void navigate({
-                  search: (s) => ({ ...s, baby: id }),
-                  replace: true,
-                })
-              }}
-            />
-          </div>
-        )}
-        <div
-          {...swipe}
-          onPointerDownCapture={() => {
-            swiped.current = false
-          }}
-          onClickCapture={(e) => {
-            // 키보드 클릭(detail 0)은 남은 플래그와 무관하게 통과.
-            if (!swiped.current || e.detail === 0) return
-            swiped.current = false
-            e.preventDefault()
-            e.stopPropagation()
-          }}
-          className="-mx-3 touch-pan-y select-none lg:mx-0"
-        >
-          <MonthGrid
-            month={month}
-            label={title}
-            days={byDate}
-            today={today}
-            birthDate={reference?.birth_date}
-            selected={selected}
-            onSelect={onSelect}
-          />
-        </div>
-        {totalLine && (
-          <p className="pt-3 text-sm text-muted-foreground tabular-nums">
-            {totalLine}
-          </p>
-        )}
-        {query.isError && (
-          <div className="grid justify-items-start gap-3 py-4">
-            <p className="text-sm">{errorMessage(t, query.error)}</p>
-            <Button variant="outline" onClick={() => void query.refetch()}>
-              {t('common.retry')}
-            </Button>
-          </div>
-        )}
-      </div>
-      {selected && query.isSuccess && (
-        <div className="mt-4 border-t pt-2 lg:sticky lg:top-4 lg:mt-0 lg:border-t-0 lg:pt-0">
-          <DayPreview
-            date={selected}
-            day={byDate.get(selected)}
-            baby={baby}
-            timezone={settings?.timezone}
-          />
-        </div>
-      )}
-      {picking && (
-        <MonthPickerSheet
-          month={month}
-          thisMonth={thisMonth}
-          onPick={(m) => {
-            setPicking(false)
-            goMonth(m)
-          }}
-          onClose={() => {
-            setPicking(false)
+    <>
+      {showChips && (
+        <BabyChips
+          babies={babies}
+          selected={baby}
+          onSelect={(id) => {
+            void navigate({
+              search: (s) => ({ ...s, baby: id }),
+              replace: true,
+              resetScroll: false,
+            })
           }}
         />
       )}
-    </div>
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8">
+        <div>
+          <div className="flex h-14 items-center justify-between gap-2">
+            <h2 className="min-w-0 text-lg font-extrabold tabular-nums">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setPicking(true)
+                }}
+                className="inline-flex min-h-11 items-center gap-0.5 rounded-lg"
+              >
+                {title}
+                <IconDropDown aria-hidden className="size-6" />
+              </button>
+            </h2>
+            <div className="flex shrink-0">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t('calendar.prevMonth')}
+                onClick={() => {
+                  goMonth(addMonths(month, -1))
+                }}
+              >
+                <IconPrev aria-hidden className="size-6" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t('calendar.nextMonth')}
+                disabled={!canNext}
+                onClick={() => {
+                  goMonth(addMonths(month, 1))
+                }}
+              >
+                <IconNext aria-hidden className="size-6" />
+              </Button>
+            </div>
+          </div>
+          <div
+            {...swipe}
+            onPointerDownCapture={() => {
+              swiped.current = false
+            }}
+            onClickCapture={(e) => {
+              // 키보드 클릭(detail 0)은 남은 플래그와 무관하게 통과.
+              if (!swiped.current || e.detail === 0) return
+              swiped.current = false
+              e.preventDefault()
+              e.stopPropagation()
+            }}
+            className="-mx-3 touch-pan-y select-none lg:mx-0"
+          >
+            <MonthGrid
+              month={month}
+              label={title}
+              days={byDate}
+              today={today}
+              birthDate={reference?.birth_date}
+              showAge={!!baby || babies.length === 1}
+              selected={selected}
+              onSelect={onSelect}
+            />
+          </div>
+          {totalLine && (
+            <p className="pt-3 text-sm text-muted-foreground tabular-nums">
+              {totalLine}
+            </p>
+          )}
+          {query.isError && (
+            <div className="grid justify-items-start gap-3 py-4">
+              <p className="text-sm">{errorMessage(t, query.error)}</p>
+              <Button variant="outline" onClick={() => void query.refetch()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          )}
+        </div>
+        {selectedLabel && query.isSuccess && (
+          <div className="mt-5 lg:sticky lg:top-[calc(var(--gather-bar)+1rem)] lg:mt-0">
+            {selectedDay ? (
+              <DayCard
+                key={selectedDay.date}
+                day={selectedDay}
+                label={selectedLabel}
+                babies={babies}
+                users={users}
+                baby={baby}
+                today={today}
+                timezone={settings?.timezone}
+              />
+            ) : (
+              <EmptyDay label={selectedLabel} />
+            )}
+          </div>
+        )}
+        {picking && (
+          <MonthPickerSheet
+            month={month}
+            thisMonth={thisMonth}
+            onPick={(m) => {
+              setPicking(false)
+              goMonth(m)
+            }}
+            onClose={() => {
+              setPicking(false)
+            }}
+          />
+        )}
+      </div>
+    </>
   )
 }

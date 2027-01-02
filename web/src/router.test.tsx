@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { initI18n } from '@/i18n'
@@ -36,6 +36,7 @@ function mockApp(role: Role) {
     'GET /api/trash': () => json(200, { items: [], next_cursor: null }),
     'GET /api/favorites': () => json(200, { items: [], next_cursor: null }),
     'GET /api/assets': () => json(200, { items: [], next_cursor: null }),
+    'GET /api/albums': () => json(200, []),
     'GET /api/assets/a1': () => json(200, assetFixture('a1')),
     'GET /api/backup': () => json(200, backupStatusFixture()),
     'GET /api/derivatives/regenerate': () =>
@@ -72,18 +73,31 @@ describe('router', () => {
     })
   })
 
-  // 즐겨찾기는 앨범 탭으로 이동. 예전 주소는 교체 이동.
-  it('legacy_favorites_redirect', async () => {
+  // 저장해 둔 주소. 모아보기 안에서 그대로 열림. 예전 즐겨찾기 주소는 교체 이동.
+  it.each([
+    ['/calendar?month=2026-10', '/calendar?month=2026-10', '달력'],
+    ['/albums', '/albums', '앨범'],
+    ['/albums/favorites', '/albums/favorites', '즐겨찾기'],
+    ['/albums/videos', '/albums/videos', '영상'],
+    ['/me/favorites', '/albums/favorites', '즐겨찾기'],
+  ])('old_addresses_open %s', async (from, to, name) => {
     mockApp('family')
-    const { router } = renderApp('/me/favorites')
+    const { router } = renderApp(from)
     expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: ko.albums.favorites,
-      }),
+      await screen.findByRole('heading', { level: 1, name: ko.gather.title }),
     ).toBeInTheDocument()
-    expect(router.state.location.href).toBe('/albums/favorites')
+    expect(
+      within(
+        screen.getByRole('navigation', { name: ko.gather.views }),
+      ).getByRole('link', { name }),
+    ).toHaveAttribute('aria-current', 'page')
+    expect(router.state.location.href).toBe(to)
     expect(router.history.length).toBe(1)
+    if (name === '달력') {
+      expect(
+        await screen.findByRole('button', { name: '2026년 10월' }),
+      ).toBeInTheDocument()
+    }
   })
 
   it('legacy_path_direct_entry_replaced', async () => {

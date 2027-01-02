@@ -53,7 +53,7 @@ function isFileDrag(e: DragEvent): boolean {
   return e.dataTransfer?.types.includes('Files') ?? false
 }
 
-// 셸 전체 공용 숨은 파일 입력 하나. (+)·사이드바·빈 화면·업로드 목록 버튼이 같은 선택창 사용.
+// 셸 전체 공용 숨은 파일 입력 하나. 올리기 시트, 빈 화면, 업로드 목록 버튼이 같은 선택창 사용.
 // 창 전체 끌어다 놓기도 같은 확인 시트로.
 export function UploadPickerProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation()

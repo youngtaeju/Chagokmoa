@@ -16,6 +16,7 @@ import { api, call } from '@/api/client'
 import { ApiError, isLogoutError } from '@/api/errors'
 import type { AlbumSummary } from '@/api/types'
 import { hasRole, useMe } from '@/auth/session'
+import { ActionBar } from '@/components/ActionBar'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import {
@@ -348,25 +349,29 @@ export function AlbumPage() {
             timezone={timezone}
             linkSearch={{ from: 'album', of: id }}
             label={t('albums.photoGrid')}
-            empty={canWrite ? t('albums.empty') : t('albums.emptyFamily')}
+            empty={
+              <p className="py-16 text-center text-base">
+                {canWrite ? t('albums.empty') : t('albums.emptyFamily')}
+              </p>
+            }
             selectable={selecting}
             selected={selected}
             onToggle={toggle}
           />
           {selecting && (
-            // 휴대폰은 하단 탭(h-14 + 테두리) 위에 고정.
-            <div className="sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-10 -mx-4 flex gap-2 border-t bg-background px-4 py-2 lg:bottom-0">
+            <ActionBar className="gap-2 px-4">
               <Button
                 ref={cancelButton}
                 variant="outline"
-                className="flex-1"
+                className="flex-1 px-3"
                 onClick={endSelect}
               >
                 {t('common.cancel')}
               </Button>
               <Button
                 variant="destructive"
-                className="flex-1"
+                // 좁은 화면의 긴 영문은 두 줄.
+                className="flex-1 px-3 py-0 leading-tight max-[359px]:basis-auto max-[359px]:whitespace-normal"
                 disabled={selected.size === 0 || remove.isPending || !online}
                 onClick={() => {
                   remove.mutate([...selected])
@@ -374,7 +379,7 @@ export function AlbumPage() {
               >
                 {t('albums.removeSelected', { count: selected.size })}
               </Button>
-            </div>
+            </ActionBar>
           )}
           {adding && (
             <AddPhotosSheet

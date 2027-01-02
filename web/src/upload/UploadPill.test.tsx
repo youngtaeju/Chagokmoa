@@ -53,8 +53,8 @@ async function renderShell(path = '/') {
     'GET /api/auth/sessions': () => json(200, { sessions: [] }),
     'GET /api/invites': () => json(200, { invites: [] }),
     'POST /api/auth/logout': () => json(204, null),
-    // 탭 이동 테스트의 앨범 화면 지연 로딩이 끝나면 나가는 요청.
-    'GET /api/albums': () => json(200, []),
+    // 탭 이동 테스트의 모아보기 날짜 화면 지연 로딩이 끝나면 나가는 요청.
+    'GET /api/assets': () => json(200, { items: [], next_cursor: null }),
   })
   const app = renderApp(path)
   await screen.findAllByText(settingsFixture.instance_name)
@@ -129,18 +129,21 @@ describe('UploadPill', () => {
     expect(pill('이어서 올릴 사진 1개')).toBeInTheDocument()
   })
 
-  // 이야기 상세: 휴대폰은 하트 줄 위, 데스크톱은 댓글 패널 왼쪽.
+  // 이야기 상세: 휴대폰은 하트 줄(고정 줄) 위, 데스크톱은 댓글 패널 왼쪽.
   it.each([
-    ['/', '4.25rem', 'lg:right-6'],
-    ['/stories/s', '7.75rem', 'lg:right-[calc(360px+1.5rem)]'],
-  ])('clears_story_detail_controls %s', async (path, bottom, right) => {
+    ['/', 0, 'lg:right-6'],
+    ['/stories/s', 1, 'lg:right-[calc(360px+1.5rem)]'],
+  ])('clears_story_detail_controls %s', async (path, bars, right) => {
     await renderShell(path)
     act(() => {
       uploadStore.startRun()
       uploadStore.put(item('f1', { status: 'uploading', progress: 0.5 }))
     })
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-action-bar]')).toHaveLength(bars)
+    })
     expect(pill('1개 올리는 중 · 50%').parentElement).toHaveClass(
-      `bottom-[calc(${bottom}+env(safe-area-inset-bottom))]`,
+      'bottom-[calc(var(--tab-bar)+var(--action-bar)+0.75rem)]',
       right,
     )
   })
@@ -238,7 +241,7 @@ describe('UploadPill', () => {
     const label = '1개 올리는 중 · 40%'
     expect(pill(label)).toBeInTheDocument()
     const nav = screen.getByTestId('tab-bar')
-    for (const name of [ko.nav.calendar, ko.nav.albums, ko.nav.me]) {
+    for (const name of [ko.nav.gather, ko.nav.me, ko.nav.home]) {
       await user.click(within(nav).getByRole('link', { name }))
       expect(pill(label)).toBeInTheDocument()
     }

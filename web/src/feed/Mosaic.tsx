@@ -131,7 +131,7 @@ function MoreCell({
 
 // 칸 오른쪽 아래. 안 보이는 비슷한 사진 수, 그날 화면으로.
 // 칸 안에서 사진 링크의 형제. 영상 칸이면 재생 길이 위로 올림.
-// 누르는 영역은 44px, 보이는 알약은 안쪽 span. z-10 은 포커스된 사진 칸(z-10)보다 위.
+// 누르는 영역은 44px, 보이는 알약은 안쪽 span. 칸이 176px 보다 좁으면 작은 글자, 그래도 넘치면 말줄임.
 function SimilarLink({
   date,
   label,
@@ -154,13 +154,13 @@ function SimilarLink({
       search={{ baby }}
       aria-label={`${label} ${text}`}
       className={cn(
-        'absolute right-0 z-10 flex min-h-11 items-end p-1 focus-visible:-outline-offset-2',
+        'absolute right-0 flex min-h-11 max-w-full items-end p-1 focus-visible:-outline-offset-2',
         raised ? 'bottom-5' : 'bottom-0',
       )}
     >
-      <span className="flex items-center rounded-full bg-black/65 py-1 pr-1 pl-3 text-xs font-semibold whitespace-nowrap text-white tabular-nums">
-        {text}
-        <IconChevron aria-hidden className="size-4" />
+      <span className="flex min-w-0 items-center rounded-full bg-black/65 py-1 pr-1 pl-3 text-xs font-semibold text-white tabular-nums @max-[11rem]:text-2xs">
+        <span className="truncate">{text}</span>
+        <IconChevron aria-hidden className="size-4 shrink-0" />
       </span>
     </Link>
   )
@@ -228,7 +228,7 @@ export function Mosaic({
           <Cell
             key={item.id}
             item={item}
-            className={`relative isolate ${cell}`}
+            className={`@container relative ${cell}`}
             style={
               count === 1
                 ? { aspectRatio: singleAspect(item.width, item.height) }

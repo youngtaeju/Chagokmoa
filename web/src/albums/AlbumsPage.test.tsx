@@ -61,58 +61,30 @@ const BATH = albumFixture('00000000-0000-4000-8000-0000000000a2', {
 })
 
 describe('AlbumsPage', () => {
-  it('fixed_tiles', async () => {
-    const { user, router } = renderAlbums([SKY, SEA])
-    expect(
-      await screen.findByRole('heading', { level: 1, name: ko.albums.title }),
-    ).toBeVisible()
-    const tiles = within(
-      await screen.findByRole('list', { name: ko.albums.fixed }),
+  // 즐겨찾기, 영상은 모아보기 줄, 개월별 앨범은 아기 화면.
+  it('only_our_albums', async () => {
+    renderAlbums([SKY, SEA], 'guardian', [TRIP])
+    await screen.findByRole('link', { name: '첫 제주 여행, 48장' })
+    const main = within(screen.getByRole('main'))
+    const bar = within(main.getByRole('navigation', { name: ko.gather.views }))
+    expect(main.getAllByRole('link')).toHaveLength(
+      bar.getAllByRole('link').length + 1,
     )
-    await waitFor(() => {
-      expect(tiles.getAllByRole('link')).toHaveLength(4)
-    })
-    const links = tiles.getAllByRole('link')
-    expect(links.map((l) => l.getAttribute('href'))).toEqual([
-      '/albums/favorites',
-      '/albums/videos',
-      `/babies/${SKY.id}`,
-      `/babies/${SEA.id}`,
-    ])
-    expect(links[0]).toHaveAccessibleName(ko.albums.favorites)
-    expect(links[1]).toHaveAccessibleName(ko.albums.videos)
-    expect(links[2]).toHaveAccessibleName(`${SKY.name} ${ko.albums.monthly}`)
-    expect(links[3]).toHaveAccessibleName(`${SEA.name} ${ko.albums.monthly}`)
-
-    await user.click(tiles.getByRole('link', { name: ko.albums.videos }))
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/albums/videos')
-    })
-  })
-
-  // 아기 없으면 즐겨찾기, 영상만.
-  it('fixed_tiles_without_babies', async () => {
-    renderAlbums([], 'owner')
-    const tiles = within(
-      await screen.findByRole('list', { name: ko.albums.fixed }),
-    )
-    expect(tiles.getAllByRole('link')).toHaveLength(2)
   })
 
   // 서버 응답 순서 그대로. 이름, 사진+영상 수, 표지.
   it('albums_grid', async () => {
     renderAlbums([SKY], 'family', [TRIP, BATH])
-    expect(
-      await screen.findByRole('heading', { level: 2, name: ko.albums.ours }),
-    ).toBeVisible()
-    const grid = within(screen.getByRole('list', { name: ko.albums.ours }))
+    const grid = within(
+      await screen.findByRole('list', { name: ko.albums.ours }),
+    )
     const links = grid.getAllByRole('link')
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
       `/albums/${TRIP.id}`,
       `/albums/${BATH.id}`,
     ])
-    expect(links[0]).toHaveAccessibleName('첫 제주 여행, 48개')
-    expect(links[1]).toHaveAccessibleName('목욕 시간, 1개')
+    expect(links[0]).toHaveAccessibleName('첫 제주 여행, 48장')
+    expect(links[1]).toHaveAccessibleName('목욕 시간, 1장')
     expect(links[0]?.querySelector('img')).toHaveAttribute(
       'src',
       '/api/assets/c1/thumb.webp',
@@ -122,27 +94,30 @@ describe('AlbumsPage', () => {
   // 표지 없음(사진이 전부 처리 중, 실패, 빈 앨범): 옅은 면 + 아이콘. 깨진 이미지 없음.
   it('album_tile_without_cover', async () => {
     renderAlbums([], 'family', [BATH])
-    const link = await screen.findByRole('link', { name: '목욕 시간, 1개' })
+    const link = await screen.findByRole('link', { name: '목욕 시간, 1장' })
     expect(link.querySelector('img')).toBeNull()
     expect(link.querySelector('svg')).not.toBeNull()
   })
 
   it('new_album_guardian_only', async () => {
     renderAlbums([], 'family', [TRIP])
-    await screen.findByRole('link', { name: '첫 제주 여행, 48개' })
+    await screen.findByRole('link', { name: '첫 제주 여행, 48장' })
     expect(screen.queryByRole('button', { name: ko.albums.new })).toBeNull()
     cleanup()
 
-    // family 앨범 없음: 우리 앨범 영역 숨김.
+    // family 앨범 없음: 빈 안내.
     renderAlbums([], 'family', [])
-    await screen.findByRole('list', { name: ko.albums.fixed })
-    await waitFor(() => {
-      expect(screen.queryByText(ko.albums.ours)).toBeNull()
-    })
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: ko.albums.noAlbums,
+      }),
+    ).toBeVisible()
+    expect(screen.queryByRole('list', { name: ko.albums.ours })).toBeNull()
     expect(screen.queryByRole('button', { name: ko.albums.new })).toBeNull()
     cleanup()
 
-    // guardian 앨범 없음: 머리글 버튼 + 새 앨범 칸 하나.
+    // guardian 앨범 없음: 새 앨범 칸 하나.
     renderAlbums([], 'guardian', [])
     const grid = within(
       await screen.findByRole('list', { name: ko.albums.ours }),
@@ -152,7 +127,7 @@ describe('AlbumsPage', () => {
       grid.getByRole('button', { name: ko.albums.new }),
     ).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: ko.albums.new })).toHaveLength(
-      2,
+      1,
     )
   })
 
@@ -168,7 +143,7 @@ describe('AlbumsPage', () => {
     fail = false
     await user.click(screen.getByRole('button', { name: ko.common.retry }))
     expect(
-      await screen.findByRole('link', { name: '첫 제주 여행, 48개' }),
+      await screen.findByRole('link', { name: '첫 제주 여행, 48장' }),
     ).toBeInTheDocument()
   })
 
@@ -187,10 +162,8 @@ describe('AlbumsPage', () => {
       [`GET /api/albums/${created.id}/assets`]: () =>
         json(200, { items: [], next_cursor: null }),
     })
-    await screen.findByRole('link', { name: '첫 제주 여행, 48개' })
-    const [headerNew] = screen.getAllByRole('button', { name: ko.albums.new })
-    if (!headerNew) throw new Error('새 앨범 버튼 없음')
-    await user.click(headerNew)
+    await screen.findByRole('link', { name: '첫 제주 여행, 48장' })
+    await user.click(screen.getByRole('button', { name: ko.albums.new }))
     const dialog = await screen.findByRole('dialog', { name: ko.albums.new })
     const submit = within(dialog).getByRole('button', {
       name: ko.albums.create,
@@ -214,8 +187,6 @@ describe('AlbumsPage', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     renderAlbums([], 'guardian', [])
     await screen.findByRole('list', { name: ko.albums.ours })
-    const buttons = screen.getAllByRole('button', { name: ko.albums.new })
-    expect(buttons).toHaveLength(2)
-    for (const b of buttons) expect(b).toBeDisabled()
+    expect(screen.getByRole('button', { name: ko.albums.new })).toBeDisabled()
   })
 })

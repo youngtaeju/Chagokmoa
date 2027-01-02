@@ -15,8 +15,7 @@
   "nav": {
     "main": "주 메뉴",
     "home": "홈",
-    "calendar": "달력",
-    "albums": "앨범",
+    "gather": "모아보기",
     "babies": "아기",
     "me": "설정",
     "add": "사진 올리기",
@@ -25,12 +24,12 @@
     "logout": "로그아웃"
   },
   "addSheet": {
-    "open": "추가하기",
-    "title": "무엇을 남길까요?",
-    "upload": "사진·영상 올리기",
-    "story": "이야기 쓰기",
-    "growth": "키·몸무게 기록",
-    "milestone": "마일스톤 기록"
+    "open": "올리기",
+    "title": "무엇을 올릴까요?",
+    "upload": "사진, 영상 고르기",
+    "story": "이야기",
+    "growth": "키, 몸무게",
+    "milestone": "마일스톤"
   },
   "roles": {
     "owner": "관리자",
@@ -326,13 +325,22 @@
     "stories_other": "이야기 {{count}}개",
     "milestones": "마일스톤 {{names}}",
     "emptyDay": "이 날은 기록이 없어요",
-    "openDay": "그날 보기",
+    "dayMark": "{{n}}일",
     "totalPhotos_one": "사진 {{count}}",
     "totalPhotos_other": "사진 {{count}}",
     "totalVideos_one": "영상 {{count}}",
     "totalVideos_other": "영상 {{count}}",
     "totalDays_one": "기록한 날 {{count}}일",
     "totalDays_other": "기록한 날 {{count}}일"
+  },
+  "gather": {
+    "title": "모아보기",
+    "views": "보는 방법",
+    "dates": "날짜",
+    "calendar": "달력",
+    "albums": "앨범",
+    "favorites": "즐겨찾기",
+    "videos": "영상"
   },
   "upload": {
     "queue": "업로드 목록",
@@ -575,15 +583,16 @@
   },
   "albums": {
     "title": "앨범",
-    "fixed": "모아 보기",
-    "favorites": "즐겨찾기",
-    "videos": "영상",
-    "monthly": "개월별 앨범",
-    "videosEmpty": "아직 올라온 영상이 없어요",
+    "noAlbums": "아직 앨범이 없어요",
+    "videosEmpty": "아직 영상이 없어요",
+    "videosEmptyHint": "영상도 사진처럼 올리면 여기에 모여요.",
+    "videosEmptyFamilyHint": "영상이 올라오면 여기에 모여요.",
     "new": "새 앨범",
     "ours": "우리 앨범",
-    "tile_one": "{{name}}, {{count}}개",
-    "tile_other": "{{name}}, {{count}}개",
+    "count_one": "{{count}}장",
+    "count_other": "{{count}}장",
+    "tile_one": "{{name}}, {{count}}장",
+    "tile_other": "{{name}}, {{count}}장",
     "nameLabel": "앨범 이름",
     "create": "만들기",
     "menu": "앨범 메뉴",
@@ -617,7 +626,8 @@
     "removeFromAlbum": "앨범에서 빼기"
   },
   "favorites": {
-    "empty": "사진에서 ★ 를 누르면 여기 모여요"
+    "empty": "아직 즐겨찾기가 없어요",
+    "emptyHint": "사진의 더 보기에서 즐겨찾기를 누르면 여기에 모여요"
   },
   "trash": {
     "retention_one": "휴지통에 넣은 지 {{count}}일이 지나면 영구 삭제돼요.",

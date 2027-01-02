@@ -15,8 +15,7 @@
   "nav": {
     "main": "Main menu",
     "home": "Home",
-    "calendar": "Calendar",
-    "albums": "Albums",
+    "gather": "Browse",
     "babies": "Babies",
     "me": "Settings",
     "add": "Upload photos",
@@ -25,12 +24,12 @@
     "logout": "Sign out"
   },
   "addSheet": {
-    "open": "Add",
-    "title": "What would you like to add?",
-    "upload": "Upload photos and videos",
-    "story": "Write a story",
-    "growth": "Log height and weight",
-    "milestone": "Log a milestone"
+    "open": "Upload",
+    "title": "What to upload?",
+    "upload": "Choose photos, videos",
+    "story": "Story",
+    "growth": "Height, weight",
+    "milestone": "Milestone"
   },
   "roles": {
     "owner": "Admin",
@@ -326,13 +325,22 @@
     "stories_other": "{{count}} stories",
     "milestones": "Milestone: {{names}}",
     "emptyDay": "Nothing recorded on this day",
-    "openDay": "View day",
+    "dayMark": "{{n}}d",
     "totalPhotos_one": "{{count}} photo",
     "totalPhotos_other": "{{count}} photos",
     "totalVideos_one": "{{count}} video",
     "totalVideos_other": "{{count}} videos",
     "totalDays_one": "{{count}} day recorded",
     "totalDays_other": "{{count}} days recorded"
+  },
+  "gather": {
+    "title": "Browse",
+    "views": "View by",
+    "dates": "Dates",
+    "calendar": "Calendar",
+    "albums": "Albums",
+    "favorites": "Favorites",
+    "videos": "Videos"
   },
   "upload": {
     "queue": "Upload queue",
@@ -575,13 +583,14 @@
   },
   "albums": {
     "title": "Albums",
-    "fixed": "Collections",
-    "favorites": "Favorites",
-    "videos": "Videos",
-    "monthly": "Monthly albums",
+    "noAlbums": "No albums yet",
     "videosEmpty": "No videos yet",
+    "videosEmptyHint": "Upload videos like photos and they'll show up here.",
+    "videosEmptyFamilyHint": "Videos will show up here once they're uploaded.",
     "new": "New album",
     "ours": "Our albums",
+    "count_one": "{{count}} item",
+    "count_other": "{{count}} items",
     "tile_one": "{{name}}, {{count}} item",
     "tile_other": "{{name}}, {{count}} items",
     "nameLabel": "Album name",
@@ -617,7 +626,8 @@
     "removeFromAlbum": "Remove from album"
   },
   "favorites": {
-    "empty": "Tap ★ on a photo to collect it here"
+    "empty": "No favorites yet",
+    "emptyHint": "Tap Favorite in a photo's More menu to collect it here"
   },
   "trash": {
     "retention_one": "Items are permanently deleted {{count}} day after they are moved to the trash.",

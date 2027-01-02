@@ -1,11 +1,9 @@
-import IconCalendarFill from '~icons/material-symbols/calendar-month-rounded'
-import IconCalendar from '~icons/material-symbols/calendar-month-outline-rounded'
 import IconBabyFill from '~icons/material-symbols/child-care-rounded'
 import IconBaby from '~icons/material-symbols/child-care-outline-rounded'
 import IconHomeFill from '~icons/material-symbols/home-rounded'
 import IconHome from '~icons/material-symbols/home-outline-rounded'
-import IconAlbumsFill from '~icons/material-symbols/photo-library-rounded'
-import IconAlbums from '~icons/material-symbols/photo-library-outline-rounded'
+import IconGatherFill from '~icons/material-symbols/photo-library-rounded'
+import IconGather from '~icons/material-symbols/photo-library-outline-rounded'
 import IconSettingsFill from '~icons/material-symbols/settings-rounded'
 import IconSettings from '~icons/material-symbols/settings-outline-rounded'
 import type { ComponentType, SVGProps } from 'react'
@@ -14,7 +12,7 @@ import { useTranslation } from 'react-i18next'
 type Icon = ComponentType<SVGProps<SVGSVGElement>>
 
 export interface NavItem {
-  to: '/' | '/calendar' | '/babies' | '/albums' | '/settings'
+  to: '/' | '/dates' | '/babies' | '/settings'
   label: string
   // 선택 = 채움, 나머지 = 외곽선.
   icon: Icon
@@ -35,11 +33,11 @@ export function useNavItems(): NavItem[] {
       paths: [],
     },
     {
-      to: '/calendar',
-      label: t('nav.calendar'),
-      icon: IconCalendar,
-      activeIcon: IconCalendarFill,
-      paths: ['/calendar'],
+      to: '/dates',
+      label: t('nav.gather'),
+      icon: IconGather,
+      activeIcon: IconGatherFill,
+      paths: ['/dates', '/calendar', '/albums'],
     },
     {
       to: '/babies',
@@ -47,13 +45,6 @@ export function useNavItems(): NavItem[] {
       icon: IconBaby,
       activeIcon: IconBabyFill,
       paths: ['/babies'],
-    },
-    {
-      to: '/albums',
-      label: t('nav.albums'),
-      icon: IconAlbums,
-      activeIcon: IconAlbumsFill,
-      paths: ['/albums'],
     },
     {
       to: '/settings',

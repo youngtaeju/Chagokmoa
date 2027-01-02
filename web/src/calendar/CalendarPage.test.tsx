@@ -128,7 +128,7 @@ function cell(name: string | RegExp) {
   return screen.getByRole('button', { name })
 }
 
-// 10단위 일수 표시. [칸 날짜, 숫자].
+// 10단위 일수 표시. [칸 날짜, 글자].
 function marks() {
   return screen
     .queryAllByTestId('day-mark')
@@ -149,18 +149,18 @@ describe('CalendarPage', () => {
     const c12 = await screen.findByRole('button', {
       name: '11월 12일, 생후 651일, 사진 18장, 마일스톤 혼자 걷기',
     })
-    // 대표 사진 = preview[0] 썸네일. 마일스톤 ★.
+    // 대표 사진 = preview[0] 썸네일. 마일스톤 = 폭죽.
     expect(c12.querySelector('img')).toHaveAttribute(
       'src',
       '/api/assets/2026-11-12-0/thumb.webp',
     )
-    expect(within(c12).getByTestId('milestone-star')).toBeInTheDocument()
-    expect(within(c12).queryByTestId('story-dot')).toBeNull()
+    expect(within(c12).getByTestId('milestone-mark')).toBeInTheDocument()
+    expect(within(c12).queryByTestId('story-mark')).toBeNull()
 
-    // 글만 있는 날 = 점.
+    // 글만 있는 날 = 연필.
     const c6 = cell('11월 6일, 생후 645일, 이야기 1개')
     expect(c6.querySelector('img')).toBeNull()
-    expect(within(c6).getByTestId('story-dot')).toBeInTheDocument()
+    expect(within(c6).getByTestId('story-mark')).toBeInTheDocument()
 
     expect(
       cell('11월 2일, 생후 641일, 사진 3장, 영상 1개').querySelector('img'),
@@ -169,7 +169,7 @@ describe('CalendarPage', () => {
     // 기록 없는 날.
     const c3 = cell('11월 3일, 생후 642일')
     expect(c3.querySelector('img')).toBeNull()
-    expect(within(c3).queryByTestId('story-dot')).toBeNull()
+    expect(within(c3).queryByTestId('story-mark')).toBeNull()
 
     // 오늘 = 강조 테두리, 기본 고른 날.
     const today = cell('11월 13일, 생후 652일')
@@ -201,24 +201,29 @@ describe('CalendarPage', () => {
     // 고르기는 기록에 남지 않음.
     expect(router.history.length).toBe(before)
     expect(c12).toHaveAttribute('aria-pressed', 'true')
-    const heading = screen.getByRole('heading', { name: /11월 12일 목요일/ })
-    // 마일스톤은 날짜 아래 줄. 제목 이름은 날짜만.
-    expect(heading).toHaveTextContent(/^11월 12일 목요일$/)
-    expect(screen.getByText('혼자 걷기')).toBeInTheDocument()
-    // 미리보기 = 모자이크 + 그날 보기.
+    // 마일스톤은 날짜 아래 줄. 제목 이름은 날짜만(오늘, 어제 대신 월 일).
+    const preview = screen.getByRole('article', { name: '11월 12일' })
     expect(
-      screen.getByRole('link', { name: '11월 12일 목요일 18개 모두 보기' }),
+      within(preview).getByRole('heading', { level: 3, name: '11월 12일' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '그날 보기' })).toHaveAttribute(
-      'href',
-      '/days/2026-11-12',
-    )
+    expect(within(preview).getByText('혼자 걷기')).toBeInTheDocument()
+    // 미리보기 = 모자이크 + 그날 화면 링크.
+    expect(
+      within(preview).getByRole('link', { name: '11월 12일 18개 모두 보기' }),
+    ).toBeInTheDocument()
+    expect(
+      within(preview).getByRole('link', { name: '11월 12일' }),
+    ).toHaveAttribute('href', '/days/2026-11-12')
 
-    // 글만 있는 날: 이야기 첫 줄.
+    // 글만 있는 날: 이야기.
     await user.click(cell(/^11월 6일, /))
-    await screen.findByRole('heading', { name: /11월 6일 금요일/ })
-    expect(screen.getByText('소파에서 손 놓고 세 걸음')).toBeInTheDocument()
-    expect(screen.queryByText(/둘째 줄/)).toBeNull()
+    const text = await screen.findByRole('article', { name: '11월 6일' })
+    expect(
+      within(text).getByText(/소파에서 손 놓고 세 걸음/),
+    ).toBeInTheDocument()
+    expect(
+      within(text).getByRole('link', { name: '11월 6일' }),
+    ).toHaveAttribute('href', '/days/2026-11-06')
 
     // 고른 칸 다시 누르면 그날 화면.
     await user.click(c12)
@@ -228,12 +233,92 @@ describe('CalendarPage', () => {
     })
   })
 
+  // 날 고르기, 달 이동, 아기 바꾸기는 보던 자리 그대로.
+  it('keeps_scroll_position', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo')
+    const { user, router } = renderCalendar({
+      path: '/calendar?month=2026-11&date=2026-11-02',
+      babies: [SKY, babyFixture({ id: 'b2', name: '바다', sort_order: 1 })],
+    })
+    const settle = async (search: RegExp) => {
+      await waitFor(() => {
+        expect(router.state.status).toBe('idle')
+        expect(router.state.location.href).toMatch(search)
+      })
+    }
+    await user.click(await screen.findByRole('button', { name: /^11월 6일/ }))
+    await settle(/date=2026-11-06/)
+    scrollTo.mockClear()
+    await user.click(cell(/^11월 12일/))
+    await settle(/date=2026-11-12/)
+    await user.click(cell('바다'))
+    await settle(/baby=b2/)
+    await user.click(cell('이전 달'))
+    await settle(/month=2026-10/)
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
+
   it('preview_empty_day', async () => {
     renderCalendar()
     // 기본 고른 날 = 오늘(기록 없음).
-    await screen.findByRole('heading', { name: /11월 13일 금요일/ })
-    expect(await screen.findByText('이 날은 기록이 없어요')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '그날 보기' })).toBeNull()
+    const preview = await screen.findByRole('region', { name: '11월 13일' })
+    expect(
+      within(preview).getByRole('heading', { level: 3, name: '11월 13일' }),
+    ).toBeInTheDocument()
+    expect(
+      within(preview).getByText('이 날은 기록이 없어요'),
+    ).toBeInTheDocument()
+    expect(within(preview).queryByRole('link')).toBeNull()
+  })
+
+  // 홈의 하루 묶음과 같은 모양.
+  it('preview_matches_home', async () => {
+    const day = dayFixture('2026-11-10', {
+      photo_count: 7,
+      video_count: 1,
+      preview: previewOf('2026-11-10', 6),
+      baby_ids: [SKY.id, SEA.id],
+      like_count: 16,
+      comment_count: 5,
+      stories: [
+        storyFixture('s1', { entry_date: '2026-11-10', body: '첫 이야기' }),
+        storyFixture('s2', { entry_date: '2026-11-10', body: '둘째 이야기' }),
+      ],
+      milestones: [
+        milestoneFixture('m1', {
+          baby_id: SKY.id,
+          preset_key: 'walk_alone',
+          achieved_on: '2026-11-10',
+        }),
+      ],
+    })
+    renderCalendar({
+      path: '/calendar?date=2026-11-10',
+      babies: [SKY, SEA],
+      extra: {
+        'GET /api/days': () => json(200, { items: [day], next_cursor: null }),
+      },
+    })
+    const preview = within(
+      await screen.findByRole('article', { name: '11월 10일' }),
+    )
+    const more = preview.getByRole('link', { name: '11월 10일 8개 모두 보기' })
+    expect(more).toHaveTextContent('+2')
+    expect(more).toHaveAttribute('href', '/days/2026-11-10')
+    expect(preview.getByRole('link', { name: '11월 10일' })).toHaveAttribute(
+      'href',
+      '/days/2026-11-10',
+    )
+    // 올린 사람과 장수, 반응 글자. 누르면 그날 화면.
+    const meta = preview.getByText('좋아요 16').closest('a')
+    expect(meta).toHaveAttribute('href', '/days/2026-11-10')
+    expect(meta).toHaveTextContent(/사진 7장, 영상 1개/)
+    expect(meta).toHaveTextContent('댓글 5')
+    // 이야기 전부. 여러 아기면 마일스톤과 나이에 이름.
+    expect(preview.getByText('첫 이야기')).toBeInTheDocument()
+    expect(preview.getByText('둘째 이야기')).toBeInTheDocument()
+    expect(preview.getByText('하늘 혼자 걷기')).toBeInTheDocument()
+    expect(preview.getByText(/하늘 1살 9개월, 바다 2살 8개월/)).toBeVisible()
   })
 
   it('month_nav', async () => {
@@ -342,8 +427,13 @@ describe('CalendarPage', () => {
 
   it('baby_chip_filters', async () => {
     const { router, user, requests } = renderCalendar({ babies: [SKY, SEA] })
-    await screen.findByRole('heading', { name: '2026년 11월' })
-    await user.click(await screen.findByRole('button', { name: '바다' }))
+    const title = await screen.findByRole('heading', { name: '2026년 11월' })
+    const sea = await screen.findByRole('button', { name: '바다' })
+    // 날짜 화면과 같은 자리. 고르기 줄 바로 아래, 달 제목 위.
+    expect(
+      sea.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    await user.click(sea)
 
     await waitFor(() => {
       expect(router.state.location.search).toEqual({ baby: SEA.id })
@@ -364,15 +454,33 @@ describe('CalendarPage', () => {
     )
   })
 
+  // 지워진 아기 주소로 들어와도 전체로 돌아갈 수 있음. 일수 없음(날짜 화면과 같은 규칙).
+  it('deleted_baby_can_reset', async () => {
+    const { router, user } = renderCalendar({ path: '/calendar?baby=gone' })
+    const all = await screen.findByRole('button', { name: '전체' })
+    expect(all).toHaveAttribute('aria-pressed', 'false')
+    await screen.findByRole('button', { name: /^11월 12일, 사진/ })
+    expect(marks()).toEqual([])
+
+    await user.click(all)
+    await waitFor(() => {
+      expect(router.state.location.href).toBe('/calendar')
+    })
+    expect(screen.queryByRole('button', { name: '전체' })).toBeNull()
+    await waitFor(() => {
+      expect(marks()).not.toEqual([])
+    })
+  })
+
   it('month_total_line', async () => {
     const { user } = renderCalendar()
     expect(
-      await screen.findByText('사진 21 · 영상 1 · 기록한 날 3일'),
+      await screen.findByText('사진 21, 영상 1, 기록한 날 3일'),
     ).toBeInTheDocument()
 
     // 0 항목 생략.
     await user.click(screen.getByRole('button', { name: '이전 달' }))
-    expect(await screen.findByText('사진 2 · 기록한 날 1일')).toBeVisible()
+    expect(await screen.findByText('사진 2, 기록한 날 1일')).toBeVisible()
 
     // 기록 없는 달은 줄 없음.
     await user.click(screen.getByRole('button', { name: '이전 달' }))
@@ -425,14 +533,112 @@ describe('CalendarPage', () => {
     await within(dialog).findByRole('heading', { name: '2026년' })
     expect(within(dialog).getAllByRole('heading')).toHaveLength(2)
   })
-  // 대표 아기(하린) 기준. 10의 배수 칸만, 숫자만.
-  it('marks_every_ten_days', async () => {
-    renderCalendar({ babies: [SKY, HARIN], extra: primaryHarin })
+
+  // 칸 표시는 하나만. 마일스톤, 글(사진 없을 때), 10단위 일수 순서.
+  it('cell_mark_priority', async () => {
+    // 300일째 = 11월 12일.
+    const baby = babyFixture({ birth_date: '2026-01-17' })
+    const extra = (days: DaySummary[]) => ({
+      'GET /api/days': () => json(200, { items: days, next_cursor: null }),
+    })
+    const kinds = (el: HTMLElement) =>
+      within(el)
+        .queryAllByTestId(/-mark$/)
+        .map((m) => m.dataset.testid)
+    const story = storyFixture('s1', { entry_date: '2026-11-12' })
+    const milestone = milestoneFixture('m1', {
+      preset_key: 'walk_alone',
+      achieved_on: '2026-11-12',
+    })
+    const noPhoto = { photo_count: 0, preview: [] }
+
+    // 마일스톤 > 글 > 일수. 이름에는 모두 남음.
+    renderCalendar({
+      babies: [baby],
+      extra: extra([
+        dayFixture('2026-11-12', {
+          ...noPhoto,
+          stories: [story],
+          milestones: [milestone],
+        }),
+      ]),
+    })
+    const all = await screen.findByRole('button', {
+      name: '11월 12일, 생후 300일, 이야기 1개, 마일스톤 혼자 걷기',
+    })
+    expect(kinds(all)).toEqual(['milestone-mark'])
+    cleanup()
+
+    // 글만 있는 날 = 연필과 옅은 강조 바탕.
+    renderCalendar({
+      babies: [baby],
+      extra: extra([
+        dayFixture('2026-11-12', { ...noPhoto, stories: [story] }),
+      ]),
+    })
+    const text = await screen.findByRole('button', {
+      name: '11월 12일, 생후 300일, 이야기 1개',
+    })
+    expect(kinds(text)).toEqual(['story-mark'])
+    expect(text).toHaveClass('bg-accent-soft')
+    cleanup()
+
+    // 사진이 있으면 글 표시 없음. 일수.
+    renderCalendar({
+      babies: [baby],
+      extra: extra([dayFixture('2026-11-12', { stories: [story] })]),
+    })
+    const photo = await screen.findByRole('button', {
+      name: '11월 12일, 생후 300일, 사진 1장, 이야기 1개',
+    })
+    expect(kinds(photo)).toEqual(['day-mark'])
+    expect(photo).not.toHaveClass('bg-accent-soft')
+    cleanup()
+
+    // 기록 없는 날.
+    renderCalendar({ babies: [baby], extra: extra([]) })
+    const none = await screen.findByRole('button', {
+      name: '11월 12일, 생후 300일',
+    })
+    expect(kinds(none)).toEqual(['day-mark'])
+    expect(none).toHaveTextContent(/^12300일$/)
+    expect(none).not.toHaveClass('bg-accent-soft')
+    expect(kinds(cell('11월 11일, 생후 299일'))).toEqual([])
+  })
+
+  // 누구 일수인지 알 수 있을 때만. 아기가 하나거나 고른 아기가 있을 때.
+  it('day_marks_need_one_baby', async () => {
+    const { user } = renderCalendar({
+      babies: [SKY, HARIN],
+      extra: primaryHarin,
+    })
+    // 읽히는 이름에는 대표 아기 일수가 그대로.
+    await screen.findByRole('button', { name: '11월 15일, 생후 400일' })
+    expect(marks()).toEqual([])
+
+    await user.click(screen.getByRole('button', { name: '하린' }))
     await waitFor(() => {
       expect(marks()).toEqual([
-        ['11월 5일', '390'],
-        ['11월 15일', '400'],
-        ['11월 25일', '410'],
+        ['11월 5일', '390일'],
+        ['11월 15일', '400일'],
+        ['11월 25일', '410일'],
+      ])
+    })
+  })
+
+  it('day_mark_english', async () => {
+    renderCalendar({
+      babies: [HARIN],
+      extra: {
+        'GET /api/auth/me': () =>
+          json(200, { user: { ...userFixture('guardian'), locale: 'en' } }),
+      },
+    })
+    await waitFor(() => {
+      expect(marks()).toEqual([
+        ['November 5', '390d'],
+        ['November 15', '400d'],
+        ['November 25', '410d'],
       ])
     })
   })
@@ -448,7 +654,7 @@ describe('CalendarPage', () => {
   })
 
   it('future_mark_dimmed', async () => {
-    renderCalendar({ babies: [SKY, HARIN], extra: primaryHarin })
+    renderCalendar({ babies: [HARIN] })
     const future = await screen.findByRole('button', {
       name: '11월 15일, 생후 400일',
     })
@@ -457,27 +663,11 @@ describe('CalendarPage', () => {
     expect(mark).toHaveClass('text-muted-foreground')
     expect(mark).not.toHaveClass('text-accent-ink')
     expect(mark.className).not.toMatch(/opacity/)
+    // 12px, 700.
+    expect(mark).toHaveClass('text-[12px]', 'font-bold')
     expect(
       within(cell('11월 5일, 생후 390일')).getByTestId('day-mark'),
     ).toHaveClass('text-accent-ink')
-  })
-
-  // 글만 있는 날 점은 왼쪽 아래, 숫자는 오른쪽 아래(겹치지 않게).
-  it('story_dot_with_mark', async () => {
-    renderCalendar({ babies: [babyFixture({ birth_date: '2026-10-28' })] })
-    const c6 = await screen.findByRole('button', {
-      name: '11월 6일, 생후 10일, 이야기 1개',
-    })
-    expect(within(c6).getByTestId('day-mark')).toHaveTextContent('10')
-    // 12px, 700.
-    expect(within(c6).getByTestId('day-mark')).toHaveClass(
-      'right-1',
-      'text-[12px]',
-      'font-bold',
-    )
-    const dot = within(c6).getByTestId('story-dot')
-    expect(dot).toHaveClass('left-1.5')
-    expect(dot.className).not.toMatch(/left-1\/2|translate-x/)
   })
 
   // 칩으로 고른 아기가 대표 아기보다 우선.
@@ -490,9 +680,9 @@ describe('CalendarPage', () => {
     await user.click(screen.getByRole('button', { name: '하늘' }))
     await waitFor(() => {
       expect(marks()).toEqual([
-        ['11월 1일', '640'],
-        ['11월 11일', '650'],
-        ['11월 21일', '660'],
+        ['11월 1일', '640일'],
+        ['11월 11일', '650일'],
+        ['11월 21일', '660일'],
       ])
     })
     expect(cell('11월 13일, 생후 652일')).toBeInTheDocument()
@@ -506,7 +696,7 @@ describe('CalendarPage', () => {
     })
     await screen.findByRole('button', { name: '10월 15일, 생후 1일' })
     expect(cell('10월 14일')).toBeInTheDocument()
-    expect(marks()).toEqual([['10월 24일', '10']])
+    expect(marks()).toEqual([['10월 24일', '10일']])
     cleanup()
 
     // 출산 예정 아기는 표시 없음.

@@ -79,7 +79,9 @@ export function HomeHeader({ instanceName }: { instanceName?: string }) {
       {babies &&
         (babies.length >= 2 ||
           (baby && !babies.some((b) => b.id === baby))) && (
-          <BabyChips babies={babies} selected={baby} />
+          <div className="pb-2">
+            <BabyChips babies={babies} selected={baby} />
+          </div>
         )}
     </div>
   )

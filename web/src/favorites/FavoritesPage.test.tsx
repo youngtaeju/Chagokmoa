@@ -49,7 +49,7 @@ function renderFavorites(
 
 describe('FavoritesPage', () => {
   it('lists_favorites_grid', async () => {
-    const { requests, user, router } = renderFavorites((url) =>
+    const { requests } = renderFavorites((url) =>
       url.searchParams.get('cursor') === 'c1'
         ? { items: [assetSummaryFixture('c')], next_cursor: null }
         : {
@@ -58,10 +58,7 @@ describe('FavoritesPage', () => {
           },
     )
     expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: ko.albums.favorites,
-      }),
+      await screen.findByRole('heading', { level: 1, name: ko.gather.title }),
     ).toBeVisible()
     const main = within(await screen.findByRole('main'))
     expect(await main.findAllByRole('link', { name: /^사진,/ })).toHaveLength(2)
@@ -75,23 +72,19 @@ describe('FavoritesPage', () => {
       null,
       'c1',
     ])
-
-    await user.click(screen.getByRole('button', { name: ko.me.back }))
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/albums')
-    })
-    // 도착 라우트 로드/전환 종료까지 대기. 환경 해제 후 setState 방지.
-    expect(
-      await screen.findByRole('heading', { level: 1, name: ko.albums.title }),
-    ).toBeVisible()
-    await waitFor(() => {
-      expect(router.state.status).toBe('idle')
-    })
+    // 뒤로 버튼 없이 모아보기 줄로 이동.
+    expect(screen.queryByRole('button', { name: ko.me.back })).toBeNull()
   })
 
   it('empty_message', async () => {
     renderFavorites(() => ({ items: [], next_cursor: null }))
-    expect(await screen.findByText(ko.favorites.empty)).toBeVisible()
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: ko.favorites.empty,
+      }),
+    ).toBeVisible()
+    expect(screen.getByText(ko.favorites.emptyHint)).toBeVisible()
     expect(screen.queryByRole('link', { name: /^사진,/ })).toBeNull()
   })
 

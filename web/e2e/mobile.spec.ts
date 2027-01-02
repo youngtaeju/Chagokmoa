@@ -6,10 +6,15 @@ import {
   FILES,
   OWNER,
   expect,
+  expectClearOfActionBar,
+  expectGatherBarSticks,
   expectNoHorizontalOverflow,
   expectThumbnailsLoaded,
   firstBaby,
+  gatherBar,
   listAssets,
+  mockActionBars,
+  mockLongLists,
   resetRecords,
   resetStories,
   STORY_FILE,
@@ -17,7 +22,10 @@ import {
   tiles,
 } from './fixtures'
 import type { Page } from '@playwright/test'
-import type { Baby } from '@/api/types'
+import type { Baby, User } from '@/api/types'
+
+// 달력의 아기 고르기 줄을 띄우는 가짜 둘째.
+const TWIN = '00000000-0000-4000-8000-0000000000b2'
 
 type Point = { x: number; y: number }
 
@@ -99,7 +107,7 @@ test('screens_fit_width', async ({ ownerPage: page }) => {
 
   // desktop favorites_flow 가 담은 사진 2장.
   await page.goto('/albums/favorites')
-  await expect(page.getByRole('heading', { name: '즐겨찾기' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '모아보기' })).toBeVisible()
   await expect(tiles(page)).toHaveCount(2)
   await expectNoHorizontalOverflow(page)
 
@@ -178,6 +186,10 @@ test('day_strip_tap', async ({ ownerPage: page }) => {
 })
 
 test('browse_screens_fit_width', async ({ ownerPage: page }) => {
+  await page.goto('/dates')
+  await expect(tiles(page)).toHaveCount(3)
+  await expectNoHorizontalOverflow(page)
+
   // 사진이 있는 달(2024년 5월)의 달력. 칸 라벨이 사진 수를 포함.
   await page.goto('/calendar?month=2024-05')
   await expect(
@@ -187,7 +199,7 @@ test('browse_screens_fit_width', async ({ ownerPage: page }) => {
 
   await page.goto('/albums')
   await expect(
-    page.getByRole('heading', { level: 1, name: '앨범' }),
+    page.getByRole('heading', { level: 1, name: '모아보기' }),
   ).toBeVisible()
   await expectNoHorizontalOverflow(page)
 
@@ -225,6 +237,207 @@ test('browse_screens_fit_width', async ({ ownerPage: page }) => {
     const del = await page.request.delete(`/api/albums/${id}`, { headers })
     expect(del.status()).toBeLessThan(300)
   }
+})
+
+test.describe('긴 목록', () => {
+  // 목록 가로채기는 서비스 워커가 없어야 동작.
+  test.use({ serviceWorkers: 'block' })
+
+  test('gather_bar_sticks', async ({ ownerPage: page }) => {
+    await mockLongLists(page)
+    await expectGatherBarSticks(page)
+
+    // 좁은 화면에서 영상으로 바로 들어와도 고른 칩이 보임.
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/albums/videos')
+    await expect(
+      gatherBar(page).getByRole('link', { name: '영상' }),
+    ).toBeInViewport({ ratio: 1 })
+  })
+
+  // 모아보기 → 사진 → 닫기. 같은 스크롤 위치.
+  test('dates_flow', async ({ ownerPage: page }) => {
+    await mockLongLists(page)
+    await page.goto('/')
+    await page
+      .getByTestId('tab-bar')
+      .getByRole('link', { name: '모아보기' })
+      .click()
+    await expect(page).toHaveURL(/\/dates$/)
+    // 실제 사진은 복제 뒤, 맨 아래.
+    await expect(tiles(page)).toHaveCount(123)
+    const photo = tiles(page).last()
+    await photo.scrollIntoViewIfNeeded()
+    const before = await page.evaluate(() => window.scrollY)
+    expect(before).toBeGreaterThan(1000)
+    await photo.click()
+    await expect(page).toHaveURL(/\/photos\/[0-9a-f-]+$/)
+    await expect(page.getByRole('button', { name: '닫기' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(/\/dates$/)
+    await expect(photo).toBeInViewport()
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before)
+  })
+
+  // 앨범과 제외한 사진의 고르기 줄. 알약과 토스트는 줄 위, 고르기가 끝나면 원래 자리.
+  test('select_bar_stays_clear', async ({ ownerPage: page }) => {
+    const created = await page.request.post('/api/albums', {
+      headers: { 'X-Requested-With': 'Chagokmoa' },
+      data: { name: '고르기 줄' },
+    })
+    expect(created.status(), await created.text()).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+    try {
+      await mockActionBars(page)
+      const pill = page.getByRole('button', { name: '이어서 올릴 사진 1개' })
+      for (const [path, action] of [
+        [`/albums/${id}`, '앨범에서 빼기 (1)'],
+        ['/settings/frames/excluded', '액자에 다시 보이기 (1)'],
+      ] as const) {
+        await page.goto(path)
+        await expect(pill).toBeVisible()
+        const before = (await pill.boundingBox())?.y
+        await page.getByRole('button', { name: '고르기', exact: true }).click()
+        await page
+          .getByRole('main')
+          .getByRole('button', { name: /^사진,/ })
+          .first()
+          .click()
+        await expectClearOfActionBar(
+          page,
+          page.getByRole('button', { name: action }),
+        )
+        await page.getByRole('button', { name: '취소' }).click()
+        expect((await pill.boundingBox())?.y, path).toBe(before)
+      }
+
+      // 가장 좁은 영어 화면에서 100장 이상 골라도 줄과 글자가 화면 안.
+      await page.route('**/api/auth/me', async (route) => {
+        const res = await route.fetch()
+        const body = (await res.json()) as { user: User }
+        await route.fulfill({
+          response: res,
+          json: { user: { ...body.user, locale: 'en' } },
+        })
+      })
+      await page.setViewportSize({ width: 320, height: 640 })
+      for (const [path, name] of [
+        [`/albums/${id}`, 'Remove from album (120)'],
+        ['/settings/frames/excluded', 'Show on frames again (120)'],
+      ] as const) {
+        await page.goto(path)
+        await page.getByRole('button', { name: 'Select', exact: true }).click()
+        await page
+          .getByRole('main')
+          .getByRole('button', { name: /^Photo,/ })
+          .evaluateAll((els) => {
+            for (const e of els) if (e instanceof HTMLElement) e.click()
+          })
+        const button = page.getByRole('button', { name })
+        await expectNoHorizontalOverflow(page)
+        await expect(button).toBeInViewport({ ratio: 1 })
+        expect(
+          await button.evaluate((e) => ({
+            fits:
+              e.scrollWidth <= e.clientWidth &&
+              e.scrollHeight <= e.clientHeight,
+            height: e.getBoundingClientRect().height,
+          })),
+        ).toEqual({ fits: true, height: 44 })
+      }
+    } finally {
+      const del = await page.request.delete(`/api/albums/${id}`, {
+        headers: { 'X-Requested-With': 'Chagokmoa' },
+      })
+      expect(del.status()).toBeLessThan(300)
+    }
+  })
+
+  // 이야기 상세의 반응 줄. 좋아요가 실패해도 버튼을 가리지 않음.
+  test('reaction_bar_stays_clear', async ({ ownerPage: page }) => {
+    const [photo] = await listAssets(page)
+    if (!photo) throw new Error('사진 없음')
+    const baby = await firstBaby(page)
+    const story = await createStory(page, {
+      entry_date: photo.local_date,
+      body: '모래를 만졌다\n'.repeat(60),
+      baby_ids: [baby.id],
+      asset_ids: [],
+    })
+    try {
+      await mockActionBars(page)
+      await page.goto(`/stories/${story.id}`)
+      await expectClearOfActionBar(
+        page,
+        page.getByRole('button', { name: '좋아요', exact: true }),
+      )
+    } finally {
+      await resetStories(page)
+    }
+  })
+
+  // 내린 채 날을 고르면 그 자리. 같은 곳을 한 번 더 누르면 그날 화면, 뒤로 오면 다시 그 자리.
+  test('calendar_keeps_scroll', async ({ ownerPage: page }) => {
+    await page.route(/\/api\/babies$/, async (route) => {
+      const res = await route.fetch()
+      const babies = (await res.json()) as Baby[]
+      await route.fulfill({
+        response: res,
+        json: babies.flatMap((b) => [b, { ...b, id: TWIN, name: '둘째' }]),
+      })
+    })
+    // 둘째의 기록은 첫째와 같게.
+    await page.route(/\/api\/days\?.*baby_id=/, async (route) => {
+      const url = new URL(route.request().url())
+      url.searchParams.delete('baby_id')
+      await route.fulfill({ response: await route.fetch({ url: url.href }) })
+    })
+    await page.setViewportSize({ width: 393, height: 500 })
+    await page.goto('/calendar?month=2024-05&date=2024-05-02')
+    await expect(page.getByText('이 날은 기록이 없어요')).toBeVisible()
+    const scrollY = () => page.evaluate(() => window.scrollY)
+    const scrollTo = async (y: number) => {
+      await page.evaluate((top) => {
+        window.scrollTo(0, top)
+      }, y)
+      await expect.poll(scrollY).toBe(y)
+    }
+
+    await scrollTo(100)
+    const box = await page
+      .getByRole('button', { name: /^5월 1일,/ })
+      .boundingBox()
+    if (!box) throw new Error('칸 위치 없음')
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(page).toHaveURL(/date=2024-05-01/)
+    await expect(page.getByRole('article', { name: '5월 1일' })).toBeVisible()
+    expect(await scrollY()).toBe(100)
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(page).toHaveURL(/\/days\/2024-05-01/)
+    await expect(tiles(page)).toHaveCount(2)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/calendar\?.*date=2024-05-01/)
+    await expect.poll(scrollY).toBe(100)
+
+    // 아기 바꾸기, 달 이동.
+    await scrollTo(20)
+    await page.getByRole('button', { name: '둘째', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`baby=${TWIN}`))
+    await expect(page.getByRole('article', { name: '5월 1일' })).toBeVisible()
+    expect(await scrollY()).toBe(20)
+    await page.getByRole('button', { name: '이전 달' }).click()
+    await expect(page).toHaveURL(/month=2024-04/)
+    await expect(
+      page.getByRole('button', { name: '2024년 4월', exact: true }),
+    ).toBeVisible()
+    expect(await scrollY()).toBe(20)
+
+    // 고르기 줄로 다른 화면에 가면 맨 위부터.
+    await gatherBar(page).getByRole('link', { name: '날짜' }).click()
+    await expect(page).toHaveURL(/\/dates/)
+    await expect.poll(scrollY).toBe(0)
+  })
 })
 
 // 비로그인 화면. ownerPage 와 별개의 새 컨텍스트(쿠키 없음).
@@ -265,7 +478,7 @@ test('auth_screens_fit_width', async ({ page, request }) => {
   await expectNoHorizontalOverflow(page)
 })
 
-// 가족 초대로 가입한 새 컨텍스트. 하단 탭은 다른 역할과 같고 떠 있는 (+) 없음.
+// 가족 초대로 가입한 새 컨텍스트. 하단 탭은 다른 역할과 같고 올리기 없음.
 test('family_tab_bar_fits_width', async ({ page, request }) => {
   await page.goto(await createInvitePath(request))
   await page.getByLabel('표시 이름').fill('삼촌')
@@ -281,12 +494,13 @@ test('family_tab_bar_fits_width', async ({ page, request }) => {
   const tabs = page.getByTestId('tab-bar')
   await expect(tabs.getByRole('link')).toHaveText([
     '홈',
-    '달력',
+    '모아보기',
     '아기',
-    '앨범',
     '설정',
   ])
-  await expect(page.getByRole('button', { name: '추가하기' })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: '올리기', exact: true }),
+  ).toHaveCount(0)
   await expectThumbnailsLoaded(page, 2)
   await expectNoHorizontalOverflow(page)
   // 고정 위치라 문서 넘침에 안 잡힘. 탭 줄 자체 검사.
@@ -368,16 +582,16 @@ test('viewer_nav_buttons_visible', async ({ ownerPage: page }) => {
 test('upload_sheet_and_pill', async ({ ownerPage: page }) => {
   await page.goto('/')
   await expect(tiles(page)).toHaveCount(2)
-  // 떠 있는 (+) → 추가 시트 → 선택창 → 아래 확인 시트. 이미 올린 사진이라 "이미 있어요"로 끝남.
+  // 아래 메뉴 올리기 → 올리기 시트 → 선택창 → 아래 확인 시트. 이미 올린 사진이라 "이미 있어요"로 끝남.
   await page
-    .getByTestId('add-fab')
-    .getByRole('button', { name: '추가하기' })
+    .getByTestId('tab-bar')
+    .getByRole('button', { name: '올리기' })
     .click()
-  const add = page.getByRole('dialog', { name: '무엇을 남길까요?' })
+  const add = page.getByRole('dialog', { name: '무엇을 올릴까요?' })
   await expect(add).toBeVisible()
   await expectNoHorizontalOverflow(page)
   const chooser = page.waitForEvent('filechooser')
-  await add.getByRole('button', { name: '사진·영상 올리기' }).click()
+  await add.getByRole('button', { name: '사진, 영상 고르기' }).click()
   await (await chooser).setFiles(FILES.jpg)
   const confirm = page.getByRole('dialog', { name: '사진 1장 올리기' })
   await expect(confirm).toBeVisible()
@@ -394,38 +608,42 @@ test('upload_sheet_and_pill', async ({ ownerPage: page }) => {
   await expect(pill).toBeHidden({ timeout: 10_000 })
 })
 
-// 떠 있는 (+) 는 탭 바 위, 본문 마지막 줄을 가리지 않음. 알약은 버튼 왼쪽.
-test('fab_and_pill_fit', async ({ ownerPage: page }) => {
+// 올리기는 메뉴가 있는 모든 화면에. 맨 아래로 내려도 본문 끝과 알약이 메뉴 위.
+test('upload_button_and_pill_fit', async ({ ownerPage: page }) => {
   const baby = await firstBaby(page)
-  const fab = page.getByTestId('add-fab')
   const bar = page.getByTestId('tab-bar')
-  for (const path of ['/', '/calendar', '/albums', `/babies/${baby.id}`]) {
-    await page.goto(path)
-    await expect(fab.getByRole('button', { name: '추가하기' })).toBeVisible()
-    await expectNoHorizontalOverflow(page)
-    const fabBox = await fab.boundingBox()
-    const barBox = await bar.boundingBox()
-    const viewport = page.viewportSize()
-    if (!fabBox || !barBox || !viewport)
-      throw new Error('버튼, 탭 바 위치 없음')
-    expect(fabBox.y + fabBox.height, path).toBeLessThanOrEqual(barBox.y)
-    expect(fabBox.x + fabBox.width, path).toBeLessThanOrEqual(viewport.width)
-    // 맨 아래로 스크롤해도 본문 내용 끝이 버튼 위.
-    const contentBottom = await page.getByRole('main').evaluate((m) => {
+  const upload = bar.getByRole('button', { name: '올리기' })
+  // 맨 아래로 내렸을 때 본문 내용의 끝.
+  const contentBottom = () =>
+    page.getByRole('main').evaluate((m) => {
       window.scrollTo(0, document.documentElement.scrollHeight)
       const pad = parseFloat(getComputedStyle(m).paddingBottom)
       return m.getBoundingClientRect().bottom - pad
     })
-    expect(contentBottom, path).toBeLessThanOrEqual(fabBox.y)
-  }
   for (const path of [
+    '/',
+    '/dates',
+    '/calendar',
+    '/albums',
+    `/babies/${baby.id}`,
     '/settings',
     '/albums/favorites',
     `/babies/${baby.id}/growth`,
   ]) {
     await page.goto(path)
-    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
-    await expect(fab).toHaveCount(0)
+    await expect(upload).toBeInViewport({ ratio: 1 })
+    await expectNoHorizontalOverflow(page)
+    // 고정 위치라 문서 넘침에 안 잡힘. 메뉴 줄과 칸 자체 검사.
+    const fits = await bar
+      .locator('ul, a, button')
+      .evaluateAll((els) => els.every((e) => e.scrollWidth <= e.clientWidth))
+    expect(fits, path).toBe(true)
+    const uploadBox = await upload.boundingBox()
+    const barBox = await bar.boundingBox()
+    if (!uploadBox || !barBox) throw new Error('버튼, 메뉴 위치 없음')
+    expect(uploadBox.width, path).toBeGreaterThanOrEqual(44)
+    expect(uploadBox.height, path).toBeGreaterThanOrEqual(44)
+    expect(await contentBottom(), path).toBeLessThanOrEqual(barBox.y)
   }
 
   // 새로고침 전 남은 업로드(이어 올리기 대기) 알약. 끝나면 지움.
@@ -449,12 +667,17 @@ test('fab_and_pill_fit', async ({ ownerPage: page }) => {
     const pill = page.getByRole('button', { name: '이어서 올릴 사진 1개' })
     await expect(pill).toBeVisible()
     await expectNoHorizontalOverflow(page)
+    const bottom = await contentBottom()
     const pillBox = await pill.boundingBox()
-    const fabBox = await fab.boundingBox()
     const barBox = await bar.boundingBox()
-    if (!pillBox || !fabBox || !barBox) throw new Error('알약, 버튼 위치 없음')
-    expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(fabBox.x)
+    const viewport = page.viewportSize()
+    if (!pillBox || !barBox || !viewport)
+      throw new Error('알약, 메뉴 위치 없음')
+    expect(pillBox.x).toBeGreaterThanOrEqual(0)
+    expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(viewport.width)
     expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(barBox.y)
+    // 알약도 본문 끝을 가리지 않음.
+    expect(bottom).toBeLessThanOrEqual(pillBox.y)
   } finally {
     await page.evaluate(() => {
       localStorage.removeItem('cgm.upload.pending')
@@ -539,8 +762,17 @@ test('story_screens_fit_width', async ({ ownerPage: page }) => {
     await expect(more).toBeVisible()
     await expectNoHorizontalOverflow(page)
     await more.click()
-    await expect(card.getByRole('button', { name: '접기' })).toBeFocused()
+    const less = card.getByRole('button', { name: '접기' })
+    await expect(less).toBeFocused()
     await expectNoHorizontalOverflow(page)
+    // 붙은 머리글 자리로 올라간 버튼이 머리글을 덮지 않음.
+    const covering = await less.evaluate((el) => {
+      window.scrollBy(0, el.getBoundingClientRect().top - 4)
+      const { left, top, height } = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(left + 8, top + height / 2)
+      return { top: Math.round(top), covers: el.contains(hit) }
+    })
+    expect(covering).toEqual({ top: 4, covers: false })
 
     // 이야기 상세.
     await card.getByRole('link', { name: / 이야기: / }).click()
@@ -591,15 +823,15 @@ test('story_screens_fit_width', async ({ ownerPage: page }) => {
     await expect(page.getByRole('link', { name: / 이야기: / })).toBeVisible()
     await expectNoHorizontalOverflow(page)
 
-    // 떠 있는 (+) → 이야기 쓰기.
+    // 아래 메뉴 올리기 → 이야기.
     await page.goto('/')
     await page
-      .getByTestId('add-fab')
-      .getByRole('button', { name: '추가하기' })
+      .getByTestId('tab-bar')
+      .getByRole('button', { name: '올리기' })
       .click()
     await page
-      .getByRole('dialog', { name: '무엇을 남길까요?' })
-      .getByRole('button', { name: '이야기 쓰기' })
+      .getByRole('dialog', { name: '무엇을 올릴까요?' })
+      .getByRole('button', { name: '이야기' })
       .click()
     await expect(page).toHaveURL(/\/stories\/new$/)
     await expect(page.getByRole('textbox', { name: '이야기' })).toBeVisible()

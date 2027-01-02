@@ -111,7 +111,11 @@ async function editor(title = ko.stories.newTitle) {
   return {
     body: () => screen.getByRole('textbox', { name: ko.stories.body }),
     date: () => screen.getByLabelText<HTMLInputElement>(ko.stories.date),
-    submit: () => screen.getByRole('button', { name: ko.stories.post }),
+    // 사이드바의 올리기와 같은 이름. 본문 안에서만.
+    submit: () =>
+      within(screen.getByRole('main')).getByRole('button', {
+        name: ko.stories.post,
+      }),
   }
 }
 
@@ -219,7 +223,7 @@ describe('StoryEditor', () => {
     })
     expect(posts[0]).toMatchObject({ entry_date: TODAY, baby_ids: [SKY.id] })
 
-    // (+) 대신 그날 화면에서 오면 ?date= 가 기본값.
+    // 올리기 대신 그날 화면에서 오면 ?date= 가 기본값.
     cleanup()
     setup('/stories/new?date=2024-05-10')
     const other = await editor()

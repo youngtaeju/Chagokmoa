@@ -5,9 +5,11 @@ import { initI18n } from '@/i18n'
 import ko from '@/locales/ko.json'
 import { json, mockFetch } from '@/test/fetch'
 import {
+  albumFixture,
   apiError,
   babyFixture,
   emptyFeedRoutes,
+  milestoneFixture,
   settingsFixture,
   userFixture,
 } from '@/test/fixtures'
@@ -37,8 +39,13 @@ function renderShell(role: Role, path = '/', babies: Baby[] = [SKY]) {
     'GET /api/days/2024-05-01': () => apiError(404, 'day.notFound'),
     'GET /api/assets': () => json(200, { items: [], next_cursor: null }),
     'GET /api/stories/x': () => apiError(404, 'story.notFound'),
+    'GET /api/milestones/x': () => json(200, milestoneFixture('x')),
+    'GET /api/notifications': () => json(200, { items: [], next_cursor: null }),
     'GET /api/favorites': () => json(200, { items: [], next_cursor: null }),
     'GET /api/albums': () => json(200, []),
+    'GET /api/albums/x': () => json(200, albumFixture('x')),
+    'GET /api/albums/x/assets': () =>
+      json(200, { items: [], next_cursor: null }),
     [`GET /api/babies/${SKY.id}/stats`]: () =>
       json(200, {
         photo_count: 0,
@@ -66,7 +73,7 @@ function cellNames(tabs: Awaited<ReturnType<typeof tabBar>>): string[] {
 }
 
 describe('TabBar', () => {
-  // 역할 무관 다섯 탭. (+) 는 탭 바 밖(떠 있는 버튼).
+  // 링크는 역할 무관 넷. 보호자 이상은 끝에 올리기.
   it.each(['owner', 'guardian', 'family'] as const)(
     'tabs_same_for_all_roles %s',
     async (role) => {
@@ -74,23 +81,58 @@ describe('TabBar', () => {
       const tabs = await tabBar()
       expect(cellNames(tabs)).toEqual([
         ko.nav.home,
-        ko.nav.calendar,
+        ko.nav.gather,
         ko.nav.babies,
-        ko.nav.albums,
         ko.nav.me,
+        ...(role === 'family' ? [] : [ko.addSheet.open]),
       ])
       expect(
-        [
-          ko.nav.home,
-          ko.nav.calendar,
-          ko.nav.babies,
-          ko.nav.albums,
-          ko.nav.me,
-        ].map((name) => tabs.getByRole('link', { name }).getAttribute('href')),
-      ).toEqual(['/', '/calendar', '/babies', '/albums', '/settings'])
-      expect(tabs.queryByRole('button')).toBeNull()
+        [ko.nav.home, ko.nav.gather, ko.nav.babies, ko.nav.me].map((name) =>
+          tabs.getByRole('link', { name }).getAttribute('href'),
+        ),
+      ).toEqual(['/', '/dates', '/babies', '/settings'])
     },
   )
+
+  // 보호자 이상은 메뉴가 있는 모든 화면에 하나, 가족은 없음.
+  it.each(
+    (['owner', 'guardian', 'family'] as const).flatMap((role) =>
+      [
+        '/',
+        '/dates',
+        '/calendar',
+        '/albums',
+        '/albums/x',
+        '/albums/favorites',
+        '/albums/videos',
+        `/babies/${SKY.id}`,
+        `/babies/${SKY.id}/growth`,
+        '/days/2024-05-01',
+        '/stories/x',
+        '/milestones/x',
+        '/notifications',
+        '/settings',
+        '/settings/appearance',
+        '/settings/devices',
+        '/family',
+      ].map((path) => [role, path] as const),
+    ),
+  )('upload_button_by_role %s %s', async (role, path) => {
+    const { router } = renderShell(role, path)
+    const tabs = await tabBar()
+    await waitFor(() => {
+      expect(router.state.status).toBe('idle')
+    })
+    // 다른 주소로 넘어가지 않은 상태에서 판정.
+    expect(router.state.location.pathname).toBe(path)
+    if (role === 'family') {
+      expect(tabs.queryByRole('button')).toBeNull()
+      return
+    }
+    const button = tabs.getByRole('button')
+    expect(button).toHaveAccessibleName(ko.addSheet.open)
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog')
+  })
 
   it.each([
     ['owner', `/babies/${SKY.id}`, ko.nav.babies],
@@ -141,9 +183,11 @@ describe('TabBar', () => {
   it.each([
     ['/', ko.nav.home],
     ['/?baby=x', ko.nav.home],
-    ['/calendar', ko.nav.calendar],
-    ['/albums', ko.nav.albums],
-    ['/albums/favorites', ko.nav.albums],
+    ['/dates', ko.nav.gather],
+    ['/calendar', ko.nav.gather],
+    ['/albums', ko.nav.gather],
+    ['/albums/favorites', ko.nav.gather],
+    ['/albums/x', ko.nav.gather],
     ['/settings', ko.nav.me],
     ['/settings/devices', ko.nav.me],
     [`/babies/${SKY.id}`, ko.nav.babies],
