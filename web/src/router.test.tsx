@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { initI18n } from '@/i18n'
@@ -87,10 +87,8 @@ describe('router', () => {
       await screen.findByRole('heading', { level: 1, name: ko.gather.title }),
     ).toBeInTheDocument()
     expect(
-      within(
-        screen.getByRole('navigation', { name: ko.gather.views }),
-      ).getByRole('link', { name }),
-    ).toHaveAttribute('aria-current', 'page')
+      screen.getByRole('button', { name: `${ko.gather.views}, ${name}` }),
+    ).toBeInTheDocument()
     expect(router.state.location.href).toBe(to)
     expect(router.history.length).toBe(1)
     if (name === '달력') {

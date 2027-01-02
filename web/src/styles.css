@@ -41,7 +41,7 @@
   --ring: var(--accent-ink);
   /* lg 12px(버튼, 입력), xl 16px(사진 카드), 2xl 20px(면 카드), 3xl 28px(시트 위). */
   --radius: 12px;
-  /* 모아보기 고르기 줄 높이. 칩 44px + 위아래 8px + 아래 선 1px. */
+  /* 모아보기 제목 줄 높이. 버튼 44px + 위아래 8px + 아래 선 1px. */
   --gather-bar: 61px;
   /* 1024px 미만 아래 메뉴 높이. 메뉴가 없으면(이야기 쓰기, 1024px 이상) 안전 영역만. */
   --tab-bar: env(safe-area-inset-bottom, 0px);
