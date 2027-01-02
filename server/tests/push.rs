@@ -446,7 +446,7 @@ async fn sends_encrypted_payload(pool: PgPool) {
         device.open(r),
         serde_json::json!({
             "title": "우리집",
-            "body": "엄마님이 이야기를 남겼어요: \"오늘 처음 웃었어\"",
+            "body": "엄마가 이야기를 남겼어요: \"오늘 처음 웃었어\"",
             "url": format!("/stories/{story}"),
         })
     );
@@ -576,10 +576,10 @@ async fn upload_delta_only(pool: PgPool) {
     let got = fake.received();
     assert_eq!(got.len(), 2);
     let first = device.open(&got[0]);
-    assert_eq!(first["body"], "엄마님이 사진 12장을 올렸어요");
+    assert_eq!(first["body"], "엄마가 사진 12장을 올렸어요");
     assert_eq!(first["url"], "/days/2024-06-01");
     let second = device.open(&got[1]);
-    assert_eq!(second["body"], "엄마님이 사진 3장을 올렸어요");
+    assert_eq!(second["body"], "엄마가 사진 3장을 올렸어요");
     assert_eq!(second["url"], "/days/2024-06-01");
     assert_eq!(counts(&pool, note).await, (15, 15));
 }
@@ -599,12 +599,9 @@ async fn upload_during_send_pushes_rest_later(pool: PgPool) {
     send::run(&h.state, note).await.unwrap();
     let got = fake.received();
     assert_eq!(got.len(), 2);
-    assert_eq!(
-        device.open(&got[0])["body"],
-        "엄마님이 사진 12장을 올렸어요"
-    );
+    assert_eq!(device.open(&got[0])["body"], "엄마가 사진 12장을 올렸어요");
     let later = device.open(&got[1]);
-    assert_eq!(later["body"], "엄마님이 사진을 올렸어요");
+    assert_eq!(later["body"], "엄마가 사진을 올렸어요");
     assert_eq!(later["url"], format!("/photos/{asset}"));
     assert_eq!(counts(&pool, note).await, (13, 13));
 }

@@ -17,7 +17,7 @@ export interface NavItem {
   // 선택 = 채움, 나머지 = 외곽선.
   icon: Icon
   activeIcon: Icon
-  // 선택 기준 주소. 홈은 정확히 일치, 나머지는 하위 주소 포함.
+  // 선택 기준 주소. 하위 주소 포함.
   paths: readonly string[]
 }
 
@@ -30,7 +30,7 @@ export function useNavItems(): NavItem[] {
       label: t('nav.home'),
       icon: IconHome,
       activeIcon: IconHomeFill,
-      paths: [],
+      paths: ['/', '/days', '/notifications', '/stories'],
     },
     {
       to: '/dates',
@@ -44,7 +44,7 @@ export function useNavItems(): NavItem[] {
       label: t('nav.babies'),
       icon: IconBaby,
       activeIcon: IconBabyFill,
-      paths: ['/babies'],
+      paths: ['/babies', '/milestones'],
     },
     {
       to: '/settings',
@@ -58,6 +58,5 @@ export function useNavItems(): NavItem[] {
 }
 
 export function isNavActive(item: NavItem, pathname: string): boolean {
-  if (item.to === '/') return pathname === '/'
   return item.paths.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 }

@@ -1,10 +1,13 @@
+import { onlineManager } from '@tanstack/react-query'
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Asset, AssetSummary, Baby, Role } from '@/api/types'
@@ -26,6 +29,7 @@ import {
   userFixture,
 } from '@/test/fixtures'
 import { renderApp } from '@/test/router'
+import { assetKey } from '@/timeline/useTimeline'
 
 beforeEach(() => {
   initI18n('ko')
@@ -89,9 +93,15 @@ function renderViewer(opts: {
   return renderApp(opts.path)
 }
 
+// 상세 도착. 반응 버튼은 상세가 있어야 나옴.
+function detailLoaded() {
+  return screen.findByRole('button', { name: LIKE })
+}
+
+const LIKE = /^좋아요/
+
 async function openInfo() {
-  const button = await screen.findByRole('button', { name: ko.viewer.info })
-  fireEvent.click(button)
+  await clickMenu(userEvent.setup(), ko.viewer.info)
   return screen.findByRole('dialog', { name: ko.viewer.info })
 }
 
@@ -120,7 +130,7 @@ describe('ViewerPage', () => {
         document.querySelector('img[src="/api/assets/a/preview.webp"]'),
       ).not.toBeNull()
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     expect(document.querySelector('source[type="image/avif"]')).toBeNull()
     cleanup()
 
@@ -236,7 +246,8 @@ describe('ViewerPage', () => {
       },
     })
 
-    await screen.findByRole('button', { name: ko.viewer.info })
+    // 목록에 없는 사진이라 제목은 상세에서 옴. 휴지통 사진은 반응 버튼 없음.
+    await screen.findByText(/^2024년 5월/)
     await new Promise((r) => setTimeout(r, 50))
     expect(cursors).toEqual([null])
   })
@@ -271,25 +282,20 @@ describe('ViewerPage', () => {
       ids: ['a'],
       role: 'family',
     })
-    const download = await screen.findByRole('link', {
-      name: ko.viewer.download,
-    })
-    expect(download).toHaveAttribute('href', '/api/assets/a/original')
-    // 파일 이름은 상세 도착 후.
-    await waitFor(() => {
-      expect(download).toHaveAttribute('download', 'IMG_0001.JPG')
-    })
-    expect(
-      screen.queryByRole('button', { name: ko.viewer.trashShort }),
-    ).toBeNull()
+    await detailLoaded()
+    // 아래 막대는 좋아요, 댓글뿐.
+    expect(screen.queryByRole('link')).toBeNull()
 
-    // 더 보기 메뉴는 원본 내려받기만.
     await user.click(screen.getByRole('button', { name: ko.viewer.more }))
     const menu = await screen.findByRole('menu')
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(1)
+    const download = within(menu).getByRole('menuitem', {
+      name: ko.viewer.downloadOriginal,
+    })
+    expect(download).toHaveAttribute('href', '/api/assets/a/original')
+    expect(download).toHaveAttribute('download', 'IMG_0001.JPG')
     expect(
-      within(menu).getByRole('menuitem', { name: ko.viewer.downloadOriginal }),
-    ).toHaveAttribute('href', '/api/assets/a/original')
+      within(menu).queryByRole('menuitem', { name: ko.viewer.trash }),
+    ).toBeNull()
     await user.keyboard('{Escape}')
 
     const info = await openInfo()
@@ -347,9 +353,7 @@ describe('ViewerPage', () => {
         },
       },
     })
-    await user.click(
-      await screen.findByRole('button', { name: ko.viewer.trashShort }),
-    )
+    await clickMenuWhenReady(user, ko.viewer.trash)
     const confirm = await screen.findByRole('dialog', {
       name: ko.viewer.trashTitle,
     })
@@ -576,7 +580,7 @@ describe('ViewerPage', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/photos/b')
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     scrollTo.mockClear()
 
     await user.keyboard('{Escape}')
@@ -719,7 +723,7 @@ describe('ViewerPage', () => {
 
   it('escape_closes_to_timeline_on_direct_entry', async () => {
     const { router, user } = renderViewer({ path: '/photos/b?baby=x' })
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
 
     await user.keyboard('{Escape}')
 
@@ -732,7 +736,7 @@ describe('ViewerPage', () => {
   it('swipe_disabled_when_zoomed', async () => {
     const { router } = renderViewer({ path: '/photos/b' })
     const stage = await screen.findByRole('main')
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
 
     doubleTap(stage)
     expect(
@@ -768,7 +772,7 @@ describe('ViewerPage', () => {
       },
     })
     const stage = await screen.findByRole('main')
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
 
     doubleTap(stage)
     await screen.findByRole('button', { name: ko.viewer.zoomOut })
@@ -791,7 +795,7 @@ describe('ViewerPage', () => {
     renderViewer({ path: '/photos/b' })
     const stage = await screen.findByRole('main')
     const close = await screen.findByRole('button', { name: ko.common.close })
-    const info = screen.getByRole('button', { name: ko.viewer.info })
+    const like = await detailLoaded()
     expect(close.closest('[inert]')).toBeNull()
 
     fireEvent.pointerDown(stage, at(200, 300))
@@ -801,7 +805,7 @@ describe('ViewerPage', () => {
     await waitFor(() => {
       expect(close.closest('[inert]')).not.toBeNull()
     })
-    expect(info.closest('[inert]')).not.toBeNull()
+    expect(like.closest('[inert]')).not.toBeNull()
 
     fireEvent.pointerDown(stage, at(200, 300))
     fireEvent.pointerUp(stage, at(200, 300))
@@ -854,7 +858,7 @@ describe('ViewerPage', () => {
 
   it('menu_edit_taken_at_opens_editor', async () => {
     const { user } = renderViewer({ path: '/photos/a', ids: ['a'] })
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     await user.click(screen.getByRole('button', { name: ko.viewer.more }))
     const menu = await screen.findByRole('menu')
     expect(
@@ -876,7 +880,7 @@ describe('ViewerPage', () => {
       ids: ['a', 'b'],
       extra: { 'DELETE /api/assets/a': () => json(204, null) },
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     await user.click(screen.getByRole('button', { name: ko.viewer.more }))
     await user.click(
       within(await screen.findByRole('menu')).getByRole('menuitem', {
@@ -905,9 +909,7 @@ describe('ViewerPage', () => {
         }) as unknown as MediaQueryList,
     )
     const { router, user } = renderViewer({ path: '/photos/a', ids: ['a'] })
-    await user.click(
-      await screen.findByRole('button', { name: ko.viewer.info }),
-    )
+    await clickMenuWhenReady(user, ko.viewer.info)
     const panel = await screen.findByRole('complementary')
     await user.click(
       within(panel).getByRole('button', { name: ko.viewer.editCaption }),
@@ -944,10 +946,10 @@ describe('ViewerPage', () => {
         }) as unknown as MediaQueryList,
     )
     const { user } = renderViewer({ path: '/photos/a', ids: ['a'] })
-    const button = await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     expect(screen.queryByRole('complementary')).toBeNull()
 
-    await user.click(button)
+    await clickMenu(user, ko.viewer.info)
     const panel = await screen.findByRole('complementary', {
       name: ko.viewer.info,
     })
@@ -956,10 +958,14 @@ describe('ViewerPage', () => {
       within(panel).getByRole('button', { name: ko.viewer.editCaption }),
     ).toBeInTheDocument()
 
+    // 열려 있으면 메뉴 항목이 닫기.
+    await clickMenu(user, ko.viewer.closeInfo)
+    expect(screen.queryByRole('complementary')).toBeNull()
+    await clickMenu(user, ko.viewer.info)
+    await screen.findByRole('complementary', { name: ko.viewer.info })
+
     // 모달 아님. 패널 열린 채 넘기기 가능.
-    await user.click(
-      within(panel).getByRole('button', { name: ko.viewer.closeInfo }),
-    )
+    await user.click(screen.getByRole('button', { name: ko.viewer.closeInfo }))
     expect(screen.queryByRole('complementary')).toBeNull()
   })
 
@@ -993,9 +999,7 @@ describe('ViewerPage', () => {
       within(section).getByText(/2024년 5월 11일 토요일/),
     ).toBeInTheDocument()
     // 해상도·크기·형식.
-    expect(
-      within(info).getByText('4032 × 3024 · 1MB · JPG'),
-    ).toBeInTheDocument()
+    expect(within(info).getByText('4032 × 3024, 1MB, JPG')).toBeInTheDocument()
   })
 
   it('info_shows_failure_first', async () => {
@@ -1020,51 +1024,36 @@ describe('ViewerPage', () => {
     ).toBeInTheDocument()
   })
 
+  // 아래 막대는 이름이 적힌 버튼 둘. 나머지는 위 막대의 더 보기.
   it('reaction_buttons_in_bars', async () => {
     renderViewer({
       path: '/photos/a',
       ids: ['a'],
       assets: { a: assetFixture('a', { like_count: 4, comment_count: 2 }) },
     })
-    const like = await screen.findByRole('button', {
-      name: ko.reactions.like,
-    })
+    const like = await screen.findByRole('button', { name: '좋아요 4' })
     expect(like).toHaveAttribute('aria-pressed', 'false')
-    expect(like.className).toContain('has-[>svg]:pr-1')
-    const count = screen.getByRole('button', {
-      name: '좋아요 누른 가족 보기, 4명',
-    })
-    expect(count).toHaveTextContent('4')
-    const star = screen.getByRole('button', { name: ko.reactions.favorite })
-    expect(star).toHaveAttribute('aria-pressed', 'false')
-
-    // ★ 는 위 막대(⋮ 옆), ♥ 는 아래 막대.
-    const topGroup = screen.getByRole('button', {
-      name: ko.viewer.more,
-    }).parentElement
-    expect(topGroup).toContainElement(star)
-    expect(topGroup).not.toContainElement(like)
-    const bottomBar = screen
-      .getByRole('link', { name: ko.viewer.download })
-      .closest('[class*="bottom-0"]')
-    expect(bottomBar).toContainElement(like)
-    expect(bottomBar).toContainElement(count)
-    expect(bottomBar).toContainElement(
-      screen.getByRole('button', { name: '댓글 보기, 2개' }),
+    const bar = like.closest('[data-viewer-bar]')
+    if (!(bar instanceof HTMLElement)) throw new Error('아래 막대 없음')
+    expect(
+      within(bar)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['좋아요 4', '댓글 2'])
+    expect(bar).not.toContainElement(
+      screen.getByRole('button', { name: ko.viewer.more }),
     )
+    expect(screen.queryByRole('link')).toBeNull()
   })
 
-  it('no_likers_button_at_zero', async () => {
-    renderViewer({ path: '/photos/a', ids: ['a'] })
-    const like = await screen.findByRole('button', { name: ko.reactions.like })
-    expect(like.className).not.toContain('has-[>svg]:pr-1')
-    expect(
-      screen.queryByRole('button', { name: /좋아요 누른 가족 보기/ }),
-    ).toBeNull()
+  it('likers_item_only_when_liked', async () => {
+    const { user } = renderViewer({ path: '/photos/a', ids: ['a'] })
+    expect(await detailLoaded()).toHaveTextContent(/^좋아요$/)
+    expect(await menuNames(user)).not.toContain(ko.reactions.likersTitle)
   })
 
   it('trashed_detail_hides_reactions', async () => {
-    renderViewer({
+    const { user } = renderViewer({
       path: '/photos/a',
       ids: ['a'],
       assets: {
@@ -1074,18 +1063,24 @@ describe('ViewerPage', () => {
         }),
       },
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
-    expect(screen.queryByRole('button', { name: ko.reactions.like })).toBeNull()
-    expect(
-      screen.queryByRole('button', { name: ko.reactions.favorite }),
-    ).toBeNull()
-    expect(
-      screen.queryByRole('button', { name: /좋아요 누른 가족 보기/ }),
-    ).toBeNull()
+    await openMenu(user)
+    await screen.findByRole('menuitem', { name: ko.viewer.info })
+    const names = screen.getAllByRole('menuitem').map((m) => m.textContent)
+    for (const name of [
+      ko.reactions.favoriteAdd,
+      ko.reactions.favoriteRemove,
+      ko.reactions.likersTitle,
+    ]) {
+      expect(names).not.toContain(name)
+    }
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('button', { name: LIKE })).toBeNull()
+    // 누를 것이 없으면 아래 막대도 없음.
+    expect(document.querySelector('[data-viewer-bar]')).toBeNull()
   })
 
   it('failed_asset_hides_reactions', async () => {
-    renderViewer({
+    const { user } = renderViewer({
       path: '/photos/a',
       ids: ['a'],
       list: () => [assetSummaryFixture('a', { status: 'failed' })],
@@ -1097,14 +1092,95 @@ describe('ViewerPage', () => {
         }),
       },
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
-    expect(screen.queryByRole('button', { name: ko.reactions.like })).toBeNull()
-    expect(
-      screen.queryByRole('button', { name: ko.reactions.favorite }),
-    ).toBeNull()
+    await openMenu(user)
+    await screen.findByRole('menuitem', { name: ko.viewer.info })
+    const names = screen.getAllByRole('menuitem').map((m) => m.textContent)
+    for (const name of [
+      ko.reactions.favoriteAdd,
+      ko.reactions.favoriteRemove,
+      ko.reactions.likersTitle,
+    ]) {
+      expect(names).not.toContain(name)
+    }
+    // 반응은 없어도 지우기는 가능.
+    expect(names).toContain(ko.viewer.trash)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('button', { name: LIKE })).toBeNull()
+    // 누를 것이 없으면 아래 막대도 없음.
+    expect(document.querySelector('[data-viewer-bar]')).toBeNull()
   })
 
-  it('likers_sheet_lists_names', async () => {
+  // 상세를 받는 동안 빈 막대로 자리 유지. 받으면 같은 막대에 버튼.
+  it('bar_keeps_place_while_loading', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    renderViewer({
+      path: '/photos/a',
+      ids: ['a'],
+      extra: {
+        'GET /api/assets/a': () =>
+          gate.then(() => json(200, assetFixture('a'))),
+      },
+    })
+    await waitFor(() => {
+      expect(
+        document.querySelector('img[src="/api/assets/a/preview.webp"]'),
+      ).not.toBeNull()
+    })
+    const bar = document.querySelector('[data-viewer-bar]')
+    expect(bar).toBeInTheDocument()
+    expect(bar).toBeEmptyDOMElement()
+    release()
+    expect(bar).toContainElement(await detailLoaded())
+  })
+
+  // 오프라인에서 받은 적 없는 사진. 조회가 멈추면 빈 막대를 남기지 않고, 다시 이어지면 버튼.
+  it('no_empty_bar_when_detail_paused', async () => {
+    let online = true
+    const { router, user, queryClient } = renderViewer({
+      path: '/photos/a',
+      ids: ['a', 'b'],
+      extra: {
+        'GET /api/assets/b': () => {
+          if (!online) throw new TypeError('Failed to fetch')
+          return json(200, assetFixture('b'))
+        },
+      },
+    })
+    await detailLoaded()
+    // 실제 앱과 같이 실패 뒤 재시도에서 멈춤.
+    queryClient.setDefaultOptions({
+      queries: {
+        ...queryClient.getDefaultOptions().queries,
+        retry: 1,
+        retryDelay: 0,
+      },
+    })
+    online = false
+    onlineManager.setOnline(false)
+    try {
+      await user.keyboard('{ArrowRight}')
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/photos/b')
+      })
+      await waitFor(() => {
+        expect(queryClient.getQueryState(assetKey('b'))?.fetchStatus).toBe(
+          'paused',
+        )
+      })
+      await waitFor(() => {
+        expect(document.querySelector('[data-viewer-bar]')).toBeNull()
+      })
+    } finally {
+      online = true
+      onlineManager.setOnline(true)
+    }
+    expect(await detailLoaded()).toBeInTheDocument()
+  })
+
+  it('likers_reachable_on_photo', async () => {
     const { user } = renderViewer({
       path: '/photos/a',
       ids: ['a'],
@@ -1127,18 +1203,24 @@ describe('ViewerPage', () => {
           ]),
       },
     })
-    await user.click(
-      await screen.findByRole('button', { name: '좋아요 누른 가족 보기, 2명' }),
-    )
+    await clickMenuWhenReady(user, ko.reactions.likersTitle)
     const sheet = await screen.findByRole('dialog', {
       name: ko.reactions.likersTitle,
     })
     expect(sheet.closest('.dark')).toBeNull()
+    // 닫기 버튼이 아니라 시트.
+    expect(sheet).toHaveFocus()
     // 최신순.
     const items = await within(sheet).findAllByRole('listitem')
     expect(items).toHaveLength(2)
     expect(items[0]).toHaveTextContent('할머니')
     expect(items[1]).toHaveTextContent('guardian')
+
+    // 닫으면 연 버튼으로 포커스 복귀.
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: ko.viewer.more })).toHaveFocus()
+    })
   })
 
   it('favorite_toast', async () => {
@@ -1152,18 +1234,63 @@ describe('ViewerPage', () => {
           favorited = true
           return json(204, null)
         },
+        'DELETE /api/assets/a/favorite': () => {
+          favorited = false
+          return json(204, null)
+        },
       },
     })
-    const star = await screen.findByRole('button', {
-      name: ko.reactions.favorite,
-    })
-    await user.click(star)
-    expect(star).toHaveAttribute('aria-pressed', 'true')
+    await clickMenuWhenReady(user, ko.reactions.favoriteAdd)
     expect(await screen.findByText(ko.reactions.favorited)).toBeInTheDocument()
+    expect(await menuNames(user)).toContain(ko.reactions.favoriteRemove)
     await waitFor(() => {
       expect(favorited).toBe(true)
     })
-    expect(star).toHaveAttribute('aria-pressed', 'true')
+    await clickMenu(user, ko.reactions.favoriteRemove)
+    expect(
+      await screen.findByText(ko.reactions.unfavorited),
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(favorited).toBe(false)
+    })
+    expect(await menuNames(user)).toContain(ko.reactions.favoriteAdd)
+  })
+
+  // 결과를 알기 전에는 완료 알림 없음. 실패면 실패만.
+  it('favorite_toast_after_success', async () => {
+    let respond: (r: Response) => void = () => {}
+    const { router, user } = renderViewer({
+      path: '/photos/a',
+      ids: ['a', 'b'],
+      assets: { a: assetFixture('a', { favorited: true }) },
+      extra: {
+        'DELETE /api/assets/a/favorite': () =>
+          new Promise<Response>((r) => {
+            respond = r
+          }),
+      },
+    })
+    await clickMenuWhenReady(user, ko.reactions.favoriteRemove)
+    expect(await menuNames(user)).toContain(ko.reactions.favoriteAdd)
+    expect(screen.queryByText(ko.reactions.unfavorited)).toBeNull()
+    respond(apiError(500, 'internal'))
+    expect(await screen.findByText(ko.reactions.saveFailed)).toBeInTheDocument()
+    expect(screen.queryByText(ko.reactions.unfavorited)).toBeNull()
+
+    // 응답 전에 다음 사진으로 넘겨도 완료 알림.
+    await waitFor(async () => {
+      expect(await menuNames(user)).toContain(ko.reactions.favoriteRemove)
+    })
+    await clickMenu(user, ko.reactions.favoriteRemove)
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/photos/b')
+    })
+    expect(screen.queryByText(ko.reactions.unfavorited)).toBeNull()
+    respond(json(204, null))
+    expect(
+      await screen.findByText(ko.reactions.unfavorited),
+    ).toBeInTheDocument()
   })
 
   it('offline_disables_reactions', async () => {
@@ -1182,21 +1309,23 @@ describe('ViewerPage', () => {
           ]),
       },
     })
-    const like = await screen.findByRole('button', {
-      name: ko.reactions.like,
-    })
-    const star = screen.getByRole('button', { name: ko.reactions.favorite })
+    const like = await screen.findByRole('button', { name: '좋아요 1' })
     expect(like).toHaveAttribute('aria-disabled', 'true')
-    expect(star).toHaveAttribute('aria-disabled', 'true')
     // 등록 안 된 PUT 이 나가면 테스트 실패.
     await user.click(like)
-    await user.click(star)
     expect(like).toHaveAttribute('aria-pressed', 'false')
-    expect(star).toHaveAttribute('aria-pressed', 'false')
+    expect(like).toHaveTextContent('좋아요 1')
+    await openMenu(user)
+    const favorite = screen.getByRole('menuitem', {
+      name: ko.reactions.favoriteAdd,
+    })
+    expect(favorite).toHaveAttribute('aria-disabled', 'true')
+    await user.click(favorite)
+    expect(favorite).toHaveTextContent(ko.reactions.favoriteAdd)
+    await user.keyboard('{Escape}')
 
-    await user.click(
-      screen.getByRole('button', { name: '좋아요 누른 가족 보기, 1명' }),
-    )
+    // 저장된 목록은 오프라인에도 열림.
+    await clickMenu(user, ko.reactions.likersTitle)
     const sheet = await screen.findByRole('dialog', {
       name: ko.reactions.likersTitle,
     })
@@ -1209,10 +1338,7 @@ describe('ViewerPage', () => {
       ids: ['a'],
       assets: { a: assetFixture('a', { comment_count: 3 }) },
     })
-    const button = await screen.findByRole('button', {
-      name: '댓글 보기, 3개',
-    })
-    expect(button).toHaveTextContent('3')
+    expect(await screen.findByRole('button', { name: '댓글 3' })).toBeVisible()
   })
 
   it('desktop_panel_tabs', async () => {
@@ -1234,9 +1360,9 @@ describe('ViewerPage', () => {
           }),
       },
     })
-    await user.click(
-      await screen.findByRole('button', { name: '댓글 보기, 1개' }),
-    )
+    const comments = await screen.findByRole('button', { name: '댓글 1' })
+    expect(comments).not.toHaveAttribute('aria-haspopup')
+    await user.click(comments)
     const panel = await screen.findByRole('complementary', {
       name: ko.comments.label,
     })
@@ -1247,8 +1373,8 @@ describe('ViewerPage', () => {
     )
     expect(await within(panel).findAllByRole('listitem')).toHaveLength(1)
 
-    // ⓘ → 정보 탭.
-    await user.click(screen.getByRole('button', { name: ko.viewer.info }))
+    // 더 보기 → 정보 탭.
+    await clickMenu(user, ko.viewer.info)
     const info = await screen.findByRole('complementary', {
       name: ko.viewer.info,
     })
@@ -1283,9 +1409,7 @@ describe('ViewerPage', () => {
           json(200, { items: [], next_cursor: null }),
       },
     })
-    await user.click(
-      await screen.findByRole('button', { name: '댓글 보기, 0개' }),
-    )
+    await user.click(await screen.findByRole('button', { name: '댓글' }))
     const panel = await screen.findByRole('complementary', {
       name: ko.comments.label,
     })
@@ -1294,6 +1418,53 @@ describe('ViewerPage', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(router.state.location.pathname).toBe('/photos/b')
     expect(box).toHaveValue('안녕')
+  })
+
+  // 버튼으로 열든 알림에서 열린 채 들어오든 닫으면 댓글 버튼으로.
+  it.each(['/photos/a', '/photos/a?panel=comments'])(
+    'comment_sheet_returns_focus %s',
+    async (path) => {
+      const { user } = renderViewer({
+        path,
+        ids: ['a'],
+        extra: {
+          'GET /api/assets/a/comments': () =>
+            json(200, { items: [], next_cursor: null }),
+        },
+      })
+      if (path === '/photos/a') {
+        const button = await screen.findByRole('button', { name: '댓글' })
+        expect(button).toHaveAttribute('aria-haspopup', 'dialog')
+        await user.click(button)
+      }
+      await screen.findByRole('dialog', { name: /^댓글/ })
+      await user.keyboard('{Escape}')
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: '댓글' })).toHaveFocus()
+      })
+      expect(screen.queryByRole('dialog')).toBeNull()
+    },
+  )
+
+  // 시트를 보는 사이 휴지통으로 간 사진. 돌아갈 버튼이 없어도 오류 없이 닫힘.
+  it('comment_sheet_closes_without_button', async () => {
+    let deleted_at: string | null = null
+    const { queryClient } = renderViewer({
+      path: '/photos/a?panel=comments',
+      ids: ['a'],
+      extra: {
+        'GET /api/assets/a': () => json(200, assetFixture('a', { deleted_at })),
+        'GET /api/assets/a/comments': () =>
+          json(200, { items: [], next_cursor: null }),
+      },
+    })
+    await screen.findByRole('dialog', { name: /^댓글/ })
+    deleted_at = '2024-06-01T00:00:00Z'
+    await act(() => queryClient.invalidateQueries({ queryKey: assetKey('a') }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(screen.getByRole('button', { name: ko.viewer.more })).toBeVisible()
   })
 
   it('panel_comments_opens_comments', async () => {
@@ -1321,7 +1492,7 @@ describe('ViewerPage', () => {
       assets,
       extra,
     })
-    await screen.findByRole('button', { name: '댓글 보기, 1개' })
+    await screen.findByRole('button', { name: '댓글 1' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(other.router.state.location.search).not.toHaveProperty('panel')
     cleanup()
@@ -1440,7 +1611,7 @@ describe('ViewerPage', () => {
       },
     })
     // 미등록 GET /api/favorites 호출 시 setup 이 실패 처리.
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     expect(router.state.location.search).toEqual({})
     await user.click(
       await screen.findByRole('button', { name: ko.viewer.next }),
@@ -1506,17 +1677,11 @@ describe('ViewerPage', () => {
         },
       },
     })
-    const star = await screen.findByRole('button', {
-      name: ko.reactions.favorite,
-    })
-    expect(star).toHaveAttribute('aria-pressed', 'true')
-    await user.click(star)
+    await clickMenuWhenReady(user, ko.reactions.favoriteRemove)
     await waitFor(() => {
       expect(listCalls).toBe(2)
     })
-    await waitFor(() => {
-      expect(star).toHaveAttribute('aria-pressed', 'false')
-    })
+    expect(await menuNames(user)).toContain(ko.reactions.favoriteAdd)
     // 목록에서 빠져도 같은 사진과 이웃 유지.
     expect(router.state.location.pathname).toBe('/photos/b')
     expect(
@@ -1546,9 +1711,7 @@ describe('ViewerPage', () => {
         },
       },
     })
-    await user.click(
-      await screen.findByRole('button', { name: ko.reactions.favorite }),
-    )
+    await clickMenuWhenReady(user, ko.reactions.favoriteRemove)
     await waitFor(() => {
       expect(listCalls).toBe(2)
     })
@@ -1650,7 +1813,7 @@ describe('ViewerPage', () => {
       },
     })
     // 미등록 GET /api/stories/... 호출 시 setup 이 실패 처리.
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     expect(router.state.location.search).toEqual({})
     await user.click(
       await screen.findByRole('button', { name: ko.viewer.next }),
@@ -1662,24 +1825,26 @@ describe('ViewerPage', () => {
     expect(timelineCalls).toBe(1)
   })
 
-  it('album_menu_guardian_only', async () => {
+  // 순서까지 고정. 표지와 빼기는 앨범에서 연 사진만.
+  it('more_menu_by_role', async () => {
     const path = `/photos/a?from=album&of=${ALBUM}`
-    const inAlbum = { a: assetFixture('a', { album_ids: [ALBUM] }) }
-    const { user } = renderViewer({
+    const inAlbum = {
+      a: assetFixture('a', { album_ids: [ALBUM], like_count: 1 }),
+    }
+    const family = renderViewer({
       path,
       ids: ['a'],
       role: 'family',
       assets: inAlbum,
       extra: albumRoutes(['a']),
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
-    await user.click(screen.getByRole('button', { name: ko.viewer.more }))
-    let menu = await screen.findByRole('menu')
-    expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((m) => m.textContent),
-    ).toEqual([ko.viewer.downloadOriginal])
+    await detailLoaded()
+    expect(await menuNames(family.user)).toEqual([
+      ko.reactions.favoriteAdd,
+      ko.reactions.likersTitle,
+      ko.viewer.info,
+      ko.viewer.downloadOriginal,
+    ])
     cleanup()
 
     const guardian = renderViewer({
@@ -1688,16 +1853,11 @@ describe('ViewerPage', () => {
       assets: inAlbum,
       extra: albumRoutes(['a']),
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
-    await guardian.user.click(
-      screen.getByRole('button', { name: ko.viewer.more }),
-    )
-    menu = await screen.findByRole('menu')
-    expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((m) => m.textContent),
-    ).toEqual([
+    await detailLoaded()
+    expect(await menuNames(guardian.user)).toEqual([
+      ko.reactions.favoriteAdd,
+      ko.reactions.likersTitle,
+      ko.viewer.info,
       ko.viewer.downloadOriginal,
       ko.albums.addTo,
       ko.albums.setCover,
@@ -1709,21 +1869,66 @@ describe('ViewerPage', () => {
     cleanup()
 
     // 앨범 밖에서 연 뷰어는 담기만.
-    const plain = renderViewer({ path: '/photos/a', ids: ['a'] })
-    await screen.findByRole('button', { name: ko.viewer.info })
-    await plain.user.click(screen.getByRole('button', { name: ko.viewer.more }))
-    menu = await screen.findByRole('menu')
-    expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((m) => m.textContent),
-    ).toEqual([
+    const plain = renderViewer({
+      path: '/photos/a',
+      ids: ['a'],
+      assets: { a: assetFixture('a', { favorited: true }) },
+    })
+    await detailLoaded()
+    expect(await menuNames(plain.user)).toEqual([
+      ko.reactions.favoriteRemove,
+      ko.viewer.info,
       ko.viewer.downloadOriginal,
       ko.albums.addTo,
       ko.frames.exclude,
       ko.viewer.editTakenAt,
       ko.viewer.trash,
     ])
+  })
+
+  // 정보 시트는 시트 자체에 포커스. 찍은 날짜 고치기로 열면 입력칸.
+  it('info_sheet_initial_focus', async () => {
+    const { user } = renderViewer({ path: '/photos/a', ids: ['a'] })
+    await detailLoaded()
+    await clickMenu(user, ko.viewer.info)
+    const dialog = await screen.findByRole('dialog', { name: ko.viewer.info })
+    expect(dialog).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument()
+    })
+    await clickMenu(user, ko.viewer.editTakenAt)
+    await screen.findByRole('dialog', { name: ko.viewer.info })
+    expect(document.activeElement?.tagName).toBe('INPUT')
+  })
+
+  // 메뉴에서 연 시트, 대화상자를 닫으면 더 보기로 포커스 복귀. 포인터 잠금도 남지 않음.
+  it('menu_dialogs_return_focus', async () => {
+    const { user } = renderViewer({
+      path: '/photos/a',
+      ids: ['a'],
+      extra: { 'GET /api/albums': () => json(200, []) },
+    })
+    await detailLoaded()
+    for (const [item, title] of [
+      [ko.viewer.info, ko.viewer.info],
+      [ko.albums.addTo, ko.albums.addTo],
+      [ko.viewer.editTakenAt, ko.viewer.info],
+      [ko.viewer.trash, ko.viewer.trashTitle],
+    ] as const) {
+      await clickMenu(user, item)
+      const dialog = await screen.findByRole('dialog', { name: title })
+      await user.click(
+        within(dialog).getByRole('button', { name: ko.common.close }),
+      )
+      await waitFor(() => {
+        expect(
+          screen.getByRole('button', { name: ko.viewer.more }),
+          item,
+        ).toHaveFocus()
+      })
+      expect(document.body.style.pointerEvents, item).not.toBe('none')
+    }
   })
 
   it('from_album_neighbors', async () => {
@@ -1783,7 +1988,7 @@ describe('ViewerPage', () => {
           },
         },
       })
-      await screen.findByRole('button', { name: ko.viewer.info })
+      await screen.findByText(/^2024년 5월/)
       await waitFor(() => {
         expect(cursors.length).toBeGreaterThan(0)
       })
@@ -1836,7 +2041,7 @@ describe('ViewerPage', () => {
     expect(await screen.findByText('1개를 뺐어요')).toBeInTheDocument()
 
     // 마지막 사진이면 앨범 화면.
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     await clickMenu(user, ko.albums.removeFromAlbum)
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`/albums/${ALBUM}`)
@@ -1861,7 +2066,7 @@ describe('ViewerPage', () => {
         },
       },
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     await clickMenu(user, ko.albums.setCover)
     await waitFor(() => {
       expect(patches).toEqual([{ cover_asset_id: 'a' }])
@@ -1925,7 +2130,7 @@ describe('ViewerPage', () => {
       assets: { a: assetFixture('a', { album_ids: [ALBUM] }) },
       extra: albumRoutes(['a']),
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     await user.click(screen.getByRole('button', { name: ko.viewer.more }))
     const menu = await screen.findByRole('menu')
     for (const name of [
@@ -2131,9 +2336,9 @@ describe('ViewerPage', () => {
         role,
         assets: { a: assetFixture('a', { ...over, frame_excluded }) },
       })
-      await screen.findByRole('button', { name: ko.viewer.info })
-      await user.click(screen.getByRole('button', { name: ko.viewer.more }))
-      const menu = within(await screen.findByRole('menu'))
+      const menu = within(await openMenu(user))
+      // 정보는 상세 도착 뒤.
+      await menu.findByRole('menuitem', { name: ko.viewer.info })
       expect(
         menu.getByRole('menuitem', { name: ko.viewer.downloadOriginal }),
       ).toBeInTheDocument()
@@ -2149,7 +2354,7 @@ describe('ViewerPage', () => {
       role: 'guardian',
       assets: { a: assetFixture('a', { kind: 'video' }) },
     })
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     expect(await frameMenuItem(user)).toHaveTextContent(ko.frames.exclude)
   })
 
@@ -2157,7 +2362,7 @@ describe('ViewerPage', () => {
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     // 등록 안 된 POST 가 나가면 테스트 실패.
     const offline = renderViewer({ path: '/photos/a', ids: ['a'] })
-    await screen.findByRole('button', { name: ko.viewer.info })
+    await detailLoaded()
     let item = await frameMenuItem(offline.user)
     expect(item).toHaveAttribute('aria-disabled', 'true')
     await offline.user.click(item)
@@ -2268,7 +2473,7 @@ async function clickMenuWhenReady(
   user: ReturnType<typeof renderViewer>['user'],
   name: string,
 ) {
-  await screen.findByRole('button', { name: ko.viewer.info })
+  await detailLoaded()
   await clickMenu(user, name)
 }
 
@@ -2290,10 +2495,24 @@ async function clickMenu(
   user: ReturnType<typeof renderViewer>['user'],
   name: string,
 ) {
-  await user.click(screen.getByRole('button', { name: ko.viewer.more }))
-  await user.click(
-    within(await screen.findByRole('menu')).getByRole('menuitem', { name }),
-  )
+  await openMenu(user)
+  // 상세가 늦으면 열린 메뉴에 항목이 더해짐.
+  await user.click(await screen.findByRole('menuitem', { name }))
+}
+
+async function openMenu(user: ReturnType<typeof renderViewer>['user']) {
+  await user.click(await screen.findByRole('button', { name: ko.viewer.more }))
+  return screen.findByRole('menu')
+}
+
+// 메뉴를 열어 항목 이름만 읽고 닫음.
+async function menuNames(user: ReturnType<typeof renderViewer>['user']) {
+  const menu = await openMenu(user)
+  const names = within(menu)
+    .getAllByRole('menuitem')
+    .map((m) => m.textContent)
+  await user.keyboard('{Escape}')
+  return names
 }
 
 describe('ViewerPage theme', () => {
@@ -2317,9 +2536,7 @@ describe('ViewerPage theme', () => {
       assets: photo,
       extra,
     })
-    await wide.user.click(
-      await screen.findByRole('button', { name: '댓글 보기, 1개' }),
-    )
+    await wide.user.click(await screen.findByRole('button', { name: '댓글 1' }))
     const panel = await screen.findByRole('complementary', {
       name: ko.comments.label,
     })
@@ -2336,7 +2553,7 @@ describe('ViewerPage theme', () => {
       extra,
     })
     await mobile.user.click(
-      await screen.findByRole('button', { name: '댓글 보기, 1개' }),
+      await screen.findByRole('button', { name: '댓글 1' }),
     )
     const comments = await screen.findByRole('dialog', { name: '댓글 1' })
     expect(comments.closest('.dark')).toBeNull()
@@ -2356,8 +2573,8 @@ describe('ViewerPage theme', () => {
 
   it('bars_stay_dark', async () => {
     const { user } = renderViewer({ path: '/photos/a', ids: ['a'] })
-    const info = await screen.findByRole('button', { name: ko.viewer.info })
-    const bar = info.closest('.dark')
+    const like = await detailLoaded()
+    const bar = like.closest('.dark')
     expect(bar).not.toBeNull()
     expect(bar).not.toBe(document.documentElement)
     await user.click(screen.getByRole('button', { name: ko.viewer.more }))

@@ -153,7 +153,7 @@ export function UploadConfirm({
     videos > 0 ? t('feed.videos', { count: videos }) : null,
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(', ')
 
   function toggle(id: string) {
     setPicked(

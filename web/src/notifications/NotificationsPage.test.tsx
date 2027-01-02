@@ -73,8 +73,15 @@ function renderNotifications(
   return { ...renderApp(path), requests, state }
 }
 
+// 굵은 이름으로 나뉜 문장을 전체 글로 찾기. 가장 안쪽 요소만.
+function sentence(text: string) {
+  return (_: string, el: Element | null) =>
+    el?.textContent === text &&
+    !Array.from(el.children).some((c) => c.textContent === text)
+}
+
 function rowOf(text: string): HTMLElement {
-  const row = screen.getByText(text).closest('[data-new]')
+  const row = screen.getByText(sentence(text)).closest('[data-new]')
   if (!(row instanceof HTMLElement)) throw new Error(`줄 없음: ${text}`)
   return row
 }
@@ -139,36 +146,28 @@ describe('NotificationsPage', () => {
     if (!today || !week || !earlier) throw new Error('묶음 없음')
 
     expect(
-      within(today).getByText('엄마님이 사진 12장을 올렸어요'),
+      within(today).getByText(sentence('엄마가 사진 12장을 올렸어요')),
     ).toBeInTheDocument()
-    // 멘션 토큰은 현재 이름.
+    // 문장과 내용은 다른 줄. 멘션 토큰은 현재 이름.
     expect(
-      await within(today).findByText(
-        '엄마님이 회원님을 언급했어요: "@guardian 이것 봐요"',
-      ),
+      await within(today).findByText('@guardian 이것 봐요'),
     ).toBeInTheDocument()
-    expect(
-      within(week).getByText('엄마님이 이야기에 댓글을 남겼어요: "귀여워요"'),
-    ).toBeInTheDocument()
-    expect(
-      within(week).getByText('엄마님이 마일스톤을 남겼어요: 첫 이'),
-    ).toBeInTheDocument()
-    expect(
-      within(earlier).getByText(
-        '엄마님이 이야기를 남겼어요: "오늘 처음 웃었어요"',
-      ),
-    ).toBeInTheDocument()
-    // 내 사진이 아닌 사진 댓글.
-    expect(
-      within(earlier).getByText('엄마님이 댓글을 남겼어요: "예뻐요"'),
-    ).toBeInTheDocument()
+    for (const [group, text, detail] of [
+      [today, '엄마가 나를 언급했어요', '@guardian 이것 봐요'],
+      [week, '엄마가 이야기에 댓글을 남겼어요', '귀여워요'],
+      [week, '엄마가 마일스톤을 남겼어요', '첫 이'],
+      [earlier, '엄마가 이야기를 남겼어요', '오늘 처음 웃었어요'],
+      // 내 사진이 아닌 사진 댓글.
+      [earlier, '엄마가 댓글을 남겼어요', '예뻐요'],
+    ] as const) {
+      expect(group).toContainElement(rowOf(text))
+      expect(within(rowOf(text)).getByText(detail)).toBeInTheDocument()
+    }
     // 사진 썸네일. 대상 사진 없는 줄은 생략.
     expect(
-      rowOf('엄마님이 사진 12장을 올렸어요').querySelector('img'),
+      rowOf('엄마가 사진 12장을 올렸어요').querySelector('img'),
     ).toHaveAttribute('src', '/api/assets/a/thumb.webp')
-    expect(
-      rowOf('엄마님이 마일스톤을 남겼어요: 첫 이').querySelector('img'),
-    ).toBeNull()
+    expect(rowOf('엄마가 마일스톤을 남겼어요').querySelector('img')).toBeNull()
   })
 
   it('upload_one_and_my_photo_comment_sentences', async () => {
@@ -184,11 +183,119 @@ describe('NotificationsPage', () => {
       seen_at: '2026-11-16T00:00:00Z',
     }))
     expect(
-      await screen.findByText('엄마님이 사진을 올렸어요'),
+      await screen.findByText(sentence('엄마가 사진을 올렸어요')),
     ).toBeInTheDocument()
     expect(
-      screen.getByText('엄마님이 회원님 사진에 댓글을 남겼어요: "예뻐요"'),
+      within(rowOf('엄마가 내 사진에 댓글을 남겼어요')).getByText('예뻐요'),
     ).toBeInTheDocument()
+  })
+
+  // 서버 josa_in_push 와 같은 이름들.
+  it.each([
+    ['엄마', '가'],
+    ['삼촌', '이'],
+    ['Mina', '이(가)'],
+    ['할머니2', '이(가)'],
+    ['', '이(가)'],
+    ['할머니 ', '이(가)'],
+    ['엄마❤️', '이(가)'],
+    ['엄마👶', '이(가)'],
+    ['이모(부산)', '이(가)'],
+    ['엄마ㅋ', '이(가)'],
+  ])('notification_sentence_josa "%s"', async (name, josa) => {
+    const actor = { id: mom.id, display_name: name }
+    renderNotifications(() => ({
+      items: [
+        notificationFixture('n1', { actor }),
+        notificationFixture('n2', { actor, count: 3 }),
+        notificationFixture('n3', {
+          actor,
+          kind: 'comment',
+          comment: { excerpt: '예뻐요' },
+        }),
+        notificationFixture('n4', { actor, kind: 'story', story }),
+      ],
+      next_cursor: null,
+      seen_at: '2026-11-16T00:00:00Z',
+    }))
+    expect(
+      await screen.findByText(sentence(`${name}${josa} 사진을 올렸어요`)),
+    ).toBeInTheDocument()
+    for (const rest of [
+      '사진 3장을 올렸어요',
+      '내 사진에 댓글을 남겼어요',
+      '이야기를 남겼어요',
+    ]) {
+      expect(rowOf(`${name}${josa} ${rest}`)).toBeInTheDocument()
+    }
+  })
+
+  // en 은 이름 뒤 조사 없이 기본 문장.
+  it('english_sentences_ignore_josa', async () => {
+    initI18n('en')
+    renderNotifications(
+      () => ({
+        items: [
+          notificationFixture('n1', {
+            actor: { id: mom.id, display_name: '삼촌' },
+            count: 3,
+          }),
+          notificationFixture('n2', {
+            actor: { id: mom.id, display_name: 'Mina' },
+            kind: 'comment',
+            comment: { excerpt: '예뻐요' },
+          }),
+        ],
+        next_cursor: null,
+        seen_at: '2026-11-16T00:00:00Z',
+      }),
+      {
+        'GET /api/auth/me': () => json(200, { user: { ...me, locale: 'en' } }),
+      },
+    )
+    expect(
+      await screen.findByText(sentence('삼촌 added 3 photos')),
+    ).toBeInTheDocument()
+    expect(
+      within(rowOf('Mina commented on your photo')).getByText('예뻐요'),
+    ).toBeInTheDocument()
+  })
+
+  it('name_bold_once', async () => {
+    renderNotifications(() => ({
+      items: [
+        // 이름이 문장과 내용에 다시 나옴.
+        notificationFixture('n1', {
+          actor: { id: mom.id, display_name: '사진' },
+          kind: 'comment',
+          comment: { excerpt: '사진 예뻐요' },
+        }),
+        // 이름이 없으면 굵은 글자 없음.
+        notificationFixture('n2', {
+          actor: { id: mom.id, display_name: '' },
+        }),
+        // 백업 문장에는 행동자 이름이 없음.
+        notificationFixture('n3', {
+          kind: 'backup',
+          asset: null,
+          actor: { id: me.id, display_name: '백업' },
+        }),
+      ],
+      next_cursor: null,
+      seen_at: '2026-11-16T00:00:00Z',
+    }))
+    await screen.findByText('사진 예뻐요')
+    const bold = (text: string) =>
+      Array.from(rowOf(text).querySelectorAll('b')).map((b) => b.textContent)
+    const named = '사진이 내 사진에 댓글을 남겼어요'
+    expect(bold(named)).toEqual(['사진'])
+    expect(rowOf(named).querySelector('b')?.previousSibling).toBeNull()
+    // 나뉜 이름과 조사가 붙어서 읽힘.
+    expect(rowOf(named)).toHaveAccessibleName(
+      /사진이 내 사진에 댓글을 남겼어요/,
+    )
+    expect(bold('이(가) 사진을 올렸어요')).toEqual([])
+    expect(bold('백업에 실패했어요. 백업 화면에서 확인해 주세요')).toEqual([])
   })
 
   // 행동자는 받는 소유자 자신이라 첫 글자 대신 백업 아이콘.
@@ -225,21 +332,18 @@ describe('NotificationsPage', () => {
       next_cursor: null,
       seen_at: '2026-11-16T00:00:00Z',
     }))
-    await screen.findByText('엄마님이 사진 2장을 올렸어요')
-    expect(rowOf('엄마님이 사진 2장을 올렸어요')).toHaveAttribute(
+    await screen.findByText(sentence('엄마가 사진 2장을 올렸어요'))
+    expect(rowOf('엄마가 사진 2장을 올렸어요')).toHaveAttribute(
       'data-new',
       'true',
     )
-    expect(rowOf('엄마님이 사진을 올렸어요')).toHaveAttribute(
-      'data-new',
-      'false',
-    )
+    expect(rowOf('엄마가 사진을 올렸어요')).toHaveAttribute('data-new', 'false')
     // 화면 낭독기용 새 알림 표시.
     expect(
-      screen.getByRole('link', { name: /엄마님이 사진 2장을 올렸어요/ }),
+      screen.getByRole('link', { name: /엄마가 사진 2장을 올렸어요/ }),
     ).toHaveAccessibleName(/새 알림/)
     expect(
-      screen.getByRole('link', { name: /엄마님이 사진을 올렸어요/ }),
+      screen.getByRole('link', { name: /엄마가 사진을 올렸어요/ }),
     ).not.toHaveAccessibleName(/새 알림/)
   })
 
@@ -255,9 +359,8 @@ describe('NotificationsPage', () => {
       next_cursor: null,
       seen_at: '2026-11-16T00:00:00Z',
     }))
-    expect(
-      await screen.findByText(/엄마님이 회원님을 언급했어요: "@guardian 봐요/),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('@guardian 봐요')).toBeInTheDocument()
+    expect(rowOf('엄마가 나를 언급했어요')).toBeInTheDocument()
     expect(screen.queryByText(/<@/)).toBeNull()
   })
 
@@ -290,19 +393,19 @@ describe('NotificationsPage', () => {
             seen_at: '2026-11-16T00:00:00Z',
           },
     )
-    await screen.findByText('엄마님이 사진 2장을 올렸어요')
+    await screen.findByText(sentence('엄마가 사진 2장을 올렸어요'))
     await waitFor(() => {
       expect(state.seen).toBe(1)
     })
     intersectAll()
     expect(
-      await screen.findByText('엄마님이 사진 3장을 올렸어요'),
+      await screen.findByText(sentence('엄마가 사진 3장을 올렸어요')),
     ).toBeInTheDocument()
-    expect(rowOf('엄마님이 사진 3장을 올렸어요')).toHaveAttribute(
+    expect(rowOf('엄마가 사진 3장을 올렸어요')).toHaveAttribute(
       'data-new',
       'true',
     )
-    expect(rowOf('엄마님이 사진 4장을 올렸어요')).toHaveAttribute(
+    expect(rowOf('엄마가 사진 4장을 올렸어요')).toHaveAttribute(
       'data-new',
       'false',
     )
@@ -321,16 +424,13 @@ describe('NotificationsPage', () => {
       next_cursor: null,
       seen_at: '2026-11-16T00:00:00Z',
     }))
-    await screen.findByText('엄마님이 사진을 올렸어요')
+    await screen.findByText(sentence('엄마가 사진을 올렸어요'))
     await waitFor(() => {
       expect(queryClient.getQueryData(unreadKey)).toEqual({ count: 0 })
     })
     expect(state.seen).toBe(1)
     // 이미 받은 목록의 강조는 유지.
-    expect(rowOf('엄마님이 사진을 올렸어요')).toHaveAttribute(
-      'data-new',
-      'true',
-    )
+    expect(rowOf('엄마가 사진을 올렸어요')).toHaveAttribute('data-new', 'true')
   })
 
   it('empty_state', async () => {
@@ -365,7 +465,7 @@ describe('NotificationsPage', () => {
     )
     await user.click(
       await screen.findByRole('link', {
-        name: /엄마님이 회원님 사진에 댓글을 남겼어요/,
+        name: /엄마가 내 사진에 댓글을 남겼어요/,
       }),
     )
     await waitFor(() => {

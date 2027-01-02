@@ -37,7 +37,7 @@ export function ExcludedPage() {
   )
   const hasPhotos = photos.items.length > 0
   // 버튼이 사라진 뒤 포커스. 고르기 모드에 들어가면 취소, 나오면 고르기 버튼.
-  // 목록이 비어 고르기 버튼이 없으면 제외할 사진 고르기 버튼.
+  // 목록이 비어 고르기 버튼이 없으면 제외할 사진 고르기 버튼. 버튼은 맨 위라 스크롤은 보던 자리 유지.
   const pickButton = useRef<HTMLButtonElement>(null)
   const selectButton = useRef<HTMLButtonElement>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
@@ -48,7 +48,11 @@ export function ExcludedPage() {
     // 이미 다른 곳으로 옮긴 포커스 유지.
     if (!target || document.activeElement !== document.body) return
     if (target === 'cancel') cancelButton.current?.focus()
-    else (selectButton.current ?? pickButton.current)?.focus()
+    else {
+      ;(selectButton.current ?? pickButton.current)?.focus({
+        preventScroll: true,
+      })
+    }
   }, [selecting, hasPhotos])
   // 정리 함수는 버튼이 DOM 에서 빠지기 직전 실행. 고정 콜백이라 화면에 있는 동안은 실행 안 됨.
   const attachSelectButton = useCallback((button: HTMLButtonElement) => {

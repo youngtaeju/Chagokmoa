@@ -1,16 +1,9 @@
-import IconComment from '~icons/material-symbols/chat-bubble-outline-rounded'
 import IconClose from '~icons/material-symbols/close-rounded'
-import IconDelete from '~icons/material-symbols/delete-outline-rounded'
-import IconDownload from '~icons/material-symbols/download-rounded'
-import IconLike from '~icons/material-symbols/favorite-outline-rounded'
-import IconLiked from '~icons/material-symbols/favorite-rounded'
-import IconInfo from '~icons/material-symbols/info-outline-rounded'
 import IconMore from '~icons/material-symbols/more-vert-rounded'
-import IconStar from '~icons/material-symbols/star-outline-rounded'
-import IconStarred from '~icons/material-symbols/star-rounded'
 import IconZoomIn from '~icons/material-symbols/zoom-in-rounded'
 import IconZoomOut from '~icons/material-symbols/zoom-out-rounded'
 import { DropdownMenu } from 'radix-ui'
+import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
@@ -25,25 +18,19 @@ import {
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { useBrowserOnline } from '@/pwa/OfflineBanner'
+import {
+  ReactionButtons,
+  type CommentButton,
+} from '@/reactions/ReactionButtons'
 
 // 사진 위에 겹치는 막대. 밝은 사진 위에서도 흰 글자 대비 유지(검정 70%).
 const BAR =
   'absolute inset-x-0 z-10 bg-black/70 px-2 transition-opacity duration-200'
 
-// 360px 폭에 아래 버튼 5개.
-const BAR_BUTTON =
-  "h-14 min-w-13 flex-col gap-0.5 px-2 text-2xs font-normal [&_svg:not([class*='size-'])]:size-6"
-
-// 오프라인이면 포커스는 유지하고 동작만 막음.
-const OFFLINE = 'aria-disabled:opacity-50'
-
-const COUNT_BUTTON =
-  'h-14 min-w-0 pl-0.5 pr-4 text-sm font-semibold tabular-nums'
-
 const MENU_ITEM =
   'flex min-h-11 cursor-default items-center gap-3 rounded-lg px-3 text-sm outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent'
 
-// 위: 닫기 / 시각, 나이 / 확대(데스크톱), 즐겨찾기, 더 보기. 아래 왼쪽: 하트, 댓글. 아래 오른쪽: 정보, 내려받기, 휴지통.
+// 위: 닫기 / 시각, 나이 / 확대(데스크톱), 더 보기. 아래: 좋아요, 댓글. 나머지 동작은 모두 더 보기.
 // 숨김 중엔 inert 로 포커스, 클릭 제외.
 export function ViewerBars({
   visible,
@@ -58,6 +45,10 @@ export function ViewerBars({
   onEditTakenAt,
   trash,
   reactions,
+  loading,
+  moreRef,
+  commentsRef,
+  onCloseAutoFocus,
 }: {
   visible: boolean
   title: string | null
@@ -90,13 +81,18 @@ export function ViewerBars({
     onLike: () => void
     onLikers: () => void
     onFavorite: () => void
-    comments?: { count: number; open: boolean; onOpen: () => void }
+    comments: CommentButton
   } | null
+  // 상세 도착 전. 넘길 때 아래 막대가 깜박이지 않게 자리 유지.
+  loading: boolean
+  // 메뉴에서 연 시트, 댓글 시트를 닫은 뒤 포커스 복귀 대상.
+  moreRef: RefObject<HTMLButtonElement | null>
+  commentsRef: RefObject<HTMLButtonElement | null>
+  onCloseAutoFocus: (e: Event) => void
 }) {
   const { t } = useTranslation()
   const online = useBrowserOnline()
   const hidden = !visible && 'opacity-0'
-  const downloadAttr = download.filename ?? true
 
   return (
     <>
@@ -143,27 +139,15 @@ export function ViewerBars({
               )}
             </Button>
           )}
-          {reactions && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className={OFFLINE}
-              aria-label={t('reactions.favorite')}
-              aria-pressed={reactions.favorited}
-              aria-disabled={!online}
-              onClick={online ? reactions.onFavorite : undefined}
-            >
-              {reactions.favorited ? (
-                <IconStarred className="size-6 text-primary" />
-              ) : (
-                <IconStar className="size-6" />
-              )}
-            </Button>
-          )}
           {/* 메뉴에서 시트·대화상자를 여니 비모달(닫힌 메뉴가 포커스·포인터 잠금을 남기지 않게). */}
           <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
-              <Button variant="ghost" size="icon" aria-label={t('viewer.more')}>
+              <Button
+                ref={moreRef}
+                variant="ghost"
+                size="icon"
+                aria-label={t('viewer.more')}
+              >
                 <IconMore className="size-6" />
               </Button>
             </DropdownMenu.Trigger>
@@ -171,14 +155,46 @@ export function ViewerBars({
               <DropdownMenu.Content
                 align="end"
                 sideOffset={4}
-                className="dark z-50 min-w-48 rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
+                collisionPadding={8}
+                // 낮은 창에서는 메뉴 안에서 스크롤. 아래에 더 있으면 끝에 그늘.
+                className="dark z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto rounded-xl border scroll-hint p-1 text-popover-foreground shadow-lg"
               >
+                {/* 오프라인이면 서버에 쓰는 항목은 막음. 대기한 요청이 재연결 때 나가 화면을 옮기지 않게. */}
+                {reactions && (
+                  <DropdownMenu.Item
+                    className={MENU_ITEM}
+                    disabled={!online}
+                    onSelect={reactions.onFavorite}
+                  >
+                    {t(
+                      reactions.favorited
+                        ? 'reactions.favoriteRemove'
+                        : 'reactions.favoriteAdd',
+                    )}
+                  </DropdownMenu.Item>
+                )}
+                {/* 0 이면 볼 사람 없음. 오프라인에도 저장된 목록은 열림. */}
+                {reactions && reactions.likeCount > 0 && (
+                  <DropdownMenu.Item
+                    className={MENU_ITEM}
+                    onSelect={reactions.onLikers}
+                  >
+                    {t('reactions.likersTitle')}
+                  </DropdownMenu.Item>
+                )}
+                {info && (
+                  <DropdownMenu.Item
+                    className={MENU_ITEM}
+                    onSelect={info.onToggle}
+                  >
+                    {t(info.open ? 'viewer.closeInfo' : 'viewer.info')}
+                  </DropdownMenu.Item>
+                )}
                 <DropdownMenu.Item asChild className={MENU_ITEM}>
-                  <a href={download.href} download={downloadAttr}>
+                  <a href={download.href} download={download.filename ?? true}>
                     {t('viewer.downloadOriginal')}
                   </a>
                 </DropdownMenu.Item>
-                {/* 오프라인이면 막음. 대기한 요청이 재연결 때 나가 화면을 옮기지 않게. */}
                 {albums && (
                   <DropdownMenu.Item
                     className={MENU_ITEM}
@@ -239,105 +255,36 @@ export function ViewerBars({
         </div>
       </div>
 
-      <div
-        inert={!visible}
-        className={cn(
-          BAR,
-          'bottom-0 flex justify-between pb-[env(safe-area-inset-bottom)]',
-          hidden,
-        )}
-      >
-        <div className="flex">
+      {/* 높이와 여백은 styles.css 의 --viewer-bar. 여백을 뺀 나머지가 버튼. */}
+      {(reactions ?? loading) && (
+        <div
+          data-viewer-bar
+          inert={!visible}
+          className={cn(
+            BAR,
+            'bottom-0 h-(--viewer-bar) px-4 pt-(--viewer-bar-top) pb-(--viewer-bar-bottom)',
+            hidden,
+          )}
+        >
           {reactions && (
-            <>
-              <Button
-                variant="ghost"
-                className={cn(
-                  BAR_BUTTON,
-                  OFFLINE,
-                  reactions.likeCount > 0 &&
-                    'min-w-11 items-end has-[>svg]:pr-1',
-                )}
-                aria-label={t('reactions.like')}
-                aria-pressed={reactions.liked}
-                aria-disabled={!online}
-                onClick={online ? reactions.onLike : undefined}
-              >
-                {reactions.liked ? (
-                  <IconLiked aria-hidden className="text-primary" />
-                ) : (
-                  <IconLike aria-hidden />
-                )}
-              </Button>
-              {/* 0 이면 볼 사람 없음. 오프라인에도 캐시 목록은 열림. */}
-              {reactions.likeCount > 0 && (
-                <Button
-                  variant="ghost"
-                  className={COUNT_BUTTON}
-                  aria-label={t('reactions.likers', {
-                    count: reactions.likeCount,
-                  })}
-                  onClick={reactions.onLikers}
-                >
-                  {reactions.likeCount}
-                </Button>
-              )}
-              {reactions.comments && (
-                <Button
-                  variant="ghost"
-                  className={cn(
-                    BAR_BUTTON,
-                    'flex-row gap-1 text-sm font-semibold tabular-nums',
-                  )}
-                  aria-label={t('reactions.comments', {
-                    count: reactions.comments.count,
-                  })}
-                  aria-pressed={reactions.comments.open}
-                  onClick={reactions.comments.onOpen}
-                >
-                  <IconComment aria-hidden />
-                  {reactions.comments.count > 0 && reactions.comments.count}
-                </Button>
-              )}
-            </>
+            <ReactionButtons
+              tone="dark"
+              liked={reactions.liked}
+              likeCount={reactions.likeCount}
+              onLike={reactions.onLike}
+              comments={reactions.comments}
+              commentsRef={commentsRef}
+            />
           )}
         </div>
-        <div className="flex">
-          {info && (
-            <Button
-              variant="ghost"
-              className={BAR_BUTTON}
-              aria-pressed={info.open}
-              onClick={info.onToggle}
-            >
-              <IconInfo aria-hidden />
-              {t('viewer.info')}
-            </Button>
-          )}
-          <Button asChild variant="ghost" className={BAR_BUTTON}>
-            <a href={download.href} download={downloadAttr}>
-              <IconDownload aria-hidden />
-              {t('viewer.download')}
-            </a>
-          </Button>
-          {trash && (
-            <Button
-              variant="ghost"
-              className={BAR_BUTTON}
-              onClick={() => {
-                trash.onOpenChange(true)
-              }}
-            >
-              <IconDelete aria-hidden />
-              {t('viewer.trashShort')}
-            </Button>
-          )}
-        </div>
-      </div>
+      )}
 
       {trash && (
         <Dialog open={trash.open} onOpenChange={trash.onOpenChange}>
-          <DialogContent className="text-foreground">
+          <DialogContent
+            className="text-foreground"
+            onCloseAutoFocus={onCloseAutoFocus}
+          >
             <DialogHeader>
               <DialogTitle>{t('viewer.trashTitle')}</DialogTitle>
               <DialogDescription>

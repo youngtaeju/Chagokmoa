@@ -10,7 +10,7 @@ import {
   type CurvePoint,
   type GrowthKind,
 } from './lms'
-import { formatMeasure } from './useGrowth'
+import { formatMeasure, growthValue } from './useGrowth'
 
 // 그림 좌표계. 가로 100% 로 늘어남, 글자는 SVG 밖 HTML.
 const W = 320
@@ -27,10 +27,6 @@ interface Point {
 // WHO 곡선과 같은 환산(생후 일수 / 30.4375). 개월 기념일 규칙(lib/age)과 달리 소수 개월.
 function ageMonths(birthDate: string, date: string): number {
   return (dayNumber(birthDate, date) - 1) / DAYS_PER_MONTH
-}
-
-function valueOf(r: GrowthRecord, kind: GrowthKind): number | null {
-  return kind === 'height' ? r.height_cm : r.weight_kg
 }
 
 // 기록 범위를 덮는 눈금 간격의 배수 구간. 최소 한 칸.
@@ -63,7 +59,7 @@ export function GrowthChart({
   const descId = useId()
   const points: Point[] = records
     .flatMap((r) => {
-      const v = valueOf(r, kind)
+      const v = growthValue(r, kind)
       if (v === null) return []
       const x = ageMonths(baby.birth_date, r.measured_on)
       return x < 0 ? [] : [{ id: r.id, x, v }]
@@ -195,7 +191,7 @@ export function GrowthChart({
           <span
             key={v}
             aria-hidden
-            className="absolute left-0 w-11 -translate-y-1/2 text-right text-2xs text-muted-foreground tabular-nums"
+            className="absolute left-0 w-11 -translate-y-1/2 text-right text-2xs whitespace-nowrap text-muted-foreground tabular-nums"
             style={{ top: `${String((sy(v) / H) * 100)}%` }}
           >
             {t(unitKey, { value: fmt.format(v) })}

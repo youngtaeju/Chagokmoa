@@ -4,6 +4,7 @@ import { api, call } from '@/api/client'
 import type { Baby, GrowthRecord } from '@/api/types'
 import { hasRole, useMe } from '@/auth/session'
 import { useToday } from '@/settings/useSettings'
+import type { GrowthKind } from './lms'
 
 // 아기별 성장 기록. 쓰기, 고치기, 지우기 뒤 재조회 대상.
 export function growthKey(babyId: string) {
@@ -39,13 +40,20 @@ export function useCanRecord(baby: Baby): boolean {
   return hasRole(user, 'guardian') && isBorn(baby, today)
 }
 
+export function growthValue(
+  r: Pick<GrowthRecord, 'height_cm' | 'weight_kg'>,
+  kind: GrowthKind,
+): number | null {
+  return kind === 'height' ? r.height_cm : r.weight_kg
+}
+
 const numberFormats = new Map<string, Intl.NumberFormat>()
 
 // 키 소수 1자리, 몸무게 소수 2자리까지(끝 0 생략). 단위 포함.
 export function formatMeasure(
   t: TFunction,
   lng: string,
-  kind: 'height' | 'weight',
+  kind: GrowthKind,
   v: number,
 ): string {
   const digits = kind === 'height' ? 1 : 2
@@ -59,6 +67,19 @@ export function formatMeasure(
   return kind === 'height'
     ? t('growth.heightValue', { value })
     : t('growth.weightValue', { value })
+}
+
+// 키와 몸무게 각각 값이 있는 가장 최근 기록. 한 번도 안 잰 것은 없음.
+export function latestValues(
+  records: readonly GrowthRecord[],
+): { kind: GrowthKind; value: number; measuredOn: string }[] {
+  return (['height', 'weight'] as const).flatMap((kind) => {
+    const r = records.findLast((r) => growthValue(r, kind) !== null)
+    const value = r && growthValue(r, kind)
+    return r && value != null
+      ? [{ kind, value, measuredOn: r.measured_on }]
+      : []
+  })
 }
 
 // 키와 몸무게 표시 문구. 둘 중 있는 값만.

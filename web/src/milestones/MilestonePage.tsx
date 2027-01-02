@@ -204,7 +204,7 @@ export function MilestonePage() {
           <p className="text-sm wrap-anywhere text-muted-foreground tabular-nums">
             {[formatDate(m.achieved_on, i18n.language), ageText]
               .filter(Boolean)
-              .join(' · ')}
+              .join(', ')}
           </p>
           {range && (
             <p className="text-sm">{t('milestones.rangeNote', { range })}</p>
@@ -218,7 +218,7 @@ export function MilestonePage() {
         {m.assets.length > 0 && (
           <ul
             aria-label={t('milestones.photoGrid')}
-            className="-mx-4 grid grid-cols-3 gap-[2px] sm:grid-cols-4"
+            className="-mx-4 grid grid-cols-3 gap-[3px] sm:mx-0 sm:grid-cols-4"
           >
             {m.assets.map((a) => (
               <li key={a.id}>
@@ -253,7 +253,8 @@ export function MilestonePage() {
   }
 
   return (
-    <div className="-mt-4 grid grid-cols-1 gap-4 lg:mx-auto lg:max-w-[640px]">
+    // 키보드로 위로 이동할 때 포커스가 머리글(56px) 뒤에 숨지 않게. 늘 보이는 머리글 안은 제외.
+    <div className="-mt-4 grid grid-cols-1 gap-4 lg:mx-auto lg:max-w-[640px] [&_:is(a,button):not(header_*)]:scroll-mt-16">
       <header className="sticky top-0 z-10 -mx-4 flex min-h-14 items-center gap-1 bg-background px-2 py-1">
         <Button
           variant="ghost"

@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -123,9 +124,11 @@ describe('growth', () => {
     const section = await screen.findByRole('region', {
       name: ko.growth.title,
     })
-    expect(
-      await within(section).findByText('76.2cm · 9.1kg · 11월 3일'),
-    ).toBeInTheDocument()
+    // 최근 값은 크게, 아래에 잰 날.
+    const latest = await within(section).findByTestId('growth-latest')
+    expect(within(latest).getByText('76.2cm')).toBeInTheDocument()
+    expect(within(latest).getByText('9.1kg')).toBeInTheDocument()
+    expect(within(latest).getAllByText('11월 3일')).toHaveLength(1)
 
     const heightTab = within(section).getByRole('tab', {
       name: ko.growth.height,
@@ -175,6 +178,69 @@ describe('growth', () => {
     expect(
       within(section).getByRole('link', { name: ko.growth.viewAll }),
     ).toHaveAttribute('href', `/babies/${SKY.id}/growth`)
+  })
+
+  // 마지막 기록에 하나만 있으면 다른 값은 그 값이 있는 가장 최근 기록에서. 날짜는 값마다.
+  it('latest_per_kind', async () => {
+    renderGrowth(`/babies/${SKY.id}`, {
+      records: [...RECORDS, record('r4', '2026-11-09', 77, null)],
+    })
+    const latest = await screen.findByTestId('growth-latest')
+    const items = Array.from(latest.querySelectorAll('dl > div'))
+    expect(items.map((i) => i.textContent)).toEqual([
+      '키77cm11월 9일',
+      '몸무게9.1kg11월 3일',
+    ])
+    cleanup()
+
+    // 한 번도 안 잰 값은 없음.
+    renderGrowth(`/babies/${SKY.id}`, {
+      records: [record('r1', '2026-11-03', null, 9.1)],
+    })
+    const only = await screen.findByTestId('growth-latest')
+    expect(only.querySelectorAll('dl > div')).toHaveLength(1)
+    expect(only).toHaveTextContent('9.1kg')
+    expect(only).not.toHaveTextContent(/cm/)
+  })
+
+  // 처음 열리는 탭은 값이 있는 쪽. 아기를 바꾸면 그 아기 기준으로 다시.
+  it('first_tab_has_values', async () => {
+    const sea = babyFixture({ id: 'sea', name: '바다', sort_order: 1 })
+    const { user } = renderGrowth(`/babies/${SKY.id}`, {
+      babies: [SKY, sea],
+      extra: {
+        'GET /api/babies/sea/growth': () =>
+          json(200, [record('w1', '2026-11-03', null, 9.1)]),
+      },
+    })
+    const height = { name: ko.growth.height }
+    const weight = { name: ko.growth.weight }
+    await user.click(await screen.findByRole('tab', height))
+    await user.click(screen.getByRole('link', { name: '바다' }))
+    expect(
+      await screen.findByRole('img', { name: ko.growth.weightChart }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('tab', weight)).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(points()).toBe(1)
+  })
+
+  it('picked_tab_survives_record_change', async () => {
+    let records = [record('w1', '2026-11-03', null, 9.1)]
+    const { user, queryClient } = renderGrowth(`/babies/${SKY.id}`, {
+      extra: {
+        [`GET /api/babies/${SKY.id}/growth`]: () => json(200, records),
+      },
+    })
+    const weight = await screen.findByRole('tab', { name: ko.growth.weight })
+    expect(weight).toHaveAttribute('aria-selected', 'true')
+    await user.click(weight)
+    records = [...records, record('h1', '2026-11-04', 76, null)]
+    await act(() => queryClient.invalidateQueries({ queryKey: ['growth'] }))
+    expect(await screen.findByText('76cm')).toBeInTheDocument()
+    expect(weight).toHaveAttribute('aria-selected', 'true')
   })
 
   it('chart_without_curves', () => {
@@ -331,9 +397,10 @@ describe('growth', () => {
     const section = await screen.findByRole('region', {
       name: ko.growth.title,
     })
-    expect(
-      await within(section).findByText('76.2cm · 9.1kg · 11월 3일'),
-    ).toBeInTheDocument()
+    const latest = await within(section).findByTestId('growth-latest')
+    expect(latest).toHaveTextContent('76.2cm')
+    expect(latest).toHaveTextContent('9.1kg')
+    expect(latest).toHaveTextContent('11월 3일')
     expect(
       within(section).queryByRole('button', { name: ko.growth.addLabel }),
     ).not.toBeInTheDocument()
@@ -392,6 +459,8 @@ describe('growth', () => {
       expect.stringContaining('2026년 3월 26일'),
       expect.stringContaining('2025년 9월 26일'),
     ])
+    expect(rows[0]).toHaveTextContent(/^2026년 11월 3일, 1살 1개월/)
+    expect(rows[0]).toHaveTextContent('76.2cm, 9.1kg')
     expect(rows[0]).toHaveTextContent('병원')
 
     // 고치기. 기존 값 채움, 보낸 결과 반영.

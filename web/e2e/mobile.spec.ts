@@ -4,6 +4,7 @@ import {
   createRecords,
   createStory,
   FILES,
+  openViewerMenu,
   OWNER,
   expect,
   expectClearOfActionBar,
@@ -117,8 +118,9 @@ test('screens_fit_width', async ({ ownerPage: page }) => {
 
   await page.goto('/settings')
   await expect(
-    page.getByRole('heading', { name: OWNER.displayName }),
+    page.getByRole('link', { name: `${OWNER.displayName} 관리자` }),
   ).toBeVisible()
+  await expect(page.getByRole('link', { name: /^가족 \d+명$/ })).toBeVisible()
   await expectNoHorizontalOverflow(page)
 
   await page.goto('/settings/general')
@@ -228,8 +230,7 @@ test('browse_screens_fit_width', async ({ ownerPage: page }) => {
 
     await grid.getByRole('link').first().click()
     await expect(page).toHaveURL(/\/photos\/[0-9a-f-]+\?from=album&of=/)
-    await page.getByRole('button', { name: '더 보기' }).click()
-    await page.getByRole('menuitem', { name: '앨범에 담기' }).click()
+    await openViewerMenu(page, '앨범에 담기')
     const sheet = page.getByRole('dialog', { name: '앨범에 담기' })
     await expect(sheet.getByRole('checkbox', { name })).toBeChecked()
     await expectNoHorizontalOverflow(page)
@@ -307,8 +308,16 @@ test.describe('긴 목록', () => {
           page,
           page.getByRole('button', { name: action }),
         )
+        // 많이 내린 채 끝내도 보던 자리.
+        await page.evaluate(() => {
+          window.scrollTo(0, 1200)
+        })
         await page.getByRole('button', { name: '취소' }).click()
         expect((await pill.boundingBox())?.y, path).toBe(before)
+        await expect(
+          page.getByRole('button', { name: '고르기', exact: true }),
+        ).toBeFocused()
+        expect(await page.evaluate(() => window.scrollY), path).toBe(1200)
       }
 
       // 가장 좁은 영어 화면에서 100장 이상 골라도 줄과 글자가 화면 안.
@@ -344,6 +353,61 @@ test.describe('긴 목록', () => {
             height: e.getBoundingClientRect().height,
           })),
         ).toEqual({ fits: true, height: 44 })
+      }
+    } finally {
+      const del = await page.request.delete(`/api/albums/${id}`, {
+        headers: { 'X-Requested-With': 'Chagokmoa' },
+      })
+      expect(del.status()).toBeLessThan(300)
+    }
+  })
+
+  // 키보드로 오갈 때 포커스가 아래 메뉴와 붙은 머리글 뒤에 숨지 않음.
+  test('keyboard_focus_stays_clear', async ({ ownerPage: page }) => {
+    const baby = await firstBaby(page)
+    const created = await page.request.post('/api/albums', {
+      headers: { 'X-Requested-With': 'Chagokmoa' },
+      data: { name: '키보드' },
+    })
+    expect(created.status(), await created.text()).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+    await mockLongLists(page)
+    await mockActionBars(page)
+    // 세로 사진(4:5)이 머리글과 메뉴 사이에 다 들어가는 높이.
+    await page.setViewportSize({ width: 360, height: 780 })
+    // 포커스된 요소가 메뉴나 머리글과 겹치는 높이.
+    const covered = () =>
+      page.evaluate(() => {
+        const el = document.activeElement
+        // 끝까지 가면 body.
+        if (!el || el === document.body) return 0
+        const at = el.getBoundingClientRect()
+        return Math.max(
+          0,
+          ...Array.from(document.querySelectorAll('[data-tab-bar], header'))
+            .filter((bar) => !bar.contains(el))
+            .map((bar) => {
+              const box = bar.getBoundingClientRect()
+              return Math.min(at.bottom, box.bottom) - Math.max(at.top, box.top)
+            }),
+        )
+      })
+    try {
+      for (const path of [
+        '/',
+        '/dates',
+        `/babies/${baby.id}`,
+        '/settings',
+        `/albums/${id}`,
+      ]) {
+        await page.goto(path)
+        await page.waitForLoadState('networkidle')
+        for (const key of ['Tab', 'Shift+Tab']) {
+          for (let i = 0; i < 25; i++) {
+            await page.keyboard.press(key)
+            expect(await covered(), `${path} ${key}`).toBeLessThanOrEqual(1)
+          }
+        }
       }
     } finally {
       const del = await page.request.delete(`/api/albums/${id}`, {
@@ -528,7 +592,8 @@ test('comment_sheet_fits_width', async ({ ownerPage: page }) => {
   await expectThumbnailsLoaded(page, 2)
   await tiles(page).first().click()
   await expect(page).toHaveURL(/\/photos\//)
-  await page.getByRole('button', { name: /^댓글 보기/ }).click()
+  await expectNoHorizontalOverflow(page)
+  await page.getByRole('button', { name: /^댓글/ }).click()
   const sheet = page.getByRole('dialog', { name: /^댓글/ })
   await expect(sheet.getByRole('textbox', { name: '댓글 입력' })).toBeVisible()
   await expect(sheet.getByText(/고마워요/)).toBeVisible()
@@ -546,6 +611,22 @@ test('viewer_nav_buttons_visible', async ({ ownerPage: page }) => {
   await expect(page.locator('main video')).toBeVisible()
   const videoUrl = page.url()
   await expect(next).toBeInViewport()
+  // 재생 막대는 좋아요, 댓글 막대 바로 위. 겹침 없음.
+  const gap = await page.evaluate(() => {
+    const seek = document.querySelector('main input[type="range"]')
+    const bar = document.querySelector('[data-viewer-bar]')
+    if (!seek?.parentElement || !bar) throw new Error('막대 없음')
+    return (
+      bar.getBoundingClientRect().top -
+      seek.parentElement.getBoundingClientRect().bottom
+    )
+  })
+  expect(Math.abs(gap)).toBeLessThanOrEqual(1)
+  for (const name of [/^좋아요/, /^댓글/]) {
+    const button = page.getByRole('button', { name })
+    await expect(button).toBeInViewport({ ratio: 1 })
+    expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  }
   // 재생 버튼으로 재생 시작. 자동 재생 없음.
   const video = page.locator('main video')
   expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true)
@@ -678,6 +759,28 @@ test('upload_button_and_pill_fit', async ({ ownerPage: page }) => {
     expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(barBox.y)
     // 알약도 본문 끝을 가리지 않음.
     expect(bottom).toBeLessThanOrEqual(pillBox.y)
+
+    // 아래 메뉴가 없는 이야기 쓰기는 화면 바로 아래(12px).
+    await page.goto('/stories/new')
+    await expect(pill).toBeVisible()
+    await expect(bar).toHaveCount(0)
+    const low = await pill.boundingBox()
+    if (!low) throw new Error('알약 위치 없음')
+    expect(low.y + low.height).toBe(viewport.height - 12)
+    expect(await contentBottom()).toBeLessThanOrEqual(low.y)
+
+    // 데스크톱 왼쪽 메뉴의 올리기는 알약과 높이가 겹쳐도 포커스로 본문이 밀리지 않음.
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/settings')
+    await expect(pill).toBeVisible()
+    await page.getByRole('button', { name: '올리기' }).focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.evaluate(() => {
+      window.scrollTo(0, 0)
+    })
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: '올리기' })).toBeFocused()
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
   } finally {
     await page.evaluate(() => {
       localStorage.removeItem('cgm.upload.pending')
@@ -780,16 +883,14 @@ test('story_screens_fit_width', async ({ ownerPage: page }) => {
     await expect(
       page.getByRole('list', { name: '붙인 사진' }).locator('img'),
     ).toHaveCount(2)
-    // 긴 이야기에서도 스크롤 없이 하트 줄이 탭 바 위에 붙어 보임. 끝까지 내려도 같음.
-    const comments = page.getByRole('button', { name: '댓글 보기, 0개' })
+    // 긴 이야기에서도 스크롤 없이 좋아요 줄이 탭 바 위에 붙어 보임. 끝까지 내려도 같음.
+    const comments = page.getByRole('button', { name: '댓글', exact: true })
     await expect(comments).toBeInViewport({ ratio: 1 })
     const layout = () =>
       page.evaluate(() => {
         const tabs = document.querySelector('[data-testid="tab-bar"]')
-        const bar = document.querySelector(
-          'main [aria-label^="댓글 보기"]',
-        )?.parentElement
-        if (!tabs || !bar) throw new Error('하트 줄 없음')
+        const bar = document.querySelector('main [data-action-bar]')
+        if (!tabs || !bar) throw new Error('좋아요 줄 없음')
         return {
           screens: document.documentElement.scrollHeight / window.innerHeight,
           gap: Math.abs(

@@ -5,8 +5,9 @@ import { hasRole, useMe } from '@/auth/session'
 import { cn } from '@/lib/utils'
 import { isNavActive, useNavItems, type NavItem } from './navItems'
 
+// 좁은 화면(360px 미만)만 13px.
 const CELL =
-  'flex h-full w-full flex-col items-center justify-center gap-0.5 text-2xs whitespace-nowrap'
+  'flex h-full w-full flex-col items-center justify-center gap-0.5 text-2xs whitespace-nowrap min-[360px]:text-[14px]'
 
 function Tab({ item, active }: { item: NavItem; active: boolean }) {
   const Icon = active ? item.activeIcon : item.icon

@@ -19,7 +19,7 @@ const PREVIEW: Record<ThemePref, { page: string; bar: string }> = {
 
 const THEMES = ['system', 'light', 'dark'] as const
 
-// 설정 화면과 같은 규칙: 그룹 위 실선, 진한 라벨.
+// 설정 화면과 같은 규칙: 그룹 사이는 간격, 강조색 라벨.
 function Group({
   title,
   children,
@@ -29,8 +29,8 @@ function Group({
 }) {
   const id = useId()
   return (
-    <section className="border-t border-border pt-3 pb-2">
-      <h2 id={id} className="px-4 pb-2 text-xs font-bold">
+    <section className="pb-6">
+      <h2 id={id} className="px-4 pb-2 text-xs font-semibold text-accent-ink">
         {title}
       </h2>
       {children(id)}
@@ -38,16 +38,22 @@ function Group({
   )
 }
 
+// 설정 첫 화면의 상태 글과 공용.
+export function useThemeLabels(): Record<ThemePref, string> {
+  const { t } = useTranslation()
+  return {
+    system: t('settings.themeSystem'),
+    light: t('settings.themeLight'),
+    dark: t('settings.themeDark'),
+  }
+}
+
 // 고르는 즉시 적용. 같은 name 의 기본 라디오라 화살표 키 이동 지원.
 function ThemeGroup() {
   const { t } = useTranslation()
   const [theme, setTheme] = useTheme()
   const name = useId()
-  const labels: Record<ThemePref, string> = {
-    system: t('settings.themeSystem'),
-    light: t('settings.themeLight'),
-    dark: t('settings.themeDark'),
-  }
+  const labels = useThemeLabels()
   return (
     <Group title={t('settings.theme')}>
       {(labelId) => (
@@ -104,7 +110,7 @@ export function AppearanceSection({ user }: { user: User }) {
     { value: 'en', label: t('settings.localeEn') },
   ]
   return (
-    // 휴대폰은 실선이 화면 끝까지(-mx-4), 넓은 화면은 가운데 열.
+    // 휴대폰은 줄이 화면 끝까지(-mx-4), 넓은 화면은 가운데 열.
     <div className="-mx-4 grid sm:mx-0">
       <ThemeGroup />
       <Group title={t('settings.language')}>

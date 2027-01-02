@@ -50,7 +50,11 @@ function setup({
   const onClose = vi.fn()
   render(
     <QueryClientProvider client={qc}>
-      <AlbumPickSheet assetId="a" onClose={onClose} />
+      <AlbumPickSheet
+        assetId="a"
+        onClose={onClose}
+        onCloseAutoFocus={vi.fn()}
+      />
       <Toaster />
     </QueryClientProvider>,
   )

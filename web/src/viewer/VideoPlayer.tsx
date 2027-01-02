@@ -22,7 +22,7 @@ export function formatTime(seconds: number): string {
     : `${String(m)}:${s}`
 }
 
-// 포스터 + 가운데 재생 버튼으로 시작(자동 재생 없음). 컨트롤 줄은 하단 막대 바로 위.
+// 포스터 + 가운데 재생 버튼으로 시작(자동 재생 없음). 컨트롤 줄은 하단 막대 바로 위, 전체화면이면 맨 아래.
 export function VideoPlayer({
   src,
   poster,
@@ -209,7 +209,10 @@ export function VideoPlayer({
         data-no-gesture
         inert={!controlsVisible}
         className={cn(
-          'absolute inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-1 bg-black/70 px-2 text-white transition-opacity duration-200',
+          'absolute inset-x-0 z-10 flex items-center gap-1 bg-black/70 px-2 text-white transition-opacity duration-200',
+          fullscreenOn
+            ? 'bottom-0 pb-[env(safe-area-inset-bottom)]'
+            : 'bottom-(--viewer-bar)',
           !controlsVisible && 'opacity-0',
         )}
       >

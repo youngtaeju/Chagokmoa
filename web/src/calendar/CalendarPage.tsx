@@ -66,6 +66,12 @@ export function CalendarPage() {
   // 읽히는 일수 기준. 칩으로 고른 아기(지워졌으면 없음), 전체면 대표 아기.
   const reference = baby ? picked : primary
   const [picking, setPicking] = useState(false)
+  // 달이나 아기를 바꿔 조회하는 동안 비운 미리보기 자리의 높이. 화면이 짧아지며 스크롤이 밀리지 않게.
+  const preview = useRef<HTMLDivElement>(null)
+  const [held, setHeld] = useState(0)
+  const holdPreview = () => {
+    setHeld(preview.current?.offsetHeight ?? 0)
+  }
 
   // 달 밖, 미래 날짜는 무시.
   const requested =
@@ -76,6 +82,7 @@ export function CalendarPage() {
 
   const goMonth = useCallback(
     (m: string) => {
+      holdPreview()
       void navigate({
         search: { baby, month: m === thisMonth ? undefined : m },
         replace: true,
@@ -151,6 +158,7 @@ export function CalendarPage() {
           babies={babies}
           selected={baby}
           onSelect={(id) => {
+            holdPreview()
             void navigate({
               search: (s) => ({ ...s, baby: id }),
               replace: true,
@@ -224,9 +232,10 @@ export function CalendarPage() {
               onSelect={onSelect}
             />
           </div>
-          {totalLine && (
+          {(totalLine || query.isPending) && (
             <p className="pt-3 text-sm text-muted-foreground tabular-nums">
-              {totalLine}
+              {/* 조회 중에는 빈 줄로 자리 유지. */}
+              {totalLine || '\u00a0'}
             </p>
           )}
           {query.isError && (
@@ -238,9 +247,15 @@ export function CalendarPage() {
             </div>
           )}
         </div>
-        {selectedLabel && query.isSuccess && (
-          <div className="mt-5 lg:sticky lg:top-[calc(var(--gather-bar)+1rem)] lg:mt-0">
-            {selectedDay ? (
+        <div
+          ref={preview}
+          data-testid="calendar-preview"
+          className="mt-5 lg:sticky lg:top-[calc(var(--gather-bar)+1rem)] lg:mt-0"
+          style={query.isPending ? { minHeight: held } : undefined}
+        >
+          {selectedLabel &&
+            query.isSuccess &&
+            (selectedDay ? (
               <DayCard
                 key={selectedDay.date}
                 day={selectedDay}
@@ -253,9 +268,8 @@ export function CalendarPage() {
               />
             ) : (
               <EmptyDay label={selectedLabel} />
-            )}
-          </div>
-        )}
+            ))}
+        </div>
         {picking && (
           <MonthPickerSheet
             month={month}

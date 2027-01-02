@@ -258,6 +258,45 @@ describe('CalendarPage', () => {
     expect(scrollTo).not.toHaveBeenCalled()
   })
 
+  // 달이나 아기를 바꿔 조회하는 동안 미리보기 자리(높이)만 유지. 이전 내용은 안 보임.
+  it('preview_keeps_height_while_loading', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(320)
+    let release = () => {}
+    const { user } = renderCalendar({
+      path: '/calendar?date=2026-11-12',
+      babies: [SKY, SEA],
+      extra: {
+        'GET /api/days': async (req) => {
+          const params = new URL(req.url).searchParams
+          const from = params.get('from') ?? ''
+          if (params.get('baby_id') && from === '2026-11-01') {
+            await new Promise<void>((r) => {
+              release = r
+            })
+          }
+          const items = DAYS.filter(
+            (d) => d.date.slice(0, 7) === from.slice(0, 7),
+          )
+          return json(200, { items, next_cursor: null })
+        },
+      },
+    })
+    await screen.findByRole('article', { name: '11월 12일' })
+    const space = screen.getByTestId('calendar-preview')
+    expect(space.style.minHeight).toBe('')
+
+    await user.click(screen.getByRole('button', { name: '바다' }))
+    await waitFor(() => {
+      expect(space.style.minHeight).toBe('320px')
+    })
+    expect(space).toBeEmptyDOMElement()
+    release()
+    expect(
+      await within(space).findByRole('article', { name: '11월 12일' }),
+    ).toBeInTheDocument()
+    expect(space.style.minHeight).toBe('')
+  })
+
   it('preview_empty_day', async () => {
     renderCalendar()
     // 기본 고른 날 = 오늘(기록 없음).
@@ -475,12 +514,12 @@ describe('CalendarPage', () => {
   it('month_total_line', async () => {
     const { user } = renderCalendar()
     expect(
-      await screen.findByText('사진 21, 영상 1, 기록한 날 3일'),
+      await screen.findByText('사진 21장, 영상 1개, 기록한 날 3일'),
     ).toBeInTheDocument()
 
     // 0 항목 생략.
     await user.click(screen.getByRole('button', { name: '이전 달' }))
-    expect(await screen.findByText('사진 2, 기록한 날 1일')).toBeVisible()
+    expect(await screen.findByText('사진 2장, 기록한 날 1일')).toBeVisible()
 
     // 기록 없는 달은 줄 없음.
     await user.click(screen.getByRole('button', { name: '이전 달' }))

@@ -179,10 +179,13 @@ describe('TabBar', () => {
     )
   })
 
-  // 홈만 정확히 일치. 가족 화면은 설정 탭.
+  // 그날, 알림, 이야기는 홈, 마일스톤은 아기, 가족 화면은 설정.
   it.each([
     ['/', ko.nav.home],
     ['/?baby=x', ko.nav.home],
+    ['/days/2024-05-01', ko.nav.home],
+    ['/notifications', ko.nav.home],
+    ['/stories/x', ko.nav.home],
     ['/dates', ko.nav.gather],
     ['/calendar', ko.nav.gather],
     ['/albums', ko.nav.gather],
@@ -191,6 +194,7 @@ describe('TabBar', () => {
     ['/settings', ko.nav.me],
     ['/settings/devices', ko.nav.me],
     [`/babies/${SKY.id}`, ko.nav.babies],
+    ['/milestones/x', ko.nav.babies],
     ['/family', ko.nav.me],
   ])('selected_tab %s', async (path, name) => {
     const { router } = renderShell('guardian', path)
@@ -205,19 +209,13 @@ describe('TabBar', () => {
     expect(current[0]).toHaveAccessibleName(name)
   })
 
-  // 탭에 속하지 않는 화면은 선택 탭 없음.
-  it.each(['/days/2024-05-01', '/stories/x'])(
-    'no_selected_tab %s',
-    async (path) => {
-      const { router } = renderShell('guardian', path)
-      const tabs = await tabBar()
-      await waitFor(() => {
-        expect(router.state.status).toBe('idle')
-      })
-      const current = tabs
-        .getAllByRole('link')
-        .filter((l) => l.getAttribute('aria-current') === 'page')
-      expect(current).toHaveLength(0)
-    },
-  )
+  // 홈이 켜진 하위 화면에서 홈을 누르면 홈 첫 화면.
+  it('home_tab_from_day_goes_home', async () => {
+    const { router, user } = renderShell('guardian', '/days/2024-05-01')
+    const tabs = await tabBar()
+    await user.click(tabs.getByRole('link', { name: ko.nav.home }))
+    await waitFor(() => {
+      expect(router.state.location.href).toBe('/')
+    })
+  })
 })

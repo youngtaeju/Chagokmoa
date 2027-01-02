@@ -123,16 +123,16 @@ export function AppShell() {
     from: '/authed/shell/babies/$id/age/$age',
     shouldThrow: false,
   })
-  // 설정 탭 하위 화면(SubPage, 가족 포함), 모아보기와 앨범, 알림, 성장 기록 목록, 마일스톤 상세, 이야기 화면(쓰기, 상세, 고치기)은 자체 머리글. 셸 머리글은 오프라인 배너만.
+  // 설정 탭 화면 전부(가족 포함), 모아보기와 앨범, 알림, 아기 화면과 성장 기록 목록, 마일스톤 상세, 이야기 화면(쓰기, 상세, 고치기)은 자체 머리글. 셸 머리글은 오프라인 배너만.
   const ownHeader = useRouterState({
     select: (s) =>
-      /^\/settings\/[^/]/.test(s.location.pathname) ||
+      /^\/settings(\/|$)/.test(s.location.pathname) ||
       s.location.pathname === '/family' ||
       s.location.pathname === '/dates' ||
       s.location.pathname === '/calendar' ||
       s.location.pathname === '/notifications' ||
       /^\/albums(\/|$)/.test(s.location.pathname) ||
-      /^\/babies\/[^/]+\/growth$/.test(s.location.pathname) ||
+      /^\/babies(\/[^/]+(\/growth)?)?$/.test(s.location.pathname) ||
       /^\/milestones\/[^/]+$/.test(s.location.pathname) ||
       /^\/stories\/[^/]+(\/edit)?$/.test(s.location.pathname),
   })
@@ -196,7 +196,7 @@ export function AppShell() {
             className={cn(
               'px-4 pt-4 lg:pb-[calc(var(--action-bar)+2rem)]',
               fullScreen
-                ? 'pb-[calc(2rem+env(safe-area-inset-bottom))]'
+                ? 'pb-[calc(var(--tab-bar)+var(--upload-pill)+2rem)]'
                 : 'pb-[calc(var(--tab-bar)+var(--action-bar)+4rem)]',
               storyDetail && 'lg:min-h-0 lg:flex-1 lg:p-0',
             )}

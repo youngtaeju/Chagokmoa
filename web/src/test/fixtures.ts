@@ -248,6 +248,7 @@ export const emptyFeedRoutes = {
   'GET /api/days': () => json(200, { items: [], next_cursor: null }),
   'GET /api/memories': () => json(200, null),
   'GET /api/users': () => json(200, { users: [] }),
+  'GET /api/frames': () => json(200, { frames: [] }),
   'GET /api/notifications/unread-count': () => json(200, { count: 0 }),
   // 관리자 설정 화면의 새 버전 확인. 기본은 새 버전 없음
   'GET /api/update': () =>
