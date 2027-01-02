@@ -6,61 +6,64 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #1d1f21;
+  --foreground: #17191d;
   --card: #ffffff;
-  --card-foreground: #1d1f21;
+  --card-foreground: #17191d;
   --popover: #ffffff;
-  --popover-foreground: #1d1f21;
+  --popover-foreground: #17191d;
   /* 강조 채움. 위 글자는 항상 primary-foreground(흰 글자 대비 2:1). */
   --primary: #ff9e57;
   --primary-foreground: #3a1f07;
-  --secondary: #f4f5f6;
-  --secondary-foreground: #1d1f21;
+  --secondary: #f2f3f5;
+  --secondary-foreground: #17191d;
   /* 옅은 면. 숫자 상자, 입력칸, 비선택 칩. */
-  --muted: #f4f5f6;
-  /* 바탕 대비 4.9:1. 이보다 연한 글자색 금지. */
-  --muted-foreground: #6b7075;
+  --muted: #f2f3f5;
+  /* 바탕 대비 5.8:1. 이보다 연한 글자색 금지. */
+  --muted-foreground: #5f656e;
   /* shadcn 호버 면. 강조색 아님. */
-  --accent: #f4f5f6;
-  --accent-foreground: #1d1f21;
-  /* 강조 글자. 링크, D+, 선택 탭(바탕 대비 5.8:1). */
-  --accent-ink: #a64b08;
+  --accent: #f2f3f5;
+  --accent-foreground: #17191d;
+  /* 강조 글자. 링크, D+, 선택 탭(바탕 대비 7.2:1). */
+  --accent-ink: #8f3f05;
   /* 강조 옅은 면. 배지, 아바타 기본 원. */
   --accent-soft: #ffe6d1;
   --destructive: #b0303a;
   --destructive-foreground: #ffffff;
-  --border: #eceef0;
-  /* 입력칸, 체크박스 테두리. 바탕 대비 3.2:1(WCAG 1.4.11). */
-  --input: #8b9095;
+  /* 누른 좋아요. 바탕 대비 4.8:1. */
+  --like: #d92645;
+  --border: #e4e6ea;
+  /* 입력칸, 체크박스 테두리. 바탕 대비 3.4:1(WCAG 1.4.11). */
+  --input: #858b94;
   /* 채움색은 바탕 대비 부족. 포커스 링은 강조 글자색. */
   --ring: var(--accent-ink);
-  /* lg 12px(버튼, 입력, 상자), md 10px(개월 표지), xl 20px(시트 위). */
+  /* lg 12px(버튼, 입력), xl 16px(사진 카드), 2xl 20px(면 카드), 3xl 28px(시트 위). */
   --radius: 12px;
   color-scheme: light;
 }
 
 .dark {
   --background: #121416;
-  --foreground: #e8eaec;
+  --foreground: #e9ebee;
   --card: #121416;
-  --card-foreground: #e8eaec;
+  --card-foreground: #e9ebee;
   --popover: #121416;
-  --popover-foreground: #e8eaec;
+  --popover-foreground: #e9ebee;
   --primary: #ffb27a;
   --primary-foreground: #2a1404;
-  --secondary: #1c1f22;
-  --secondary-foreground: #e8eaec;
-  --muted: #1c1f22;
-  --muted-foreground: #9aa1a7;
-  --accent: #1c1f22;
-  --accent-foreground: #e8eaec;
+  --secondary: #202327;
+  --secondary-foreground: #e9ebee;
+  --muted: #202327;
+  --muted-foreground: #a3a9b1;
+  --accent: #202327;
+  --accent-foreground: #e9ebee;
   --accent-ink: #ffb27a;
   --accent-soft: #3a2414;
-  --destructive: #e5737a;
+  --destructive: #f0848b;
   --destructive-foreground: #121416;
-  --border: #2a2f33;
-  /* 바탕 대비 3.4:1. */
-  --input: #646b72;
+  --like: #ff6b81;
+  --border: #2b2f34;
+  /* 바탕 대비 4.2:1. */
+  --input: #737a83;
   --ring: var(--accent-ink);
   color-scheme: dark;
 }
@@ -124,6 +127,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-like: var(--like);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -145,26 +149,30 @@
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 8px);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 16px);
   --font-sans:
     'Pretendard Variable', Pretendard, ui-sans-serif, system-ui,
     'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
 }
 
-/* 크기 12/13/15/17/20/24px, 굵기 400/600/700. 컴포넌트는 font-medium 대신 font-semibold. */
+/* 크기 13/15/16/17/21/24/30px, 굵기 400/600/700/800. 컴포넌트는 font-medium 대신 font-semibold. */
 @theme {
-  --text-2xs: 12px;
+  --text-2xs: 13px;
   --text-2xs--line-height: 1.5;
-  --text-xs: 13px;
+  --text-xs: 15px;
   --text-xs--line-height: 1.5;
-  --text-sm: 15px;
+  --text-sm: 16px;
   --text-sm--line-height: 1.5;
   --text-base: 17px;
   --text-base--line-height: 1.5;
-  --text-lg: 20px;
+  --text-lg: 21px;
   --text-lg--line-height: 1.4;
   --text-xl: 24px;
   --text-xl--line-height: 1.33;
+  --text-2xl: 30px;
+  --text-2xl--line-height: 1.25;
   --font-weight-medium: 600;
   /* 사용자 동작 반응만. 200ms ease-out. */
   --default-transition-duration: 200ms;
@@ -172,9 +180,17 @@
 }
 
 @layer base {
+  *,
+  ::before,
+  ::after,
+  ::file-selector-button {
+    border-color: var(--border);
+  }
   body {
     @apply bg-background text-foreground font-sans;
     line-height: 1.5;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
   }
   h1,
   h2,

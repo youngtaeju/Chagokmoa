@@ -16,13 +16,13 @@ export function NotificationBell() {
           ? t('notifications.bellNew', { count: badge })
           : t('notifications.title')
       }
-      className="relative flex size-11 shrink-0 items-center justify-center rounded-full"
+      className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-muted"
     >
       <IconBell aria-hidden className="size-6" />
       {badge && (
         <span
           aria-hidden
-          className="absolute top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-2xs font-semibold text-white tabular-nums"
+          className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-2xs font-semibold text-destructive-foreground tabular-nums"
         >
           {badge}
         </span>

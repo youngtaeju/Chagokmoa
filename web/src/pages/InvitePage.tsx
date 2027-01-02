@@ -275,7 +275,11 @@ export function InvitePage() {
               >
                 {t('auth.invite.or')}
               </div>
-              <Button asChild variant="outline">
+              <Button
+                asChild
+                variant="outline"
+                className="border border-foreground bg-background hover:bg-accent"
+              >
                 <a
                   href={oidcSignupHref}
                   onClick={(e) => {

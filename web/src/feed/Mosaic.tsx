@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next'
 import type { AssetSummary, DaySummary } from '@/api/types'
 import { cn } from '@/lib/utils'
 import { Blurhash } from '@/timeline/Blurhash'
-import { thumbUrl } from '@/timeline/media'
+import { thumbUrl, TILE_FOCUS } from '@/timeline/media'
 import { Tile } from '@/timeline/Tile'
 import { useProcessingPoll } from '@/timeline/useTimeline'
 
@@ -78,7 +78,7 @@ export function Cell({
   )
 }
 
-// 4장 이상일 때 세 번째 칸. 사진 대신 그날 화면으로.
+// 7장 이상일 때 여섯째 칸. 사진 대신 그날 화면으로.
 function MoreCell({
   item,
   date,
@@ -99,7 +99,10 @@ function MoreCell({
       params={{ date }}
       search={{ baby }}
       aria-label={t('feed.viewAll', { date: label, count: total })}
-      className="relative block size-full overflow-hidden bg-muted focus-visible:z-10 focus-visible:-outline-offset-2"
+      className={cn(
+        'relative block size-full overflow-hidden bg-muted',
+        TILE_FOCUS,
+      )}
       style={
         item.dominant_color ? { backgroundColor: item.dominant_color } : {}
       }
@@ -118,15 +121,15 @@ function MoreCell({
       )}
       <span
         aria-hidden
-        className="absolute inset-0 grid place-items-center bg-black/50 text-lg font-bold text-white tabular-nums"
+        className="absolute inset-0 grid place-items-center bg-black/50 text-xl font-extrabold text-white tabular-nums"
       >
-        +{total - 2}
+        +{total - MAX_CELLS}
       </span>
     </Link>
   )
 }
 
-// 1칸, 2칸의 마지막 칸 오른쪽 아래. 안 보이는 비슷한 사진 수, 그날 화면으로.
+// 칸 오른쪽 아래. 안 보이는 비슷한 사진 수, 그날 화면으로.
 // 칸 안에서 사진 링크의 형제. 영상 칸이면 재생 길이 위로 올림.
 // 누르는 영역은 44px, 보이는 알약은 안쪽 span. z-10 은 포커스된 사진 칸(z-10)보다 위.
 function SimilarLink({
@@ -155,7 +158,7 @@ function SimilarLink({
         raised ? 'bottom-5' : 'bottom-0',
       )}
     >
-      <span className="flex items-center rounded-full bg-black/50 py-1 pr-0.5 pl-2 text-xs font-bold whitespace-nowrap text-white tabular-nums">
+      <span className="flex items-center rounded-full bg-black/65 py-1 pr-1 pl-3 text-xs font-semibold whitespace-nowrap text-white tabular-nums">
         {text}
         <IconChevron aria-hidden className="size-4" />
       </span>
@@ -163,17 +166,43 @@ function SimilarLink({
   )
 }
 
-// 피드 칸 폭(데스크톱 최대 640px) 기준 이미지 후보 크기.
-const SIZES = {
-  full: '(min-width: 640px) 640px, 100vw',
-  half: '(min-width: 640px) 320px, 50vw',
-  big: '(min-width: 640px) 427px, 67vw',
-  small: '(min-width: 640px) 213px, 33vw',
+// 서버 대표 사진 상한과 같음.
+const MAX_CELLS = 6
+
+// 6열 격자 안 칸 모양. sizes 는 피드 폭(데스크톱 최대 640px) 기준 이미지 후보 크기.
+// BIG 높이는 옆 작은 칸 두 줄이 정함.
+type Slot = { cell: string; sizes: string }
+const SINGLE: Slot = {
+  cell: 'col-span-6',
+  sizes: '(min-width: 640px) 640px, 100vw',
+}
+const WIDE: Slot = { ...SINGLE, cell: 'col-span-6 aspect-[3/2]' }
+const HALF: Slot = {
+  cell: 'col-span-3 aspect-square',
+  sizes: '(min-width: 640px) 320px, 50vw',
+}
+const BIG: Slot = {
+  cell: 'col-span-4 row-span-2',
+  sizes: '(min-width: 640px) 427px, 67vw',
+}
+const SMALL: Slot = {
+  cell: 'col-span-2 aspect-square',
+  sizes: '(min-width: 640px) 213px, 33vw',
 }
 
-// 서로 다른 장면 최대 3칸. 1칸 원본 비율, 2칸 정사각 둘, 3칸 큰 1장(2/3) + 작은 2장.
-// 1칸, 2칸에서 안 보이는 사진은 모두 보이는 사진과 비슷한 사진.
-// 화면 끝까지, 모서리 0, 간격 2px.
+function slotOf(count: number, index: number): Slot {
+  if (count === 1) return SINGLE
+  if (count === 2 || (count === 5 && index < 2)) return HALF
+  if (index > 0) return SMALL
+  return count === 4 ? WIDE : BIG
+}
+
+// "비슷한 사진 N장" 자리. 칸 수별 윗줄 마지막 칸(작은 칸에는 글자가 안 들어감).
+const SIMILAR_AT: Record<number, number> = { 1: 0, 2: 1, 3: 0, 4: 0, 5: 1 }
+
+// 서로 다른 장면 최대 6칸. 1칸 원본 비율, 2칸 반반, 3칸 큰 1 + 작은 2, 4칸 전체 폭 + 아래 3, 5칸 위 2 + 아래 3, 6칸 큰 1 + 작은 5.
+// 6칸 미만에서 안 보이는 사진은 모두 보이는 사진과 비슷한 사진. 6칸이면 더 있는 장면이 섞여 +N.
+// 화면 끝까지, 모서리 0, 간격 3px.
 export function Mosaic({
   day,
   label,
@@ -187,76 +216,54 @@ export function Mosaic({
 }) {
   const items = day.preview
   const total = day.photo_count + day.video_count
-  const [first, second, third] = items
-  if (!first) return null
+  const count = items.length
+  const hidden = total - count
+  if (count === 0) return null
 
-  const tile = (item: AssetSummary, sizes: string, fill = true) => (
-    <Tile
-      item={item}
-      baby={baby}
-      timezone={timezone}
-      sizes={sizes}
-      className={fill ? 'aspect-auto size-full' : undefined}
-    />
-  )
-
-  const hidden = total - items.length
-  const similar = (last: AssetSummary) =>
-    hidden > 0 && (
-      <SimilarLink
-        date={day.date}
-        label={label}
-        count={hidden}
-        baby={baby}
-        raised={last.kind === 'video'}
-      />
-    )
-
-  if (!second) {
-    return (
-      <ul>
-        <Cell
-          item={first}
-          className="relative isolate"
-          style={{ aspectRatio: singleAspect(first.width, first.height) }}
-        >
-          {tile(first, SIZES.full)}
-          {similar(first)}
-        </Cell>
-      </ul>
-    )
-  }
-  if (!third) {
-    return (
-      <ul className="grid grid-cols-2 gap-[2px]">
-        {[first, second].map((item) => (
-          <Cell key={item.id} item={item} className="relative isolate">
-            {tile(item, SIZES.half, false)}
-            {item === second && similar(second)}
-          </Cell>
-        ))}
-      </ul>
-    )
-  }
   return (
-    <ul className="grid aspect-[3/2] grid-cols-3 grid-rows-2 gap-[2px]">
-      <Cell item={first} className="col-span-2 row-span-2">
-        {tile(first, SIZES.big)}
-      </Cell>
-      <Cell item={second}>{tile(second, SIZES.small)}</Cell>
-      <Cell item={third}>
-        {total >= 4 ? (
-          <MoreCell
-            item={third}
-            date={day.date}
-            label={label}
-            total={total}
-            baby={baby}
-          />
-        ) : (
-          tile(third, SIZES.small)
-        )}
-      </Cell>
+    <ul className="grid grid-cols-6 gap-[3px]">
+      {items.map((item, i) => {
+        const { cell, sizes } = slotOf(count, i)
+        return (
+          <Cell
+            key={item.id}
+            item={item}
+            className={`relative isolate ${cell}`}
+            style={
+              count === 1
+                ? { aspectRatio: singleAspect(item.width, item.height) }
+                : undefined
+            }
+          >
+            {i === MAX_CELLS - 1 && hidden > 0 ? (
+              <MoreCell
+                item={item}
+                date={day.date}
+                label={label}
+                total={total}
+                baby={baby}
+              />
+            ) : (
+              <Tile
+                item={item}
+                baby={baby}
+                timezone={timezone}
+                sizes={sizes}
+                className="aspect-auto size-full"
+              />
+            )}
+            {hidden > 0 && i === SIMILAR_AT[count] && (
+              <SimilarLink
+                date={day.date}
+                label={label}
+                count={hidden}
+                baby={baby}
+                raised={item.kind === 'video'}
+              />
+            )}
+          </Cell>
+        )
+      })}
     </ul>
   )
 }

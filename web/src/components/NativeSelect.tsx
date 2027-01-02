@@ -1,3 +1,4 @@
+import IconArrow from '~icons/material-symbols/arrow-drop-down-rounded'
 import { useId, type ComponentProps } from 'react'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
@@ -7,13 +8,19 @@ export function NativeSelect({
   ...props
 }: ComponentProps<'select'>) {
   return (
-    <select
-      className={cn(
-        'h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base focus-visible:border-ring disabled:opacity-50 md:text-sm',
-        className,
-      )}
-      {...props}
-    />
+    <span className="relative block has-[select:disabled]:opacity-50">
+      <select
+        className={cn(
+          'h-11 w-full min-w-0 appearance-none truncate rounded-lg border border-input bg-background pr-10 pl-3 text-base focus-visible:border-ring md:text-sm',
+          className,
+        )}
+        {...props}
+      />
+      <IconArrow
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 right-2 size-6 -translate-y-1/2 text-muted-foreground"
+      />
+    </span>
   )
 }
 

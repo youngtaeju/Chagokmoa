@@ -318,15 +318,15 @@ function StoryForm({
   return (
     <div className="-mt-4 grid gap-4 lg:mx-auto lg:max-w-2xl">
       <header className="sticky top-0 z-10 -mx-4 flex min-h-14 items-center gap-1 border-b bg-background px-2 py-1">
-        <Button variant="ghost" className="text-[15px]" onClick={cancel}>
+        <Button variant="ghost" className="text-sm" onClick={cancel}>
           {t('common.cancel')}
         </Button>
-        <h1 className="min-w-0 flex-1 truncate text-center text-[17px] font-bold">
+        <h1 className="min-w-0 flex-1 truncate text-center text-base font-bold">
           {title}
         </h1>
         <Button
           variant="ghost"
-          className="text-[15px] font-bold text-accent-ink"
+          className="text-sm font-bold text-accent-ink"
           disabled={!canSubmit}
           onClick={() => void submit()}
         >
@@ -360,7 +360,7 @@ function StoryForm({
           aria-label={t('stories.body')}
           placeholder={t('stories.placeholder')}
           aria-invalid={over || undefined}
-          className="min-h-40 text-[15px] leading-relaxed md:text-[15px]"
+          className="min-h-40 text-sm leading-relaxed"
         />
         {over && (
           <p className="text-xs text-destructive tabular-nums">

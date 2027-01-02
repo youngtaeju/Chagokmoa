@@ -99,94 +99,156 @@ describe('FeedPage', () => {
   it('mosaic_layouts', async () => {
     renderFeed({
       days: () =>
-        page([
-          dayFixture('2024-05-10', { photo_count: 1 }),
-          dayFixture('2024-05-09', {
-            photo_count: 2,
-            preview: previewOf('2024-05-09', 2),
+        page(
+          [1, 2, 3, 4, 5, 6, 8].map((n, i) => {
+            const date = `2024-05-${String(10 - i).padStart(2, '0')}`
+            return dayFixture(date, {
+              photo_count: n,
+              preview: previewOf(date, Math.min(n, 6)),
+            })
           }),
-          dayFixture('2024-05-08', {
-            photo_count: 3,
-            preview: previewOf('2024-05-08', 3),
-          }),
-          dayFixture('2024-05-07', {
-            photo_count: 3,
-            video_count: 1,
-            preview: previewOf('2024-05-07', 3),
-          }),
-          dayFixture('2024-05-06', {
-            photo_count: 20,
-            preview: previewOf('2024-05-06', 3),
-          }),
-          // 장면이 1~2개뿐인 날. 나머지는 보이는 사진과 비슷한 사진.
-          dayFixture('2024-05-05', { photo_count: 11 }),
-          dayFixture('2024-05-04', {
-            photo_count: 6,
-            preview: previewOf('2024-05-04', 2),
-          }),
-        ]),
+        ),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+    await screen.findByRole('heading', { name: '5월 10일' })
 
     const cells = (name: string) =>
-      within(day(name)).getAllByRole('listitem').length
-    expect(cells('5월 10일 금요일')).toBe(1)
-    expect(cells('5월 9일 목요일')).toBe(2)
-    expect(cells('5월 8일 수요일')).toBe(3)
-    expect(cells('5월 7일 화요일')).toBe(3)
-    expect(cells('5월 6일 월요일')).toBe(3)
+      within(day(name))
+        .getAllByRole('listitem')
+        .map((li) => li.className)
+    const half = expect.stringContaining('col-span-3') as string
+    const third = expect.stringContaining('col-span-2') as string
+    const big = expect.stringMatching(/col-span-4.*row-span-2/) as string
+    const wide = expect.stringMatching(/col-span-6.*aspect-\[3\/2\]/) as string
+    expect(cells('5월 10일')).toHaveLength(1)
+    expect(cells('5월 9일')).toEqual([half, half])
+    expect(cells('5월 8일')).toEqual([big, third, third])
+    expect(cells('5월 7일')).toEqual([wide, third, third, third])
+    expect(cells('5월 6일')).toEqual([half, half, third, third, third])
+    const six = [big, third, third, third, third, third]
+    expect(cells('5월 5일')).toEqual(six)
+    expect(cells('5월 4일')).toEqual(six)
 
-    // 3장이면 +N 없음. 4장 이상이면 세 번째 칸이 그날 화면 링크.
-    expect(within(day('5월 8일 수요일')).queryByText(/^\+/)).toBeNull()
-    expect(
-      within(day('5월 8일 수요일')).getAllByRole('link', { name: /^사진,/ }),
-    ).toHaveLength(3)
-    expect(within(day('5월 7일 화요일')).getByText('+2')).toBeInTheDocument()
-    const twenty = day('5월 6일 월요일')
-    expect(within(twenty).getByText('+18')).toBeInTheDocument()
-    expect(
-      within(twenty).getAllByRole('link', { name: /^사진,/ }),
-    ).toHaveLength(2)
-
-    // 1칸, 2칸: 안 보이는 사진 수와 그날 화면 링크. 사진 칸은 그대로 뷰어 링크.
-    const eleven = day('5월 5일 일요일')
-    expect(cells('5월 5일 일요일')).toBe(1)
-    const tenMore = within(eleven).getByRole('link', {
-      name: '5월 5일 일요일 비슷한 사진 10장',
-    })
-    expect(tenMore).toHaveTextContent('비슷한 사진 10장')
-    expect(tenMore).toHaveAttribute('href', '/days/2024-05-05')
-    expect(
-      within(eleven).getByRole('link', { name: /^사진,/ }),
-    ).toHaveAttribute('href', '/photos/2024-05-05-a')
-    const six = day('5월 4일 토요일')
-    expect(cells('5월 4일 토요일')).toBe(2)
-    const fourMore = within(six).getByRole('link', {
-      name: '5월 4일 토요일 비슷한 사진 4장',
-    })
-    expect(fourMore).toHaveAttribute('href', '/days/2024-05-04')
-    // 마지막 칸 안, 사진 링크의 형제(링크 중첩 없음).
-    expect(within(six).getAllByRole('listitem')[1]).toContainElement(fourMore)
-    expect(fourMore.parentElement?.closest('a')).toBeNull()
-    expect(within(six).getAllByRole('link', { name: /^사진,/ })).toHaveLength(2)
-    // 다 보이는 날과 3칸인 날은 버튼 없음.
-    for (const name of [
-      '5월 10일 금요일',
-      '5월 9일 목요일',
-      '5월 8일 수요일',
-      '5월 7일 화요일',
-      '5월 6일 월요일',
-    ]) {
-      expect(within(day(name)).queryByText(/비슷한 사진/)).toBeNull()
+    // 6장까지는 모두 사진 링크, +N 없음.
+    for (const [name, n] of [
+      ['5월 10일', 1],
+      ['5월 9일', 2],
+      ['5월 8일', 3],
+      ['5월 7일', 4],
+      ['5월 6일', 5],
+      ['5월 5일', 6],
+    ] as const) {
+      expect(within(day(name)).queryByText(/^\+/)).toBeNull()
+      expect(
+        within(day(name)).getAllByRole('link', { name: /^사진,/ }),
+      ).toHaveLength(n)
     }
+    // 8장: 여섯째 칸이 그날 화면 링크.
+    const eight = within(day('5월 4일'))
+    expect(eight.getAllByRole('link', { name: /^사진,/ })).toHaveLength(5)
+    const more = eight.getByRole('link', { name: '5월 4일 8개 모두 보기' })
+    expect(more).toHaveTextContent('+2')
+    expect(more).toHaveAttribute('href', '/days/2024-05-04')
+    expect(eight.getAllByRole('listitem')[5]).toContainElement(more)
+    // 다 보이거나 +N 인 날은 비슷한 사진 없음.
+    expect(screen.queryByText(/비슷한 사진/)).toBeNull()
 
-    // 1장: 원본 비율, 세로 4:5 · 가로 16:9 범위. 크기 모르면 4:3.
+    // 1장: 원본 비율, 세로 4:5 ~ 가로 16:9 범위. 크기 모르면 4:3.
     expect(singleAspect(4032, 3024)).toBeCloseTo(4 / 3)
     expect(singleAspect(3024, 4032)).toBeCloseTo(4 / 5)
     expect(singleAspect(8000, 2000)).toBeCloseTo(16 / 9)
     expect(singleAspect(1080, 1350)).toBeCloseTo(4 / 5)
     expect(singleAspect(null, 3024)).toBeCloseTo(4 / 3)
     expect(singleAspect(4032, 0)).toBeCloseTo(4 / 3)
+  })
+
+  it('similar_link_position', async () => {
+    renderFeed({
+      days: () =>
+        page(
+          [1, 2, 3, 4, 5, 6].map((n, i) => {
+            const date = `2024-05-${String(10 - i).padStart(2, '0')}`
+            return dayFixture(date, {
+              photo_count: 11,
+              preview: previewOf(date, n),
+            })
+          }),
+        ),
+    })
+    await screen.findByRole('heading', { name: '5월 10일' })
+
+    // 보이는 칸 1~5: 윗줄 마지막 칸 안, 사진 링크의 형제(링크 중첩 없음).
+    for (const [name, shown, at] of [
+      ['5월 10일', 1, 0],
+      ['5월 9일', 2, 1],
+      ['5월 8일', 3, 0],
+      ['5월 7일', 4, 0],
+      ['5월 6일', 5, 1],
+    ] as const) {
+      const card = within(day(name))
+      const text = `비슷한 사진 ${String(11 - shown)}장`
+      const link = card.getByRole('link', { name: `${name} ${text}` })
+      expect(link).toHaveTextContent(text)
+      expect(link).toHaveAttribute(
+        'href',
+        `/days/2024-05-${name.slice(3, -1).padStart(2, '0')}`,
+      )
+      expect(card.getAllByRole('listitem')[at]).toContainElement(link)
+      expect(link.parentElement?.closest('a')).toBeNull()
+      expect(card.getAllByRole('link', { name: /^사진,/ })).toHaveLength(shown)
+      expect(card.queryByText(/^\+/)).toBeNull()
+    }
+    // 6칸: 더 있는 장면이 섞이므로 +N 만.
+    const six = within(day('5월 5일'))
+    expect(six.queryByText(/비슷한 사진/)).toBeNull()
+    expect(six.getByText('+5')).toBeInTheDocument()
+  })
+
+  it('more_cell_while_processing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const date = '2024-05-10'
+    const last = `${date}-5`
+    const preview = previewOf(date, 6).map((a) =>
+      a.id === last
+        ? { ...a, status: 'processing' as const, derivatives: {} }
+        : a,
+    )
+    renderFeed({
+      days: () =>
+        page([
+          dayFixture(date, { photo_count: 8, preview }),
+          dayFixture('2024-05-09', {
+            photo_count: 9,
+            preview: previewOf('2024-05-09', 6).map((a, i) =>
+              i === 5 ? { ...a, status: 'failed' as const } : a,
+            ),
+          }),
+        ]),
+      extra: {
+        [`GET /api/assets/${last}`]: () => json(200, assetFixture(last)),
+      },
+    })
+    const more = await screen.findByRole('link', {
+      name: '5월 10일 8개 모두 보기',
+    })
+    expect(more).toHaveTextContent('+2')
+    expect(more).toHaveAttribute('href', `/days/${date}`)
+    expect(more.querySelector('img')).toBeNull()
+    // 처리 실패여도 같은 표시와 이동.
+    const failed = screen.getByRole('link', { name: '5월 9일 9개 모두 보기' })
+    expect(failed).toHaveTextContent('+3')
+    expect(failed).toHaveAttribute('href', '/days/2024-05-09')
+
+    act(() => {
+      intersectAll()
+    })
+
+    await waitFor(() => {
+      expect(more.querySelector('img')).toHaveAttribute(
+        'src',
+        `/api/assets/${last}/thumb.webp`,
+      )
+    })
+    expect(more).toHaveTextContent('+2')
   })
 
   it('similar_link_keeps_baby_filter', async () => {
@@ -196,7 +258,7 @@ describe('FeedPage', () => {
     })
     expect(
       await screen.findByRole('link', {
-        name: '5월 10일 금요일 비슷한 사진 10장',
+        name: '5월 10일 비슷한 사진 10장',
       }),
     ).toHaveAttribute('href', `/days/2024-05-10?baby=${SKY.id}`)
   })
@@ -221,14 +283,14 @@ describe('FeedPage', () => {
           }),
         ]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+    await screen.findByRole('heading', { name: '5월 10일' })
 
     const similar = (name: string) =>
       within(day(name)).getByRole('link', { name: `${name} 비슷한 사진 4장` })
-    expect(within(day('5월 10일 금요일')).getByText('1:05')).toBeVisible()
-    expect(similar('5월 10일 금요일')).toBeVisible()
-    expect(similar('5월 10일 금요일')).toHaveClass('bottom-5')
-    expect(similar('5월 9일 목요일')).toHaveClass('bottom-0')
+    expect(within(day('5월 10일')).getByText('1:05')).toBeVisible()
+    expect(similar('5월 10일')).toBeVisible()
+    expect(similar('5월 10일')).toHaveClass('bottom-5')
+    expect(similar('5월 9일')).toHaveClass('bottom-0')
   })
 
   it('age_line_variants', async () => {
@@ -241,11 +303,9 @@ describe('FeedPage', () => {
           dayFixture('2024-05-09', { baby_ids: [SKY.id] }),
         ]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
-    expect(
-      within(day('5월 10일 금요일')).getByText('3개월 10일'),
-    ).toBeInTheDocument()
-    const special = day('5월 9일 목요일')
+    await screen.findByRole('heading', { name: '5월 10일' })
+    expect(within(day('5월 10일')).getByText('3개월 10일')).toBeInTheDocument()
+    const special = day('5월 9일')
     expect(within(special).getByText('100일')).toBeInTheDocument()
     expect(within(special).queryByText('3개월 9일')).toBeNull()
     cleanup()
@@ -260,16 +320,14 @@ describe('FeedPage', () => {
           dayFixture('2024-05-07', { baby_ids: [] }),
         ]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+    await screen.findByRole('heading', { name: '5월 10일' })
     expect(
-      within(day('5월 10일 금요일')).getByText(
-        '하늘 3개월 10일 · 바다 1살 2개월',
-      ),
+      within(day('5월 10일')).getByText('하늘 3개월 10일, 바다 1살 2개월'),
     ).toBeInTheDocument()
     expect(
-      within(day('5월 8일 수요일')).getByText('바다 1살 1개월'),
+      within(day('5월 8일')).getByText('바다 1살 1개월'),
     ).toBeInTheDocument()
-    expect(within(day('5월 7일 화요일')).queryByText(/개월|생후/)).toBeNull()
+    expect(within(day('5월 7일')).queryByText(/개월|생후/)).toBeNull()
     cleanup()
 
     // 필터로 1명: 이름 없이 그 아기 나이.
@@ -278,10 +336,8 @@ describe('FeedPage', () => {
       path: `/?baby=${SEA.id}`,
       days: () => page([dayFixture('2024-05-10', { baby_ids: [SEA.id] })]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
-    expect(
-      within(day('5월 10일 금요일')).getByText('1살 2개월'),
-    ).toBeInTheDocument()
+    await screen.findByRole('heading', { name: '5월 10일' })
+    expect(within(day('5월 10일')).getByText('1살 2개월')).toBeInTheDocument()
     cleanup()
 
     // 생일 전: 출산 예정 D-.
@@ -289,10 +345,46 @@ describe('FeedPage', () => {
       babies: [babyFixture({ birth_date: '2024-06-01' })],
       days: () => page([dayFixture('2024-05-10')]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+    await screen.findByRole('heading', { name: '5월 10일' })
     expect(
-      within(day('5월 10일 금요일')).getByText('출산 예정 D-22'),
+      within(day('5월 10일')).getByText('출산 예정 D-22'),
     ).toBeInTheDocument()
+  })
+
+  it('two_babies_ages_named', async () => {
+    const harin = babyFixture({ name: '하린', birth_date: '2024-02-23' })
+    const ijun = babyFixture({
+      id: SEA.id,
+      name: '이준',
+      birth_date: '2026-12-03',
+      sort_order: 1,
+    })
+    const { user } = renderFeed({
+      babies: [harin, ijun],
+      days: () =>
+        page([
+          dayFixture('2026-12-30', {
+            baby_ids: [harin.id, ijun.id],
+            milestones: [
+              milestoneFixture('m1', {
+                baby_id: harin.id,
+                preset_key: 'walk_alone',
+              }),
+            ],
+          }),
+        ]),
+    })
+    const card = await screen.findByRole('article')
+    expect(
+      within(card).getByText('하린 2살 10개월, 이준 생후 28일'),
+    ).toBeInTheDocument()
+    expect(within(card).getByText('하린 혼자 걷기')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '하린' }))
+
+    expect(await within(card).findByText('2살 10개월')).toBeInTheDocument()
+    expect(within(card).getByText('혼자 걷기')).toBeInTheDocument()
+    expect(within(card).queryByText(/하린|이준/)).toBeNull()
   })
 
   it('uploader_line', async () => {
@@ -326,17 +418,17 @@ describe('FeedPage', () => {
           }),
         ]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+    await screen.findByRole('heading', { name: '5월 10일' })
 
     const line = (date: string, name: string) => {
       const link = screen.getByRole('link', { name })
       expect(link).toHaveAttribute('href', `/days/${date}`)
     }
     await waitFor(() => {
-      line('2024-05-10', '준영이 올림 · 사진 3장')
+      line('2024-05-10', '준영이 올림, 사진 3장')
     })
-    line('2024-05-09', '엄마, 아빠가 올림 · 사진 1장 · 영상 2개')
-    line('2024-05-08', '엄마 외 2명이 올림 · 영상 1개')
+    line('2024-05-09', '엄마, 아빠가 올림, 사진 1장, 영상 2개')
+    line('2024-05-08', '엄마 외 2명이 올림, 영상 1개')
     line('2024-05-07', '사진 2장')
   })
 
@@ -361,30 +453,11 @@ describe('FeedPage', () => {
     expect(
       screen.getByRole('heading', { name: ko.feed.yesterday }),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: '5월 8일 수요일' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '5월 8일' })).toBeInTheDocument()
     // 달이 바뀔 때만 월 제목.
     expect(screen.getAllByRole('heading', { name: '2024년 5월' })).toHaveLength(
       1,
     )
-  })
-
-  it('day_divider_between_cards', async () => {
-    renderFeed({
-      days: () =>
-        page([
-          dayFixture('2024-05-10'),
-          dayFixture('2024-05-09'),
-          dayFixture('2024-04-30'),
-        ]),
-    })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
-    // 묶음 사이에만 선. 첫 카드와 월 제목 바로 아래 카드는 없음.
-    const lines = screen
-      .getAllByRole('article')
-      .map((a) => a.classList.contains('border-t'))
-    expect(lines).toEqual([false, true, false])
   })
 
   it('photo_click_opens_viewer', async () => {
@@ -435,24 +508,25 @@ describe('FeedPage', () => {
           dayFixture('2024-05-10', {
             photo_count: 18,
             video_count: 2,
-            preview: previewOf('2024-05-10', 3),
+            preview: previewOf('2024-05-10', 6),
           }),
         ]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+    await screen.findByRole('heading', { name: '5월 10일' })
     const href = `/days/2024-05-10?baby=${SKY.id}`
 
     const all = screen.getByRole('link', {
-      name: '5월 10일 금요일 20개 모두 보기',
+      name: '5월 10일 20개 모두 보기',
     })
     expect(all).toHaveAttribute('href', href)
     // 날짜 머리글, 아래 줄도 그날 화면.
-    expect(
-      screen.getByRole('link', { name: '5월 10일 금요일' }),
-    ).toHaveAttribute('href', href)
+    expect(screen.getByRole('link', { name: '5월 10일' })).toHaveAttribute(
+      'href',
+      href,
+    )
     expect(
       await screen.findByRole('link', {
-        name: 'guardian이(가) 올림 · 사진 18장 · 영상 2개',
+        name: 'guardian이(가) 올림, 사진 18장, 영상 2개',
       }),
     ).toHaveAttribute('href', href)
 
@@ -517,25 +591,32 @@ describe('FeedPage', () => {
     expect(header.queryByText('D+101')).toBeNull()
   })
 
-  it('empty_state_by_role', async () => {
+  it('home_empty_by_role', async () => {
     renderFeed({ role: 'family', days: () => page([]) })
 
-    expect(await screen.findByText(ko.feed.emptyFamily)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: '아직 올라온 사진이 없어요' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('가족이 사진을 올리면 여기에 보여요'),
+    ).toBeInTheDocument()
     expect(screen.queryByText(ko.feed.empty)).toBeNull()
     expect(
-      within(screen.getByRole('main')).queryByRole('button', {
-        name: ko.nav.add,
-      }),
+      within(screen.getByRole('main')).queryByRole('button'),
     ).not.toBeInTheDocument()
     cleanup()
 
     const click = vi.spyOn(HTMLInputElement.prototype, 'click')
     const { user } = renderFeed({ role: 'guardian', days: () => page([]) })
-    expect(await screen.findByText(ko.feed.empty)).toBeInTheDocument()
-    expect(screen.getByText(ko.feed.emptyHint)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: '첫 사진을 올려 보세요' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('올린 사진은 찍은 날짜별로 모여요.'),
+    ).toBeInTheDocument()
     await user.click(
       within(screen.getByRole('main')).getByRole('button', {
-        name: ko.nav.add,
+        name: '사진 올리기',
       }),
     )
     // 셸의 사진 선택창.
@@ -611,7 +692,7 @@ describe('FeedPage', () => {
           ? page([dayFixture('2024-04-30')])
           : page([dayFixture('2024-05-10')], '2024-05-10'),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+    await screen.findByRole('heading', { name: '5월 10일' })
     expect(requests).toHaveLength(1)
     expect(requests[0]?.searchParams.get('limit')).toBe('20')
     expect(requests[0]?.searchParams.has('cursor')).toBe(false)
@@ -621,7 +702,7 @@ describe('FeedPage', () => {
     })
 
     expect(
-      await screen.findByRole('heading', { name: '4월 30일 화요일' }),
+      await screen.findByRole('heading', { name: '4월 30일' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: '2024년 4월' }),
@@ -650,7 +731,7 @@ describe('FeedPage', () => {
         },
       },
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+    await screen.findByRole('heading', { name: '5월 10일' })
 
     act(() => {
       intersectAll()
@@ -664,13 +745,13 @@ describe('FeedPage', () => {
     ).toHaveLength(1)
     // 이미 받은 목록 유지.
     expect(
-      screen.getByRole('heading', { name: '5월 10일 금요일' }),
+      screen.getByRole('heading', { name: '5월 10일' }),
     ).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: ko.common.retry }))
 
     expect(
-      await screen.findByRole('heading', { name: '4월 30일 화요일' }),
+      await screen.findByRole('heading', { name: '4월 30일' }),
     ).toBeInTheDocument()
     expect(
       screen.queryByText(ko.errors.server.internal),
@@ -710,7 +791,7 @@ describe('FeedPage', () => {
       release?.()
     })
     expect(
-      await screen.findByRole('heading', { name: '5월 10일 금요일' }),
+      await screen.findByRole('heading', { name: '5월 10일' }),
     ).toBeInTheDocument()
     expect(screen.queryByText(ko.feed.emptyFiltered)).not.toBeInTheDocument()
   })
@@ -770,29 +851,24 @@ describe('FeedPage', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('day_card_shows_reaction_counts', async () => {
+  it('reaction_counts_text', async () => {
     renderFeed({
       days: () =>
         page([
-          dayFixture('2024-05-10', { like_count: 12, comment_count: 5 }),
+          dayFixture('2024-05-10', { like_count: 16, comment_count: 5 }),
           dayFixture('2024-05-09'),
           dayFixture('2024-05-08', { like_count: 3 }),
         ]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
+    await screen.findByRole('heading', { name: '5월 10일' })
 
-    const both = within(day('5월 10일 금요일')).getByRole('img', {
-      name: '하트 12개, 댓글 5개',
-    })
-    expect(both).toHaveTextContent('12')
-    expect(both).toHaveTextContent('5')
-    expect(
-      within(day('5월 9일 목요일')).queryByRole('img', { name: /하트|댓글/ }),
-    ).toBeNull()
-    const likesOnly = within(day('5월 8일 수요일')).getByRole('img', {
-      name: '하트 3개',
-    })
-    expect(likesOnly).toHaveTextContent('3')
+    const both = within(day('5월 10일'))
+    expect(both.getByText('좋아요 16')).toBeInTheDocument()
+    expect(both.getByText('댓글 5')).toBeInTheDocument()
+    expect(within(day('5월 9일')).queryByText(/좋아요|댓글/)).toBeNull()
+    const likesOnly = within(day('5월 8일'))
+    expect(likesOnly.getByText('좋아요 3')).toBeInTheDocument()
+    expect(likesOnly.queryByText(/댓글/)).toBeNull()
   })
 
   // 처리 전 촬영 시각은 파일 수정 시각 등. EXIF·영상 메타로 바뀌면 다른 날로 이동.
@@ -838,10 +914,10 @@ describe('FeedPage', () => {
     })
 
     expect(
-      await screen.findByRole('heading', { name: '4월 1일 월요일' }),
+      await screen.findByRole('heading', { name: '4월 1일' }),
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole('heading', { name: '5월 10일 금요일' }),
+      screen.queryByRole('heading', { name: '5월 10일' }),
     ).not.toBeInTheDocument()
     expect(requests).toHaveLength(2)
   })
@@ -893,7 +969,7 @@ describe('FeedPage', () => {
     })
 
     expect(
-      await screen.findByRole('heading', { name: '4월 1일 월요일' }),
+      await screen.findByRole('heading', { name: '4월 1일' }),
     ).toBeInTheDocument()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000)
@@ -975,17 +1051,18 @@ describe('FeedPage', () => {
           }),
         ]),
     })
-    await screen.findByRole('heading', { name: /^5월 10일 금요일/ })
-    // 머리글: 날짜 옆 마일스톤 두 개 + 외 N. 하루 묶음 이름은 날짜만.
-    const card = day('5월 10일 금요일')
-    expect(
-      within(card).getByText('· 🎉 혼자 걷기, 첫 수영 외 1'),
-    ).toBeInTheDocument()
+    await screen.findByRole('heading', { name: /^5월 10일/ })
+    // 날짜 아래 줄: 마일스톤 두 개 + 외 N. 하루 묶음 이름은 날짜만.
+    const card = day('5월 10일')
+    // 홈은 말줄임 없이 모두 표시.
+    expect(within(card).getByText('혼자 걷기, 첫 수영 외 1')).not.toHaveClass(
+      'truncate',
+    )
 
     // 모자이크 → 메타 줄 → 이야기 순서.
     const mosaic = within(card).getByRole('list')
     const meta = within(card).getByRole('link', {
-      name: '엄마가 올림 · 사진 1장',
+      name: '엄마가 올림, 사진 1장',
     })
     const story = within(card).getByRole('link', {
       name: '엄마 이야기: 혼자 걸었어요',
@@ -1000,7 +1077,7 @@ describe('FeedPage', () => {
     const block = body.closest('[data-story]')
     if (!(block instanceof HTMLElement)) throw new Error('이야기 블록 없음')
     expect(within(block).getByText('엄마')).toBeInTheDocument()
-    expect(within(block).getByRole('img', { name: '하트 3개' })).toBeVisible()
+    expect(within(block).getByText('좋아요 3')).toBeVisible()
     expect(within(block).queryByText(/^사진 \d장$/)).toBeNull()
     expect(block.querySelector('img')).toBeNull()
   })
@@ -1028,8 +1105,8 @@ describe('FeedPage', () => {
           }),
         ]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
-    const card = day('5월 10일 금요일')
+    await screen.findByRole('heading', { name: '5월 10일' })
+    const card = day('5월 10일')
     // 머리글 나이 줄, 사진 칸, 메타 줄 없음.
     expect(within(card).getByText('3개월 10일')).toBeInTheDocument()
     expect(within(card).queryByRole('list')).toBeNull()
@@ -1041,9 +1118,7 @@ describe('FeedPage', () => {
         .map((l) => l.getAttribute('href')),
     ).toEqual(['/stories/s1', '/stories/s2'])
     expect(within(card).getByText('열이 났어요')).toBeInTheDocument()
-    expect(
-      within(card).getByRole('img', { name: '댓글 2개' }),
-    ).toBeInTheDocument()
+    expect(within(card).getByText('댓글 2')).toBeInTheDocument()
   })
 
   it('milestone_only_day', async () => {
@@ -1076,13 +1151,13 @@ describe('FeedPage', () => {
           }),
         ]),
     })
-    await screen.findByRole('heading', { name: /^5월 10일 금요일/ })
-    const withNote = day('5월 10일 금요일')
-    expect(within(withNote).getByText('· 🎉 첫 이')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: /^5월 10일/ })
+    const withNote = day('5월 10일')
+    expect(within(withNote).getByText('첫 이')).toBeInTheDocument()
     expect(within(withNote).getByText('아래 앞니 하나')).toBeInTheDocument()
     expect(within(withNote).queryByRole('list')).toBeNull()
-    const noNote = day('5월 9일 목요일')
-    expect(within(noNote).getByText('· 🎉 뒤집기')).toBeInTheDocument()
+    const noNote = day('5월 9일')
+    expect(within(noNote).getByText('뒤집기')).toBeInTheDocument()
     expect(within(noNote).getByText('아빠가 기록')).toBeInTheDocument()
   })
 
@@ -1111,8 +1186,8 @@ describe('FeedPage', () => {
           }),
         ]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
-    const block = within(day('5월 10일 금요일'))
+    await screen.findByRole('heading', { name: '5월 10일' })
+    const block = within(day('5월 10일'))
       .getByText('지난주 바다 사진')
       .closest('[data-story]')
     if (!(block instanceof HTMLElement)) throw new Error('이야기 블록 없음')
@@ -1148,8 +1223,8 @@ describe('FeedPage', () => {
           }),
         ]),
     })
-    await screen.findByRole('heading', { name: '5월 10일 금요일' })
-    const card = day('5월 10일 금요일')
+    await screen.findByRole('heading', { name: '5월 10일' })
+    const card = day('5월 10일')
     const more = await within(card).findByRole('button', {
       name: ko.stories.more,
     })
@@ -1176,7 +1251,7 @@ describe('FeedPage', () => {
     expect(more).toHaveAccessibleName(ko.stories.less)
     expect(more).toHaveAttribute('aria-expanded', 'true')
     expect(
-      screen.getByRole('heading', { name: '5월 10일 금요일' }),
+      screen.getByRole('heading', { name: '5월 10일' }),
     ).toBeInTheDocument()
     await u.keyboard('{Enter}')
     expect(long).toHaveClass('line-clamp-3')

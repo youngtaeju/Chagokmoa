@@ -24,7 +24,7 @@ export function PushBanner() {
   // on === null: 이 기기 구독 확인 중. 켜져 있을 수 있어 숨김.
   if (support !== 'supported' || on !== false || dismissed) return null
   return (
-    <div className="grid gap-2 rounded-xl bg-accent-soft px-4 py-3">
+    <div className="grid gap-2 rounded-2xl bg-accent-soft px-4 py-3">
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 text-sm text-accent-ink">
           {t('push.banner')}

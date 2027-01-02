@@ -247,7 +247,7 @@ function MilestoneForm({
       {presetKey && (milestone || range) && (
         <div className="grid gap-0.5">
           {milestone && (
-            <p className="text-[15px] font-semibold">
+            <p className="text-sm font-semibold">
               {milestoneLabel(t, milestone)}
             </p>
           )}

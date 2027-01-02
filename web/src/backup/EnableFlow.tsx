@@ -21,7 +21,7 @@ const COMPOSE_EXAMPLE = `services:
 export function MountNotice() {
   const { t } = useTranslation()
   return (
-    <div className="grid gap-2 rounded-xl bg-muted p-4 text-sm">
+    <div className="grid gap-2 rounded-2xl bg-muted p-4 text-sm">
       <p className="font-semibold">{t('backup.mountTitle')}</p>
       <p>{t('backup.mountDesc')}</p>
       <pre className="overflow-x-auto rounded-md bg-background p-3 font-mono text-xs">

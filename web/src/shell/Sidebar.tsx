@@ -90,7 +90,7 @@ export function Sidebar({ onAdd }: { onAdd: () => void }) {
               )}
               {t('notifications.title')}
               {badge && (
-                <span className="ml-auto rounded-full bg-destructive px-1.5 text-2xs font-semibold text-white tabular-nums">
+                <span className="ml-auto rounded-full bg-destructive px-1.5 text-2xs font-semibold text-destructive-foreground tabular-nums">
                   {badge}
                 </span>
               )}

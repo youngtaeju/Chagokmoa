@@ -103,7 +103,7 @@ export function CommentThread({
               }}
             />
           ) : (
-            <p className="py-8 text-center text-[15px] text-muted-foreground">
+            <p className="py-8 text-center text-sm text-muted-foreground">
               {t('comments.empty')}
             </p>
           )
@@ -287,11 +287,11 @@ export function CommentSheet({
           >
             <span className="absolute top-2 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-muted-foreground/50" />
           </button>
-          <SheetTitle className="pointer-events-none relative shrink-0 text-[17px] font-bold tabular-nums">
+          <SheetTitle className="pointer-events-none relative shrink-0 text-base font-bold tabular-nums">
             {t('comments.title', { count })}
           </SheetTitle>
           {summary && (
-            <p className="pointer-events-none relative ml-auto flex min-w-0 items-center gap-1 text-[13px] text-muted-foreground">
+            <p className="pointer-events-none relative ml-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
               <IconLiked aria-hidden className="size-4 shrink-0 text-primary" />
               <span className="truncate">{summary}</span>
             </p>

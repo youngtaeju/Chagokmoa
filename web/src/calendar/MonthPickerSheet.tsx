@@ -92,7 +92,7 @@ export function MonthPickerSheet({
                       className={cn(
                         'h-11 rounded-full text-sm tabular-nums disabled:text-muted-foreground',
                         current
-                          ? 'bg-primary font-semibold text-primary-foreground'
+                          ? 'bg-foreground font-semibold text-background'
                           : 'hover:bg-muted',
                       )}
                     >

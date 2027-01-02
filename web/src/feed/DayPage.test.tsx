@@ -102,10 +102,10 @@ describe('DayPage', () => {
     expect(
       await screen.findByRole('heading', { name: '2024년 5월 9일 목요일' }),
     ).toBeInTheDocument()
-    // 나이(100일 배지) · 개수.
+    // 나이(100일 배지), 개수.
     const header = within(screen.getByRole('banner'))
     expect(await header.findByText('100일')).toBeInTheDocument()
-    expect(header.getByText(/사진 7장 · 영상 1개/)).toBeInTheDocument()
+    expect(header.getByText(/사진 7장, 영상 1개/)).toBeInTheDocument()
 
     const tiles = await screen.findAllByRole('link', { name: /^사진,/ })
     expect(tiles).toHaveLength(8)
@@ -113,7 +113,7 @@ describe('DayPage', () => {
     expect(grid?.className).toContain('grid-cols-3')
     expect(grid?.className).toContain('sm:grid-cols-4')
     expect(grid?.className).toContain('lg:grid-cols-6')
-    expect(grid?.className).toContain('gap-[2px]')
+    expect(grid?.className).toContain('gap-[3px]')
     expect(assetRequests[0]?.searchParams.get('date')).toBe('2024-05-09')
   })
 
@@ -124,9 +124,8 @@ describe('DayPage', () => {
 
     await screen.findByRole('heading', { name: '2024년 5월 9일 목요일' })
     const header = within(screen.getByRole('banner'))
-    expect(
-      await header.findByRole('img', { name: '하트 4개, 댓글 2개' }),
-    ).toHaveTextContent('42')
+    expect(await header.findByText('좋아요 4')).toBeInTheDocument()
+    expect(header.getByText('댓글 2')).toBeInTheDocument()
   })
 
   it('day_tile_shows_reaction_badge', async () => {
@@ -154,19 +153,19 @@ describe('DayPage', () => {
     })
 
     const both = await screen.findByRole('link', {
-      name: /하트 3개, 댓글 2개$/,
+      name: /좋아요 3개, 댓글 2개$/,
     })
     expect(within(both).getByText('3')).toBeInTheDocument()
     expect(within(both).getByText('2')).toBeInTheDocument()
 
-    const likeOnly = screen.getByRole('link', { name: /하트 1개$/ })
+    const likeOnly = screen.getByRole('link', { name: /좋아요 1개$/ })
     expect(within(likeOnly).getByText('1')).toBeInTheDocument()
     expect(likeOnly).not.toHaveAccessibleName(/댓글/)
 
     const tiles = screen.getAllByRole('link', { name: /^사진,/ })
     expect(tiles).toHaveLength(3)
     const none = tiles[2]
-    expect(none).not.toHaveAccessibleName(/하트|댓글/)
+    expect(none).not.toHaveAccessibleName(/좋아요|댓글/)
     expect(none?.querySelector('span[aria-hidden]')).toBeNull()
   })
 
@@ -277,10 +276,11 @@ describe('DayPage', () => {
           }),
         ),
     })
-    // 머리글 날짜 옆 마일스톤. 제목 이름은 날짜만.
+    // 머리글 날짜 아래 마일스톤. 제목 이름은 날짜만.
     await screen.findByRole('heading', { name: '2024년 5월 9일 목요일' })
     const header = within(screen.getByRole('banner'))
-    expect(await header.findByText('· 🎉 첫 이')).toBeInTheDocument()
+    // 고정 머리글이라 한 줄 말줄임.
+    expect(await header.findByText('첫 이')).toHaveClass('truncate')
 
     const tiles = await screen.findAllByRole('link', { name: /^사진,/ })
     const story = screen.getByRole('link', {

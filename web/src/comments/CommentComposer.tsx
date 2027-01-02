@@ -81,11 +81,11 @@ export function CommentComposer({
   return (
     <div className="relative shrink-0 border-t border-border px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       {editing && (
-        <div className="flex items-center gap-1 text-[13px] text-muted-foreground">
+        <div className="flex items-center gap-1 text-xs text-muted-foreground">
           <span>{t('comments.editing')}</span>
           <Button
             variant="ghost"
-            className="h-11 px-2 text-[13px]"
+            className="h-11 px-2 text-xs"
             onClick={onEditDone}
           >
             {t('common.cancel')}
@@ -105,7 +105,7 @@ export function CommentComposer({
             aria-label={t('comments.input')}
             placeholder={t('comments.placeholder')}
             aria-invalid={over || undefined}
-            className="max-h-[calc(4lh+1.25rem+2px)] min-h-11 resize-none overflow-y-auto py-2.5 text-[15px] leading-normal md:text-[15px]"
+            className="max-h-[calc(4lh+1.25rem+2px)] min-h-11 overflow-y-auto py-2.5 text-sm leading-normal"
           />
           <Button
             className="h-11 shrink-0"
@@ -116,7 +116,7 @@ export function CommentComposer({
           </Button>
         </div>
       ) : (
-        <p className="flex min-h-11 items-center justify-center text-[13px] text-muted-foreground">
+        <p className="flex min-h-11 items-center justify-center text-xs text-muted-foreground">
           {t('comments.offline')}
         </p>
       )}

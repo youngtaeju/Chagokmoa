@@ -13,8 +13,11 @@ export function FeedPage() {
   return (
     <div className="mx-auto max-w-[640px]">
       <h1 className="sr-only">{t('nav.home')}</h1>
-      <PushPromptCard />
-      <MemoryCard baby={baby} />
+      {/* 카드가 하나도 없으면 여백 없음. */}
+      <div className="grid grid-cols-1 gap-3 not-empty:mb-7">
+        <PushPromptCard />
+        <MemoryCard baby={baby} />
+      </div>
       <DayFeed filter={{ baby }} />
     </div>
   )

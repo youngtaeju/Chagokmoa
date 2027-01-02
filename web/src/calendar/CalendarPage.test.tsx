@@ -64,7 +64,7 @@ function previewOf(date: string, n: number) {
 const DAYS: DaySummary[] = [
   dayFixture('2026-11-12', {
     photo_count: 18,
-    preview: previewOf('2026-11-12', 3),
+    preview: previewOf('2026-11-12', 6),
     milestones: [
       milestoneFixture('m1', {
         preset_key: 'walk_alone',
@@ -202,7 +202,9 @@ describe('CalendarPage', () => {
     expect(router.history.length).toBe(before)
     expect(c12).toHaveAttribute('aria-pressed', 'true')
     const heading = screen.getByRole('heading', { name: /11월 12일 목요일/ })
-    expect(heading).toHaveTextContent('혼자 걷기')
+    // 마일스톤은 날짜 아래 줄. 제목 이름은 날짜만.
+    expect(heading).toHaveTextContent(/^11월 12일 목요일$/)
+    expect(screen.getByText('혼자 걷기')).toBeInTheDocument()
     // 미리보기 = 모자이크 + 그날 보기.
     expect(
       screen.getByRole('link', { name: '11월 12일 목요일 18개 모두 보기' }),
@@ -470,7 +472,7 @@ describe('CalendarPage', () => {
     // 12px, 700.
     expect(within(c6).getByTestId('day-mark')).toHaveClass(
       'right-1',
-      'text-2xs',
+      'text-[12px]',
       'font-bold',
     )
     const dot = within(c6).getByTestId('story-dot')

@@ -37,3 +37,7 @@ export function videoUrl(id: string): string {
 export function originalUrl(id: string): string {
   return `${base(id)}/original`
 }
+
+// 사진 칸 포커스 테두리. 칸 안 이미지가 outline 을 덮어 위에 겹쳐 그림. 안쪽 바탕색 줄은 어두운 사진 대비용.
+export const TILE_FOCUS =
+  'focus-visible:z-10 focus-visible:-outline-offset-2 focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:border-[3px] focus-visible:after:border-ring focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-background'

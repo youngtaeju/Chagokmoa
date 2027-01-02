@@ -1032,7 +1032,7 @@ describe('ViewerPage', () => {
     expect(like).toHaveAttribute('aria-pressed', 'false')
     expect(like.className).toContain('has-[>svg]:pr-1')
     const count = screen.getByRole('button', {
-      name: '하트 누른 가족 보기, 4명',
+      name: '좋아요 누른 가족 보기, 4명',
     })
     expect(count).toHaveTextContent('4')
     const star = screen.getByRole('button', { name: ko.reactions.favorite })
@@ -1059,7 +1059,7 @@ describe('ViewerPage', () => {
     const like = await screen.findByRole('button', { name: ko.reactions.like })
     expect(like.className).not.toContain('has-[>svg]:pr-1')
     expect(
-      screen.queryByRole('button', { name: /하트 누른 가족 보기/ }),
+      screen.queryByRole('button', { name: /좋아요 누른 가족 보기/ }),
     ).toBeNull()
   })
 
@@ -1080,7 +1080,7 @@ describe('ViewerPage', () => {
       screen.queryByRole('button', { name: ko.reactions.favorite }),
     ).toBeNull()
     expect(
-      screen.queryByRole('button', { name: /하트 누른 가족 보기/ }),
+      screen.queryByRole('button', { name: /좋아요 누른 가족 보기/ }),
     ).toBeNull()
   })
 
@@ -1128,7 +1128,7 @@ describe('ViewerPage', () => {
       },
     })
     await user.click(
-      await screen.findByRole('button', { name: '하트 누른 가족 보기, 2명' }),
+      await screen.findByRole('button', { name: '좋아요 누른 가족 보기, 2명' }),
     )
     const sheet = await screen.findByRole('dialog', {
       name: ko.reactions.likersTitle,
@@ -1195,7 +1195,7 @@ describe('ViewerPage', () => {
     expect(star).toHaveAttribute('aria-pressed', 'false')
 
     await user.click(
-      screen.getByRole('button', { name: '하트 누른 가족 보기, 1명' }),
+      screen.getByRole('button', { name: '좋아요 누른 가족 보기, 1명' }),
     )
     const sheet = await screen.findByRole('dialog', {
       name: ko.reactions.likersTitle,

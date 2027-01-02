@@ -207,7 +207,7 @@ export function GrowthChart({
           <span
             key={m}
             className={cn(
-              'absolute top-0 text-2xs text-muted-foreground tabular-nums',
+              'absolute top-0 text-2xs whitespace-nowrap text-muted-foreground tabular-nums',
               i === ticks.length - 1
                 ? '-translate-x-full'
                 : i > 0 && '-translate-x-1/2',

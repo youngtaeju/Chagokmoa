@@ -1,11 +1,13 @@
 import { Link } from '@tanstack/react-router'
 import IconClose from '~icons/material-symbols/close-rounded'
+import IconStory from '~icons/material-symbols/edit-note-rounded'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatDate } from '@/lib/dates'
-import { cn } from '@/lib/utils'
+import { useUsers } from '@/members/useUsers'
 import { useToday } from '@/settings/useSettings'
-import { previewUrl } from '@/timeline/media'
+import { MentionText } from '@/stories/StoryBlock'
+import { thumbUrl } from '@/timeline/media'
 import { useMemory } from './useMemory'
 
 const DISMISSED_KEY = 'cgm.memory.dismissed'
@@ -27,18 +29,18 @@ function writeDismissed(date: string): void {
   }
 }
 
-// 홈 맨 위 오늘의 추억. 사진 있는 날은 대표 사진 위 흰 글자, 글만 있는 날은 옅은 면과 이야기 첫 줄.
+// 홈 맨 위 오늘의 추억 한 줄. 작은 사진, 제목, 날짜와 장수. 사진 없는 날은 글 아이콘과 이야기 첫 줄.
 // 추억 없음, 조회 실패는 자리 없음. ✕ 는 오늘 하루 숨김.
 export function MemoryCard({ baby }: { baby: string | undefined }) {
   const { t, i18n } = useTranslation()
   const today = useToday()
   const memory = useMemory(baby).data
+  const users = useUsers().data?.users ?? []
   const [dismissed, setDismissed] = useState(readDismissed)
   if (!memory || dismissed === today) return null
 
   const { day } = memory
   const first = day.preview[0]
-  // 처리 중, 실패 사진은 이미지 없이 옅은 면.
   const cover = first?.status === 'ready' ? first : undefined
   const title = t(`memory.${memory.kind}`, { count: memory.n })
   const meta = [
@@ -47,45 +49,33 @@ export function MemoryCard({ baby }: { baby: string | undefined }) {
     day.video_count > 0 ? t('feed.videos', { count: day.video_count }) : null,
   ]
     .filter((v) => v != null)
-    .join(' · ')
-  const story = day.stories[0]?.body.split('\n')[0]
+    .join(', ')
+  const story = first ? undefined : day.stories[0]?.body.split('\n')[0]
 
   return (
-    <section className="relative pt-2">
+    <section className="flex items-center rounded-2xl bg-muted p-2.5">
       <Link
         to="/days/$date"
         params={{ date: day.date }}
         search={{ baby }}
-        className="relative block h-40 overflow-hidden rounded-2xl bg-accent-soft"
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg"
       >
-        {cover ? (
-          <>
+        {/* 처리 중, 실패 사진은 이미지 없이 옅은 면. */}
+        <span className="grid size-15 shrink-0 place-items-center overflow-hidden rounded-lg bg-accent-soft text-accent-ink">
+          {cover ? (
             <img
-              src={previewUrl(cover.id)}
+              src={thumbUrl(cover.id)}
               alt=""
-              className="absolute inset-0 size-full object-cover"
+              className="size-full object-cover"
             />
-            <span
-              aria-hidden
-              className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"
-            />
-          </>
-        ) : null}
-        <span
-          className={
-            cover
-              ? 'absolute right-14 bottom-3 left-3 grid text-white [text-shadow:0_1px_4px_rgb(0_0_0/0.45)]'
-              : 'absolute inset-y-3 right-0 left-3 grid content-between pr-11 text-accent-ink'
-          }
-        >
-          {!cover && story && (
-            <span className="line-clamp-3 text-sm wrap-anywhere text-foreground">
-              {story}
-            </span>
+          ) : (
+            !first && <IconStory aria-hidden className="size-7" />
           )}
-          <span className="grid">
-            <span className="text-base font-bold">{title}</span>
-            <span className="text-xs tabular-nums">{meta}</span>
+        </span>
+        <span className="grid min-w-0">
+          <span className="font-bold">{title}</span>
+          <span className="truncate text-xs text-muted-foreground tabular-nums">
+            {story ? <MentionText body={story} users={users} /> : meta}
           </span>
         </span>
       </Link>
@@ -96,14 +86,9 @@ export function MemoryCard({ baby }: { baby: string | undefined }) {
           setDismissed(today)
           writeDismissed(today)
         }}
-        className={cn(
-          'absolute top-2 right-0 flex size-11 items-center justify-center',
-          cover
-            ? 'text-white [filter:drop-shadow(0_1px_3px_rgb(0_0_0/0.5))]'
-            : 'text-accent-ink',
-        )}
+        className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground"
       >
-        <IconClose aria-hidden className="size-5" />
+        <IconClose aria-hidden className="size-5.5" />
       </button>
     </section>
   )

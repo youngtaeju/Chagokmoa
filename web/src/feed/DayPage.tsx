@@ -110,7 +110,7 @@ export function DayPage() {
         </div>
       )}
       {/* 꺼진 쿼리도 이전 날 목록(placeholder)을 돌려줌. 사진 없는 날은 그리지 않음. */}
-      <ul className="-mx-4 grid grid-cols-3 gap-[2px] sm:grid-cols-4 lg:grid-cols-6">
+      <ul className="-mx-4 grid grid-cols-3 gap-[3px] sm:grid-cols-4 lg:grid-cols-6">
         {(hasMedia ? items : []).map((item) => (
           <Cell key={item.id} item={item}>
             <Tile

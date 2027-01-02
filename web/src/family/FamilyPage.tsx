@@ -40,7 +40,7 @@ function MemberRow({
       </span>
       <span className="grid min-w-0 flex-1 gap-0.5 text-left">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-[15px] font-semibold">
+          <span className="truncate text-sm font-semibold">
             {user.display_name}
           </span>
           {self && (
@@ -51,7 +51,7 @@ function MemberRow({
         </span>
         {/* 서버가 owner 와 본인에게만 이메일을 줌. */}
         {(manage || self) && (
-          <span className="truncate text-[13px] text-muted-foreground">
+          <span className="truncate text-xs text-muted-foreground">
             {user.email ?? t('members.noEmail')}
           </span>
         )}
@@ -103,7 +103,7 @@ function PendingInvites() {
 
   return (
     <section aria-labelledby="family-invites" className="grid gap-2">
-      <h2 id="family-invites" className="text-[17px] font-semibold">
+      <h2 id="family-invites" className="text-base font-semibold">
         {t('members.invitesTitle')}
       </h2>
       <FormError error={invites.error ?? revoke.error} />
@@ -203,13 +203,13 @@ export function FamilyPage() {
         </section>
         {manage && <PendingInvites />}
         <section aria-labelledby="family-roles" className="grid gap-2">
-          <h2 id="family-roles" className="text-[17px] font-semibold">
+          <h2 id="family-roles" className="text-base font-semibold">
             {t('members.rolesTitle')}
           </h2>
           <dl className="grid gap-2 text-sm">
             {ROLES.map((r) => (
               <div key={r} className="flex gap-2">
-                <dt className="w-16 shrink-0 font-semibold">
+                <dt className="w-20 shrink-0 font-semibold">
                   {t(`roles.${r}`)}
                 </dt>
                 <dd className="text-muted-foreground">{t(`roles.${r}Desc`)}</dd>

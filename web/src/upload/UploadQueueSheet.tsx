@@ -28,11 +28,15 @@ export function UploadQueueSheet() {
     <AdaptiveSheet title={t('upload.queue')} onClose={uploadStore.closeQueue}>
       <div className="grid gap-4">
         {resumable && (
-          <div className="grid gap-3 rounded-lg bg-muted p-3">
+          <div className="grid gap-3 rounded-2xl bg-muted p-3">
             <p className="text-sm">{t('upload.resumeHint')}</p>
             <div className="flex flex-wrap gap-2">
               <Button onClick={picker.resume}>{t('upload.repick')}</Button>
-              <Button variant="outline" onClick={uploadStore.discardResumable}>
+              <Button
+                variant="outline"
+                className="bg-background hover:bg-background/70"
+                onClick={uploadStore.discardResumable}
+              >
                 {t('upload.discard')}
               </Button>
             </div>

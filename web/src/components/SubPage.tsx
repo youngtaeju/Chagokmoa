@@ -42,11 +42,11 @@ export function SubPage({
             <span className="sr-only">{`${section} ${title}`}</span>
             {/* 좁은 화면은 묶음 이름부터 말줄임. */}
             <span aria-hidden className="flex min-w-0 items-baseline">
-              <span className="min-w-0 truncate font-semibold text-muted-foreground">
+              <span className="min-w-0 shrink-[9999] truncate font-semibold text-muted-foreground">
                 {section}
               </span>
               <span className="shrink-0 px-1.5 text-muted-foreground">›</span>
-              <span className="min-w-0 shrink-[0.01] truncate">{title}</span>
+              <span className="min-w-0 truncate">{title}</span>
             </span>
           </h1>
         ) : (

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 const KEY_FILE_NAME = 'chagokmoa-recovery-key.txt'
 
@@ -25,19 +26,26 @@ export function KeyBox({ recoveryKey }: { recoveryKey: string }) {
   }
 
   return (
-    <div className="grid gap-3 rounded-xl bg-muted p-4">
+    <div className="grid gap-3 rounded-2xl bg-muted p-4">
       <p className="text-sm font-semibold">{t('backup.keyLabel')}</p>
       <p className="font-mono text-lg font-bold tracking-wide break-all select-all sm:text-xl">
         {recoveryKey}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => void copy()}>
+        <Button
+          variant="outline"
+          className="bg-background hover:bg-background/70"
+          onClick={() => void copy()}
+        >
           {t('common.copy')}
         </Button>
         <a
           href={file}
           download={KEY_FILE_NAME}
-          className={buttonVariants({ variant: 'outline' })}
+          className={cn(
+            buttonVariants({ variant: 'outline' }),
+            'bg-background hover:bg-background/70',
+          )}
         >
           {t('backup.keyDownload')}
         </a>

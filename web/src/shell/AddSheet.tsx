@@ -79,7 +79,7 @@ export function AddSheet({
         className="mx-auto w-full max-w-lg gap-0"
       >
         <SheetHeader className="pr-14">
-          <SheetTitle className="text-[17px] font-bold">
+          <SheetTitle className="text-base font-bold">
             {t('addSheet.title')}
           </SheetTitle>
         </SheetHeader>
@@ -88,7 +88,7 @@ export function AddSheet({
             <li key={key}>
               <button
                 type="button"
-                className="flex min-h-14 w-full items-center gap-4 rounded-xl px-3 text-left text-[15px] font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-14 w-full items-center gap-4 rounded-xl px-3 text-left text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => {
                   onOpenChange(false)
                   run()

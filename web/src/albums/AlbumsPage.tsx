@@ -191,7 +191,7 @@ export function AlbumsPage() {
                   type="button"
                   disabled={!online}
                   onClick={startCreate}
-                  className="grid aspect-square w-full place-content-center justify-items-center gap-1 rounded-xl border-[1.5px] border-dashed text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                  className="grid aspect-square w-full place-content-center justify-items-center gap-1 rounded-xl border-[1.5px] border-dashed border-input text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                 >
                   <IconAdd aria-hidden className="size-6" />
                   {t('albums.new')}

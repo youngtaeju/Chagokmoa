@@ -104,7 +104,7 @@ export function BabyPicker({
                 className={cn(
                   'truncate rounded-full px-3 py-1 text-sm',
                   on
-                    ? 'bg-primary font-semibold text-primary-foreground'
+                    ? 'bg-foreground font-semibold text-background'
                     : 'bg-muted',
                 )}
               >

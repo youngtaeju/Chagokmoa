@@ -15,7 +15,7 @@ import { useUploadPicker } from '@/upload/picker'
 import { albumsKeyRoot } from './useAlbums'
 
 const OPTION =
-  'flex min-h-14 w-full items-center gap-4 rounded-xl px-3 text-left text-[15px] font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
+  'flex min-h-14 w-full items-center gap-4 rounded-xl px-3 text-left text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
 
 // 사진 추가 시트. 올린 사진 고르기(고른 것만 넣기) / 새로 올리기(업로드 확인 시트 + 앨범 대상).
 export function AddPhotosSheet({

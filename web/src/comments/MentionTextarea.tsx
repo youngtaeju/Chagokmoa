@@ -130,7 +130,7 @@ export function MentionTextarea({
               id={optionId(i)}
               role="option"
               aria-selected={i === activeIndex}
-              className="flex min-h-11 cursor-default items-center rounded-lg px-3 text-[15px] aria-selected:bg-accent"
+              className="flex min-h-11 cursor-default items-center rounded-lg px-3 text-sm aria-selected:bg-accent"
               // 입력칸 포커스 유지.
               onMouseDown={(e) => {
                 e.preventDefault()

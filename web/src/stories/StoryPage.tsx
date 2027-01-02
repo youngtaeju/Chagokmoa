@@ -332,7 +332,7 @@ export function StoryPage() {
     content = (
       <>
         <div className="grid gap-1">
-          <AgeLine parts={ages} className="text-xs" />
+          <AgeLine parts={ages} />
           <p className="flex flex-wrap gap-x-2 text-xs wrap-anywhere text-muted-foreground">
             <span className="font-semibold text-foreground">{author}</span>
             {s.edited_at && <span>{t('comments.edited')}</span>}
