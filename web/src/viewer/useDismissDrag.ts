@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -14,6 +15,8 @@ const DISMISS_VELOCITY = 0.5
 const SLOP = 10
 // 속도 계산 구간.
 const VELOCITY_WINDOW_MS = 100
+
+const IDLE = { offset: 0, dragging: false }
 
 type Sample = { y: number; t: number }
 type Drag = {
@@ -37,7 +40,7 @@ export function useDismissDrag(
   ref: RefObject<HTMLElement | null>,
   { enabled, onDismiss }: { enabled: boolean; onDismiss: () => void },
 ) {
-  const [state, setState] = useState({ offset: 0, dragging: false })
+  const [state, setState] = useState(IDLE)
   const opts = useRef({ enabled, onDismiss })
   useLayoutEffect(() => {
     opts.current = { enabled, onDismiss }
@@ -52,7 +55,7 @@ export function useDismissDrag(
 
     function cancel() {
       drag = null
-      setState({ offset: 0, dragging: false })
+      setState(IDLE)
     }
 
     function onDown(e: PointerEvent) {
@@ -127,5 +130,9 @@ export function useDismissDrag(
     }
   }, [ref])
 
-  return state
+  const reset = useCallback(() => {
+    setState(IDLE)
+  }, [])
+
+  return { ...state, reset }
 }

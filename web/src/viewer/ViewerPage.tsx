@@ -283,7 +283,6 @@ export function ViewerPage() {
     },
   })
 
-  // 확대, 편집, 휴지통 확인은 항목마다 초기화. 정보/댓글 패널은 주소 기준이라 넘겨도 같은 탭 유지(go).
   const [shownId, setShownId] = useState(id)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [trashOpen, setTrashOpen] = useState(false)
@@ -296,14 +295,6 @@ export function ViewerPage() {
   function focusMore(e: Event) {
     e.preventDefault()
     moreRef.current?.focus()
-  }
-  if (shownId !== id) {
-    setShownId(id)
-    zoom.reset()
-    setEditing(null)
-    setTrashOpen(false)
-    setLikersOpen(false)
-    setAlbumsOpen(false)
   }
 
   // 변경 응답 도착 시점의 열린 항목. 응답 전에 넘겼으면 이동하지 않음.
@@ -371,28 +362,6 @@ export function ViewerPage() {
     })
   }
 
-  // 시트 기록에서 다른 사진으로 넘긴 뒤(화면을 돌려 옆 패널이 됐거나 휴지통 뒤 다음 사진) 닫으면
-  // 아래 기록은 시트를 연 사진. 보던 사진으로 교체.
-  useEffect(() => {
-    let last = router.history.location
-    return router.history.subscribe(({ location, action }) => {
-      const left = last
-      last = location
-      if (
-        action.type !== 'BACK' ||
-        !left.state.sheet ||
-        left.pathname === location.pathname
-      )
-        return
-      void navigate({
-        to: '/photos/$id',
-        params: { id: shownRef.current },
-        search: { baby, from, of },
-        replace: true,
-      })
-    })
-  }, [router, navigate, baby, from, of])
-
   // 이전/다음은 기록 교체(열린 패널과 시트 기록 표시 유지). 닫으면 뷰어 진입 전 위치로.
   function go(target: string | undefined) {
     if (!target) return
@@ -407,11 +376,12 @@ export function ViewerPage() {
 
   const [closing, setClosing] = useState(false)
   const closeTimer = useRef<number | undefined>(undefined)
+  // 닫히는 중 사진이 바뀌면 닫기 취소. 다시 닫아도 뒤로 이동은 한 번만.
   useEffect(
     () => () => {
       window.clearTimeout(closeTimer.current)
     },
-    [],
+    [id],
   )
   function close() {
     if (closing) return
@@ -439,6 +409,44 @@ export function ViewerPage() {
     enabled: !!media && !zoom.isZoomed && !closing && !scrubbing,
     onDismiss: close,
   })
+
+  // 시트 기록에서 다른 사진으로 넘긴 뒤(화면을 돌려 옆 패널이 됐거나 휴지통 뒤 다음 사진) 닫으면
+  // 아래 기록은 시트를 연 사진. 보던 사진으로 교체.
+  // 같은 사진의 기록으로 돌아오면 아래 항목별 초기화가 없어 닫힘, 끌기만 초기화.
+  const resetDrag = drag.reset
+  useEffect(() => {
+    let last = router.history.location
+    return router.history.subscribe(({ location, action }) => {
+      const left = last
+      last = location
+      if (action.type !== 'BACK' && action.type !== 'GO') return
+      if (left.pathname === location.pathname) {
+        setClosing(false)
+        resetDrag()
+        return
+      }
+      if (action.type !== 'BACK' || !left.state.sheet) return
+      void navigate({
+        to: '/photos/$id',
+        params: { id: shownRef.current },
+        search: { baby, from, of },
+        replace: true,
+      })
+    })
+  }, [router, navigate, baby, from, of, resetDrag])
+
+  // 확대, 닫힘, 끌기, 편집, 휴지통 확인은 항목마다 초기화. 정보/댓글 패널은 주소 기준이라 넘겨도 같은 탭 유지(go).
+  // 닫으면 다른 사진일 수 있음(다른 사진의 알림으로 온 경우). 다시 마운트되지 않아 직접 초기화.
+  if (shownId !== id) {
+    setShownId(id)
+    zoom.reset()
+    setClosing(false)
+    drag.reset()
+    setEditing(null)
+    setTrashOpen(false)
+    setLikersOpen(false)
+    setAlbumsOpen(false)
+  }
 
   const restore = useMutation({
     mutationFn: (assetId: string) =>

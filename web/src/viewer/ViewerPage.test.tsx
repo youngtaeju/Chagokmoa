@@ -1816,6 +1816,11 @@ describe('ViewerPage', () => {
       }
       return { ...app, add }
     }
+    type App = Awaited<ReturnType<typeof enter>>
+
+    async function clickClose(user: App['user']) {
+      await user.click(screen.getByRole('button', { name: ko.common.close }))
+    }
 
     it('open_sheet_keeps_entry', async () => {
       const { router, user, add } = await enter()
@@ -1876,6 +1881,88 @@ describe('ViewerPage', () => {
       await screen.findByRole('dialog', { name: /^댓글/ })
       expect(router.state.location.href).toBe('/photos/b?panel=comments')
       expect(router.history.length).toBe(length + 1)
+    })
+
+    // a 에서 b 의 알림으로 이동한 상태. 이전/다음은 앨범 순서(a, b).
+    async function enterOther() {
+      const app = await enter()
+      await push(`/photos/b?from=album&of=${ALBUM}`)
+      await atPath(app.router, '/photos/b')
+      await detailLoaded()
+      return app
+    }
+    async function atPath(router: App['router'], path: string) {
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe(path)
+      })
+    }
+    // 닫힘 상태가 남지 않은 화면. 숨은 막대는 inert.
+    async function viewerShown() {
+      await waitFor(() => {
+        expect(document.querySelector('[data-viewer]')).not.toHaveClass(
+          'opacity-0',
+        )
+      })
+      expect(screen.getByRole('main').style.transform).toBe('')
+      expect(
+        screen
+          .getByRole('button', { name: ko.common.close })
+          .closest('[inert]'),
+      ).toBeNull()
+    }
+
+    const CLOSES: [string, (user: App['user']) => Promise<void> | void][] = [
+      ['button', clickClose],
+      [
+        'drag',
+        () => {
+          dragDown(screen.getByRole('main'))
+        },
+      ],
+    ]
+
+    it.each(CLOSES)('close_other_photo_shows_previous %s', async (_, close) => {
+      const { router, user } = await enterOther()
+      await close(user)
+      await atPath(router, '/photos/a')
+      await detailLoaded()
+      await viewerShown()
+
+      await clickClose(user)
+      await atPath(router, '/')
+    })
+
+    // b 에서 a 로 넘긴 뒤 닫으면 아래 기록도 a. 사진이 바뀌지 않는 뒤로 이동.
+    it.each(CLOSES)('close_onto_same_photo_shows_it %s', async (_, close) => {
+      const { router, user } = await enterOther()
+      const index = router.history.location.state.__TSR_index
+      await user.keyboard('{ArrowLeft}')
+      await atPath(router, '/photos/a')
+      await detailLoaded()
+
+      await close(user)
+      await waitFor(() => {
+        expect(router.history.location.state.__TSR_index).toBe(index - 1)
+      })
+      expect(router.state.location.pathname).toBe('/photos/a')
+      await viewerShown()
+
+      await clickClose(user)
+      await atPath(router, '/')
+    })
+
+    it('close_again_after_navigation_moves_once', async () => {
+      const { router, user } = await enterOther()
+      const spy = vi.spyOn(router.history, 'go')
+      await clickClose(user)
+      await user.keyboard('{ArrowLeft}')
+      await atPath(router, '/photos/a')
+      await viewerShown()
+      expect(spy).not.toHaveBeenCalled()
+      await clickClose(user)
+      await new Promise((r) => setTimeout(r, 500))
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(router.state.location.pathname).toBe('/photos/a')
     })
   })
 
@@ -3013,4 +3100,10 @@ function swipeLeft(el: HTMLElement) {
   fireEvent.pointerDown(el, at(300, 300))
   fireEvent.pointerMove(el, at(250, 300))
   fireEvent.pointerUp(el, at(150, 305))
+}
+
+function dragDown(el: HTMLElement) {
+  fireEvent.pointerDown(el, at(200, 100))
+  fireEvent.pointerMove(el, at(200, 200))
+  fireEvent.pointerUp(el, at(200, 300))
 }

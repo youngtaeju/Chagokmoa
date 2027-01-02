@@ -1,4 +1,4 @@
-import { fireEvent, renderHook } from '@testing-library/react'
+import { act, fireEvent, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDismissDrag } from './useDismissDrag'
 
@@ -54,12 +54,24 @@ describe('useDismissDrag', () => {
     const { hook, onDismiss, down, move, up } = setup()
     down(0, 200, 100)
     move(500, 205, 160)
-    expect(hook.result.current).toEqual({ offset: 60, dragging: true })
+    expect(hook.result.current).toMatchObject({ offset: 60, dragging: true })
     move(1000, 210, 230)
     expect(hook.result.current.offset).toBe(130)
     up(1500, 210, 230)
     expect(onDismiss).toHaveBeenCalledTimes(1)
     expect(hook.result.current.dragging).toBe(false)
+  })
+
+  it('reset_clears_kept_offset', () => {
+    const { hook, down, move, up } = setup()
+    down(0, 200, 100)
+    move(500, 200, 230)
+    up(1000, 200, 230)
+    expect(hook.result.current).toMatchObject({ offset: 130, dragging: false })
+    act(() => {
+      hook.result.current.reset()
+    })
+    expect(hook.result.current).toMatchObject({ offset: 0, dragging: false })
   })
 
   it('fast_flick_dismisses', () => {
@@ -78,7 +90,7 @@ describe('useDismissDrag', () => {
     expect(hook.result.current.offset).toBe(50)
     up(1000, 200, 150)
     expect(onDismiss).not.toHaveBeenCalled()
-    expect(hook.result.current).toEqual({ offset: 0, dragging: false })
+    expect(hook.result.current).toMatchObject({ offset: 0, dragging: false })
   })
 
   it('upward_drag_does_not_move', () => {
@@ -96,7 +108,7 @@ describe('useDismissDrag', () => {
     move(10, 260, 120)
     // 가로로 정해진 뒤 세로 이동도 무시.
     move(20, 280, 400)
-    expect(hook.result.current).toEqual({ offset: 0, dragging: false })
+    expect(hook.result.current).toMatchObject({ offset: 0, dragging: false })
     up(30, 280, 400)
     expect(onDismiss).not.toHaveBeenCalled()
   })
@@ -106,7 +118,7 @@ describe('useDismissDrag', () => {
     down(0, 200, 100)
     move(500, 200, 200)
     down(600, 300, 300, 2)
-    expect(hook.result.current).toEqual({ offset: 0, dragging: false })
+    expect(hook.result.current).toMatchObject({ offset: 0, dragging: false })
     up(700, 200, 300)
     expect(onDismiss).not.toHaveBeenCalled()
   })
@@ -127,7 +139,7 @@ describe('useDismissDrag', () => {
     up(20, 300, 100, 2)
     // 남은 손가락으로 끌어도 새 끌기 아님.
     move(500, 200, 400)
-    expect(hook.result.current).toEqual({ offset: 0, dragging: false })
+    expect(hook.result.current).toMatchObject({ offset: 0, dragging: false })
     up(600, 200, 400)
     expect(onDismiss).not.toHaveBeenCalled()
   })
@@ -136,7 +148,7 @@ describe('useDismissDrag', () => {
     const { hook, onDismiss, down, move } = setup()
     down(0, 200, 100)
     move(10, 200, 300)
-    expect(hook.result.current).toEqual({ offset: 200, dragging: true })
+    expect(hook.result.current).toMatchObject({ offset: 200, dragging: true })
     now = 20
     fireEvent.pointerCancel(document.body.firstElementChild ?? window, {
       pointerId: 1,
@@ -144,7 +156,7 @@ describe('useDismissDrag', () => {
       clientX: 200,
       clientY: 300,
     })
-    expect(hook.result.current).toEqual({ offset: 0, dragging: false })
+    expect(hook.result.current).toMatchObject({ offset: 0, dragging: false })
     expect(onDismiss).not.toHaveBeenCalled()
   })
 
