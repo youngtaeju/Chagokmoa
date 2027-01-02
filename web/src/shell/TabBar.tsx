@@ -36,8 +36,8 @@ function Tab({ item, active }: { item: NavItem; active: boolean }) {
 export function TabBar({ onAdd }: { onAdd: () => void }) {
   const { t } = useTranslation()
   const { user } = useMe()
-  const items = useNavItems()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const items = useNavItems(pathname)
   return (
     <nav
       aria-label={t('nav.main')}
@@ -47,7 +47,11 @@ export function TabBar({ onAdd }: { onAdd: () => void }) {
     >
       <ul className="mx-auto flex h-16 max-w-[640px] gap-0.5 px-1.5 pt-1.5 min-[360px]:px-2.5">
         {items.map((item) => (
-          <Tab key={item.to} item={item} active={isNavActive(item, pathname)} />
+          <Tab
+            key={item.label}
+            item={item}
+            active={isNavActive(item, pathname)}
+          />
         ))}
         {hasRole(user, 'guardian') && (
           <li className="ml-1 min-w-0 flex-[1.15]">

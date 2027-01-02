@@ -372,9 +372,16 @@ export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   expect(scrollWidth, '가로 넘침').toBeLessThanOrEqual(clientWidth)
 }
 
-// 모아보기 고르기 줄.
-export function gatherBar(page: Page) {
-  return page.getByRole('navigation', { name: '보는 방법' })
+// 모아보기 제목 줄의 화면 고르기 버튼. 이름에 지금 화면.
+export function gatherPicker(page: Page, name: string) {
+  return page.getByRole('button', { name: `보는 방법, ${name}`, exact: true })
+}
+
+// 메뉴에서 화면 고르기.
+export async function chooseGather(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: /^보는 방법, / }).click()
+  await page.getByRole('menuitemradio', { name, exact: true }).click()
+  await expect(gatherPicker(page, name)).toBeVisible()
 }
 
 // 사진, 영상, 앨범 목록을 스크롤할 만큼 늘림. 실제 항목 앞에 같은 내용의 복제(썸네일 없음)를 붙임.
@@ -418,10 +425,10 @@ export async function mockLongLists(page: Page): Promise<void> {
   await page.route(/\/api\/assets\/copy-/, (route) => route.abort())
 }
 
-// 고르기 줄이 스크롤해도 화면 맨 위에 붙고, 누르면 그 화면의 처음부터 보이는지.
+// 제목 줄이 스크롤해도 화면 맨 위에 붙고, 다른 화면을 고르면 그 화면의 처음부터 보이는지.
 // 선은 붙었을 때만. 키보드로 위로 이동할 때 포커스가 줄 뒤에 숨지 않음.
 export async function expectGatherBarSticks(page: Page): Promise<void> {
-  const bar = gatherBar(page)
+  const bar = page.getByTestId('gather-bar')
   const scrollY = () => page.evaluate(() => window.scrollY)
   const top = async () => (await bar.boundingBox())?.y
   const line = () => bar.evaluate((e) => getComputedStyle(e).borderBottomColor)
@@ -431,10 +438,7 @@ export async function expectGatherBarSticks(page: Page): Promise<void> {
     ['앨범', '영상'],
     ['영상', '날짜'],
   ] as const) {
-    await expect(bar.getByRole('link', { name })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
+    await expect(gatherPicker(page, name)).toBeVisible()
     await expect.poll(scrollY).toBe(0)
     expect(await top()).toBeGreaterThan(0)
     await expect.poll(line).toBe('rgba(0, 0, 0, 0)')
@@ -450,7 +454,7 @@ export async function expectGatherBarSticks(page: Page): Promise<void> {
     await expect.poll(scrollY).toBe(700)
     await expect.poll(top).toBe(0)
     await expect.poll(line).not.toBe('rgba(0, 0, 0, 0)')
-    await bar.getByRole('link', { name: next }).click()
+    await chooseGather(page, next)
   }
 
   // 화면 가운데 사진에서 위로 거슬러 감. 줄 아래에서만 포커스.

@@ -12,7 +12,8 @@ import {
   expectNoHorizontalOverflow,
   expectThumbnailsLoaded,
   firstBaby,
-  gatherBar,
+  chooseGather,
+  gatherPicker,
   listAssets,
   mockActionBars,
   mockLongLists,
@@ -248,12 +249,18 @@ test.describe('긴 목록', () => {
     await mockLongLists(page)
     await expectGatherBarSticks(page)
 
-    // 좁은 화면에서 영상으로 바로 들어와도 고른 칩이 보임.
-    await page.setViewportSize({ width: 320, height: 640 })
-    await page.goto('/albums/videos')
-    await expect(
-      gatherBar(page).getByRole('link', { name: '영상' }),
-    ).toBeInViewport({ ratio: 1 })
+    // 가장 좁은 화면. 이름이 가장 긴 즐겨찾기도 제목 옆에 들어가고 메뉴 다섯 줄이 모두 보임.
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.goto('/albums/favorites')
+    const picker = gatherPicker(page, '즐겨찾기')
+    await expect(picker).toBeInViewport({ ratio: 1 })
+    await expectNoHorizontalOverflow(page)
+    await picker.click()
+    const options = page.getByRole('menuitemradio')
+    await expect(options).toHaveCount(5)
+    for (const option of await options.all()) {
+      await expect(option).toBeInViewport({ ratio: 1 })
+    }
   })
 
   // 모아보기 → 사진 → 닫기. 같은 스크롤 위치.
@@ -468,11 +475,15 @@ test.describe('긴 목록', () => {
     }
 
     await scrollTo(100)
-    const box = await page
-      .getByRole('button', { name: /^5월 1일,/ })
-      .boundingBox()
-    if (!box) throw new Error('칸 위치 없음')
-    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    // click() 은 누르기 전에 스스로 스크롤하므로 보이는 자리를 직접 누름.
+    const centerOf = async (name: string | RegExp) => {
+      const box = await page
+        .getByRole('button', { name, exact: true })
+        .boundingBox()
+      if (!box) throw new Error('누를 위치 없음')
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    }
+    const at = await centerOf(/^5월 1일,/)
     await page.touchscreen.tap(at.x, at.y)
     await expect(page).toHaveURL(/date=2024-05-01/)
     await expect(page.getByRole('article', { name: '5월 1일' })).toBeVisible()
@@ -486,7 +497,8 @@ test.describe('긴 목록', () => {
 
     // 아기 바꾸기, 달 이동.
     await scrollTo(20)
-    await page.getByRole('button', { name: '둘째', exact: true }).click()
+    const twin = await centerOf('둘째')
+    await page.touchscreen.tap(twin.x, twin.y)
     await expect(page).toHaveURL(new RegExp(`baby=${TWIN}`))
     await expect(page.getByRole('article', { name: '5월 1일' })).toBeVisible()
     expect(await scrollY()).toBe(20)
@@ -497,8 +509,8 @@ test.describe('긴 목록', () => {
     ).toBeVisible()
     expect(await scrollY()).toBe(20)
 
-    // 고르기 줄로 다른 화면에 가면 맨 위부터.
-    await gatherBar(page).getByRole('link', { name: '날짜' }).click()
+    // 메뉴로 다른 화면에 가면 맨 위부터.
+    await chooseGather(page, '날짜')
     await expect(page).toHaveURL(/\/dates/)
     await expect.poll(scrollY).toBe(0)
   })

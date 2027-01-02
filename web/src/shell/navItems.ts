@@ -8,11 +8,12 @@ import IconSettingsFill from '~icons/material-symbols/settings-rounded'
 import IconSettings from '~icons/material-symbols/settings-outline-rounded'
 import type { ComponentType, SVGProps } from 'react'
 import { useTranslation } from 'react-i18next'
+import { gatherView, type GatherPath } from '@/gather/lastView'
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>
 
 export interface NavItem {
-  to: '/' | '/dates' | '/babies' | '/settings'
+  to: '/' | GatherPath | '/babies' | '/settings'
   label: string
   // 선택 = 채움, 나머지 = 외곽선.
   icon: Icon
@@ -21,8 +22,8 @@ export interface NavItem {
   paths: readonly string[]
 }
 
-// 하단 탭, 사이드바 공용. 역할 무관.
-export function useNavItems(): NavItem[] {
+// 하단 탭, 사이드바 공용. 역할 무관. 모아보기는 마지막으로 본 화면을 엶.
+export function useNavItems(pathname: string): NavItem[] {
   const { t } = useTranslation()
   return [
     {
@@ -33,7 +34,7 @@ export function useNavItems(): NavItem[] {
       paths: ['/', '/days', '/notifications', '/stories'],
     },
     {
-      to: '/dates',
+      to: gatherView(pathname),
       label: t('nav.gather'),
       icon: IconGather,
       activeIcon: IconGatherFill,

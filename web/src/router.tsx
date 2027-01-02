@@ -371,7 +371,7 @@ const dayRoute = createRoute({
   component: DayPage,
 })
 
-// 모아보기 틀(제목, 고르기 줄). 주소 없음. 안의 화면을 바꿔도 유지.
+// 모아보기 틀(제목, 화면 고르기 메뉴). 주소 없음. 안의 화면을 바꿔도 유지.
 const gatherRoute = createRoute({
   getParentRoute: () => shellRoute,
   id: 'gather',

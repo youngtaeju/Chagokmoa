@@ -11,7 +11,7 @@ import {
   expectGatherBarSticks,
   expectThumbnailsLoaded,
   firstBaby,
-  gatherBar,
+  chooseGather,
   getAsset,
   listAssets,
   listFrames,
@@ -541,10 +541,8 @@ test('favorites_flow', async ({ ownerPage: page }) => {
     .getByRole('navigation', { name: '주 메뉴' })
     .getByRole('link', { name: '모아보기' })
     .click()
-  const favorites = gatherBar(page).getByRole('link', { name: '즐겨찾기' })
-  await favorites.click()
+  await chooseGather(page, '즐겨찾기')
   await expect(page).toHaveURL(/\/albums\/favorites$/)
-  await expect(favorites).toHaveAttribute('aria-current', 'page')
   await expect(tiles(page)).toHaveCount(2)
   await expectThumbnailsLoaded(page, 2)
 
@@ -912,7 +910,7 @@ test('calendar_flow', async ({ ownerPage: page }) => {
     .getByRole('navigation', { name: '주 메뉴' })
     .getByRole('link', { name: '모아보기' })
     .click()
-  await gatherBar(page).getByRole('link', { name: '달력' }).click()
+  await chooseGather(page, '달력')
   await expect(page).toHaveURL(/\/calendar$/)
   // 사진은 2024년 5월 1일. 달 고르기에서 이동.
   await page.getByRole('button', { name: /^\d{4}년 \d+월$/ }).click()
@@ -1144,20 +1142,20 @@ test('tabs_navigation', async ({ ownerPage: page }) => {
   await expect(
     page.getByRole('heading', { level: 1, name: '모아보기' }),
   ).toBeVisible()
-  const bar = gatherBar(page)
   for (const [name, url] of [
     ['달력', /\/calendar$/],
     ['앨범', /\/albums$/],
   ] as const) {
-    const link = bar.getByRole('link', { name })
-    await link.click()
+    await chooseGather(page, name)
     await expect(page).toHaveURL(url)
-    await expect(link).toHaveAttribute('aria-current', 'page')
     await expect(gather).toHaveAttribute('aria-current', 'page')
   }
   // 모아보기 안의 이동은 기록에 남지 않음.
   await page.goBack()
   await expect(page).toHaveURL(/\/$/)
+  // 다시 들어가면 마지막으로 본 화면.
+  await gather.click()
+  await expect(page).toHaveURL(/\/albums$/)
   await nav.getByRole('link', { name: '설정' }).click()
   await expect(page).toHaveURL(/\/settings$/)
   // 로그인(OIDC) 미설정 스택: 내 계정 묶음에 연결 줄 없음.
@@ -1212,7 +1210,7 @@ test.describe('긴 목록', () => {
     await page.evaluate(() => {
       window.scrollTo(0, document.documentElement.scrollHeight)
     })
-    const bar = gatherBar(page)
+    const bar = page.getByTestId('gather-bar')
     await expect.poll(async () => (await bar.boundingBox())?.y).toBe(0)
     const barBox = await bar.boundingBox()
     const box = await preview.boundingBox()
@@ -1314,7 +1312,7 @@ test('security_headers_and_no_csp_violations', async ({ ownerPage: page }) => {
     ['달력', /\/calendar$/],
     ['앨범', /\/albums$/],
   ] as const) {
-    await gatherBar(page).getByRole('link', { name }).click()
+    await chooseGather(page, name)
     await expect(page).toHaveURL(url)
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
   }

@@ -61,15 +61,12 @@ const BATH = albumFixture('00000000-0000-4000-8000-0000000000a2', {
 })
 
 describe('AlbumsPage', () => {
-  // 즐겨찾기, 영상은 모아보기 줄, 개월별 앨범은 아기 화면.
+  // 즐겨찾기, 영상은 모아보기 메뉴, 개월별 앨범은 아기 화면.
   it('only_our_albums', async () => {
     renderAlbums([SKY, SEA], 'guardian', [TRIP])
     await screen.findByRole('link', { name: '첫 제주 여행, 48장' })
     const main = within(screen.getByRole('main'))
-    const bar = within(main.getByRole('navigation', { name: ko.gather.views }))
-    expect(main.getAllByRole('link')).toHaveLength(
-      bar.getAllByRole('link').length + 1,
-    )
+    expect(main.getAllByRole('link')).toHaveLength(1)
   })
 
   // 서버 응답 순서 그대로. 이름, 사진+영상 수, 표지.

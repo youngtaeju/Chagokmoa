@@ -30,9 +30,9 @@ const LINK_ACTIVE = 'font-semibold text-foreground'
 export function Sidebar({ onAdd }: { onAdd: () => void }) {
   const { t } = useTranslation()
   const { user } = useMe()
-  const items = useNavItems()
   const canUpload = hasRole(user, 'guardian')
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const items = useNavItems(pathname)
   // 현재 항목 하나만 선택. 보조 메뉴 주소면 주 메뉴 선택 없음.
   const inNotifications =
     pathname === '/notifications' || pathname.startsWith('/notifications/')
@@ -62,7 +62,7 @@ export function Sidebar({ onAdd }: { onAdd: () => void }) {
             const active = !inMore && isNavActive(item, pathname)
             const Icon = active ? item.activeIcon : item.icon
             return (
-              <li key={item.to}>
+              <li key={item.label}>
                 <Link
                   to={item.to}
                   // 선택은 isNavActive 기준. 라우터 자체 판정은 정확히 일치만.
