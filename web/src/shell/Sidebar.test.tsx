@@ -45,7 +45,7 @@ describe('Sidebar', () => {
     expect(root.queryByText(settingsFixture.instance_name)).toBeNull()
   })
 
-  // 주 메뉴는 역할 무관 넷. 보조 메뉴, 추가하기는 보호자 이상.
+  // 주 메뉴는 역할 무관 넷. 보조 메뉴, 올리기는 보호자 이상.
   it.each([
     ['owner', true],
     ['guardian', true],

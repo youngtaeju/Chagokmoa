@@ -1,7 +1,12 @@
 import { Link, useRouterState } from '@tanstack/react-router'
+import IconAdd from '~icons/material-symbols/add-rounded'
 import { useTranslation } from 'react-i18next'
+import { hasRole, useMe } from '@/auth/session'
 import { cn } from '@/lib/utils'
 import { isNavActive, useNavItems, type NavItem } from './navItems'
+
+const CELL =
+  'flex h-full w-full flex-col items-center justify-center gap-0.5 text-2xs whitespace-nowrap'
 
 function Tab({ item, active }: { item: NavItem; active: boolean }) {
   const Icon = active ? item.activeIcon : item.icon
@@ -13,8 +18,9 @@ function Tab({ item, active }: { item: NavItem; active: boolean }) {
         activeOptions={{ exact: true, includeSearch: false }}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex h-14 w-full flex-col items-center justify-center gap-0.5 text-2xs text-muted-foreground',
-          active && 'font-semibold text-foreground',
+          CELL,
+          'font-semibold text-muted-foreground',
+          active && 'font-extrabold text-foreground',
         )}
       >
         <Icon aria-hidden className="size-6" />
@@ -24,21 +30,40 @@ function Tab({ item, active }: { item: NavItem; active: boolean }) {
   )
 }
 
-// 1024px 미만 하단 탭. 추가하기는 탭 바 밖 떠 있는 버튼(AddFab).
-export function TabBar() {
+// 1024px 미만 아래 메뉴. 링크 넷은 역할 무관, 오른쪽 끝 올리기는 보호자 이상.
+// 높이는 --tab-bar. 아래 안전 영역 또는 12px 을 비운 나머지가 메뉴 줄.
+export function TabBar({ onAdd }: { onAdd: () => void }) {
   const { t } = useTranslation()
+  const { user } = useMe()
   const items = useNavItems()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   return (
     <nav
       aria-label={t('nav.main')}
       data-testid="tab-bar"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+      data-tab-bar
+      className="fixed inset-x-0 bottom-0 z-20 h-(--tab-bar) border-t border-border bg-background/95 backdrop-blur-md lg:hidden"
     >
-      <ul className="flex items-center">
+      <ul className="mx-auto flex h-16 max-w-[640px] gap-0.5 px-1.5 pt-1.5 min-[360px]:px-2.5">
         {items.map((item) => (
           <Tab key={item.to} item={item} active={isNavActive(item, pathname)} />
         ))}
+        {hasRole(user, 'guardian') && (
+          <li className="ml-1 min-w-0 flex-[1.15]">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={onAdd}
+              className={cn(
+                CELL,
+                'rounded-2xl bg-primary font-extrabold text-primary-foreground',
+              )}
+            >
+              <IconAdd aria-hidden className="size-6" />
+              {t('addSheet.open')}
+            </button>
+          </li>
+        )}
       </ul>
     </nav>
   )

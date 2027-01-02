@@ -17,7 +17,6 @@ import { babiesQuery } from '@/timeline/useBabies'
 import { UploadPickerProvider, useUploadPicker } from '@/upload/picker'
 import { UploadPill } from '@/upload/UploadPill'
 import { useQueueOpen } from '@/upload/useUploadStore'
-import { AddFab, useShowsFab } from './AddFab'
 import { AddSheet } from './AddSheet'
 import { Sidebar } from './Sidebar'
 import { TabBar } from './TabBar'
@@ -49,7 +48,7 @@ function useScrolled(): boolean {
   return useSyncExternalStore(subscribeScroll, () => window.scrollY > 0)
 }
 
-// 휴대폰 떠 있는 (+), 데스크톱 사이드바 공용 추가 시트 하나. 항목 동작 연결 지점.
+// 아래 메뉴, 데스크톱 사이드바 공용 올리기 시트 하나. 항목 동작 연결 지점.
 function ShellAddSheet({
   open,
   onOpenChange,
@@ -60,7 +59,7 @@ function ShellAddSheet({
   const navigate = useNavigate()
   const picker = useUploadPicker()
   const today = useToday()
-  // 시트를 열 때만 조회(가족은 (+) 없음).
+  // 시트를 열 때만 조회(가족은 올리기 없음).
   const babies = useQuery({ ...babiesQuery, enabled: open }).data
   const [growthOpen, setGrowthOpen] = useState(false)
   const [milestoneOpen, setMilestoneOpen] = useState(false)
@@ -145,7 +144,6 @@ export function AppShell() {
   const storyDetail = useRouterState({
     select: (s) => /^\/stories\/(?!new$)[^/]+$/.test(s.location.pathname),
   })
-  const showsFab = useShowsFab()
   const scrolled = useScrolled()
   const queueOpen = useQueueOpen()
   const [addOpen, setAddOpen] = useState(false)
@@ -193,26 +191,23 @@ export function AppShell() {
             </div>
             <OfflineBanner />
           </header>
-          {/* 아래 여백: 탭 바, 떠 있는 (+) 있으면 그 높이만큼 더(마지막 줄 가림 방지). */}
+          {/* 아래 여백: 아래 메뉴, 고정 줄, 업로드 알약 자리(마지막 줄 가림 방지). */}
           <main
             className={cn(
-              'px-4 pt-4 lg:pb-8',
+              'px-4 pt-4 lg:pb-[calc(var(--action-bar)+2rem)]',
               fullScreen
                 ? 'pb-[calc(2rem+env(safe-area-inset-bottom))]'
-                : showsFab
-                  ? 'pb-[calc(8.5rem+env(safe-area-inset-bottom))]'
-                  : 'pb-[calc(5rem+env(safe-area-inset-bottom))]',
+                : 'pb-[calc(var(--tab-bar)+var(--action-bar)+4rem)]',
               storyDetail && 'lg:min-h-0 lg:flex-1 lg:p-0',
             )}
           >
             <Outlet />
           </main>
         </div>
-        {!fullScreen && <TabBar />}
-        {showsFab && <AddFab onClick={openAdd} />}
+        {!fullScreen && <TabBar onAdd={openAdd} />}
         <ShellAddSheet open={addOpen} onOpenChange={setAddOpen} />
         {/* 모든 탭 공용. 탭 이동에도 유지. */}
-        <UploadPill besideFab={showsFab} storyDetail={storyDetail} />
+        <UploadPill storyDetail={storyDetail} />
         {queueOpen && (
           <Suspense>
             <UploadQueueSheet />

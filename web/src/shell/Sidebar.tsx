@@ -25,8 +25,8 @@ const LINK =
   'flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground hover:bg-muted'
 const LINK_ACTIVE = 'font-semibold text-foreground'
 
-// 1024px 이상 왼쪽 220px. 앱 로고와 이름, 탭과 같은 메뉴, 보조 메뉴(휴지통), 맨 아래 추가하기.
-// onAdd: 휴대폰 떠 있는 (+) 와 같은 셸의 추가 시트 열기.
+// 1024px 이상 왼쪽 220px. 앱 로고와 이름, 탭과 같은 메뉴, 보조 메뉴(휴지통), 맨 아래 올리기.
+// onAdd: 아래 메뉴와 같은 셸의 올리기 시트 열기.
 export function Sidebar({ onAdd }: { onAdd: () => void }) {
   const { t } = useTranslation()
   const { user } = useMe()
@@ -42,7 +42,7 @@ export function Sidebar({ onAdd }: { onAdd: () => void }) {
       MORE.some(({ to }) => pathname === to || pathname.startsWith(`${to}/`)))
   const badge = formatBadge(useUnreadCount() ?? 0)
   return (
-    <div className="sticky top-0 hidden h-dvh w-[220px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border px-3 py-4 lg:flex">
+    <div className="sticky top-0 hidden h-dvh w-(--sidebar) shrink-0 flex-col gap-4 overflow-y-auto border-r border-border px-3 py-4 lg:flex">
       <p className="flex items-center gap-2 px-3 text-base font-bold text-auth-brand">
         <img
           src="/icon.svg"

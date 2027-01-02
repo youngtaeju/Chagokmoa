@@ -19,6 +19,7 @@ import { ApiError } from '@/api/errors'
 import type { Story } from '@/api/types'
 import { hasRole, useMe } from '@/auth/session'
 import { CommentSheet, CommentThread } from '@/comments/Comments'
+import { ActionBar } from '@/components/ActionBar'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import {
@@ -160,6 +161,7 @@ function StoryMenu({ story }: { story: Story }) {
   )
 }
 
+// 하트, 좋아요 수, 댓글 버튼. 담는 줄은 호출 측.
 // onComments: 휴대폰 댓글 시트 열기. 데스크톱은 아래에 펼친 댓글이 있어 없음.
 function Reactions({
   story,
@@ -173,15 +175,7 @@ function Reactions({
   const like = useToggleLike({ kind: 'story', id: story.id })
   const [likersOpen, setLikersOpen] = useState(false)
   return (
-    <div
-      className={cn(
-        'flex shrink-0 items-center border-t border-border py-1',
-        // 휴대폰은 하단 탭(h-14 + 테두리) 위에 고정. 음수 아래 여백은 셸 본문 여백(5rem)에서 탭 높이를 뺀 값(끝까지 내려도 탭에 붙음).
-        onComments
-          ? 'sticky bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] z-10 -mx-4 -mb-[calc(1.5rem-1px)] bg-background px-2'
-          : 'px-1.5',
-      )}
-    >
+    <>
       <Button
         variant="ghost"
         size="icon"
@@ -233,7 +227,7 @@ function Reactions({
         open={likersOpen}
         onOpenChange={setLikersOpen}
       />
-    </div>
+    </>
   )
 }
 
@@ -266,7 +260,11 @@ function StoryPanel({
           <CommentThread
             key={story.id}
             target={{ kind: 'story', id: story.id }}
-            actions={<Reactions key={story.id} story={story} />}
+            actions={
+              <div className="flex shrink-0 items-center border-t border-border px-1.5 py-1">
+                <Reactions key={story.id} story={story} />
+              </div>
+            }
             reveal={reveal}
             onRevealed={onRevealed}
           />
@@ -355,13 +353,15 @@ export function StoryPage() {
         )}
         {!wide && (
           <>
-            <Reactions
-              key={s.id}
-              story={s}
-              onComments={() => {
-                setPanel(true)
-              }}
-            />
+            <ActionBar className="px-2">
+              <Reactions
+                key={s.id}
+                story={s}
+                onComments={() => {
+                  setPanel(true)
+                }}
+              />
+            </ActionBar>
             <CommentSheet
               key={`comments-${s.id}`}
               target={{ kind: 'story', id: s.id }}

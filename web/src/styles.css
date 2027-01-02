@@ -40,6 +40,13 @@
   --radius: 12px;
   /* 모아보기 고르기 줄 높이. 칩 44px + 위아래 8px + 아래 선 1px. */
   --gather-bar: 61px;
+  /* 1024px 미만 아래 메뉴 높이. 메뉴 줄 64px + 아래 안전 영역(최소 12px) + 위 선 1px. */
+  --tab-bar: calc(4rem + max(0.75rem, env(safe-area-inset-bottom)) + 1px);
+  /* 화면 아래 고정 줄(ActionBar)과 업로드 알약이 차지하는 높이. 없으면 0. */
+  --action-bar: 0px;
+  --upload-pill: 0px;
+  /* 1024px 이상 왼쪽 메뉴 폭. */
+  --sidebar: 220px;
   color-scheme: light;
 }
 
@@ -206,6 +213,26 @@
   /* 데스크톱 이야기 상세, 사진 화면. 토스트가 오른쪽 패널(360px)의 입력칸을 가리지 않게 왼쪽으로. */
   body:has([data-comment-panel]) [data-sonner-toaster] {
     right: calc(360px + 1.5rem) !important;
+  }
+  body:has([data-action-bar]) {
+    --action-bar: 4rem;
+  }
+  /* 알약 44px + 토스트와의 틈 12px. */
+  body:has([data-upload-pill]) {
+    --upload-pill: 3.5rem;
+  }
+  /* 토스트를 고정 줄과 알약 위로. 1024px 미만은 아래 메뉴까지. */
+  @media (width >= 64rem) {
+    [data-sonner-toaster] {
+      bottom: calc(var(--action-bar) + var(--upload-pill) + 1.5rem) !important;
+    }
+  }
+  @media (width < 64rem) {
+    body:has([data-tab-bar]) [data-sonner-toaster] {
+      bottom: calc(
+        var(--tab-bar) + var(--action-bar) + var(--upload-pill) + 1rem
+      ) !important;
+    }
   }
   /* 사진 화면. 토스트를 아래 막대(3.5rem) 위로. 영상은 재생 막대(2.75rem)까지 더함. */
   body:has([data-viewer]) [data-sonner-toaster] {

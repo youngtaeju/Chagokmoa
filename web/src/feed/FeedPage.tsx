@@ -13,8 +13,8 @@ export function FeedPage() {
   return (
     <div className="mx-auto max-w-[640px]">
       <h1 className="sr-only">{t('nav.home')}</h1>
-      {/* 카드가 하나도 없으면 여백 없음. */}
-      <div className="grid grid-cols-1 gap-3 not-empty:mb-7">
+      {/* 카드는 머리글에 가깝게. 하나도 없으면 여백 그대로. */}
+      <div className="grid grid-cols-1 gap-3 not-empty:-mt-3 not-empty:mb-7">
         <PushPromptCard />
         <MemoryCard baby={baby} />
       </div>

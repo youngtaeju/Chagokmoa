@@ -195,7 +195,8 @@ export function PhotoStrip({
       <ul
         ref={list}
         aria-label={t('stories.photos')}
-        className="-mx-4 flex gap-2 overflow-x-auto px-4 py-1"
+        // isolate: 끄는 사진의 z-10 이 화면 머리글을 덮지 않게.
+        className="isolate -mx-4 flex gap-2 overflow-x-auto px-4 py-1"
       >
         {items.map((item, i) => (
           <li

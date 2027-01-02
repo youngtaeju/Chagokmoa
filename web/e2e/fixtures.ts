@@ -5,6 +5,7 @@ import {
   expect,
   type APIRequestContext,
   type Browser,
+  type Locator,
   type Page,
 } from '@playwright/test'
 import type {
@@ -291,15 +292,15 @@ export async function createRecords(
   return (await m.json()) as MilestoneSummary
 }
 
-// 데스크톱 사이드바 추가하기 → 추가 시트 항목.
+// 데스크톱 사이드바 올리기 → 올리기 시트 항목.
 export async function sidebarAdd(page: Page, item: string): Promise<void> {
   await page
     .getByRole('navigation', { name: '주 메뉴' })
     .locator('..')
-    .getByRole('button', { name: '추가하기' })
+    .getByRole('button', { name: '올리기' })
     .click()
   await page
-    .getByRole('dialog', { name: '무엇을 남길까요?' })
+    .getByRole('dialog', { name: '무엇을 올릴까요?' })
     .getByRole('button', { name: item })
     .click()
 }
@@ -464,6 +465,69 @@ export async function expectGatherBarSticks(page: Page): Promise<void> {
   }
 }
 
+// 고정 줄, 업로드 알약, 토스트를 한 화면에 띄우는 준비. 쓰기 요청은 모두 실패(토스트),
+// 앨범 사진과 액자에서 제외한 사진은 같은 내용의 복제 120장, 알약은 이어 올리기 대기.
+// 서비스 워커를 막은 컨텍스트에서만 가로채짐.
+export async function mockActionBars(page: Page): Promise<void> {
+  const [first] = (await listAssets(page)).filter((a) => a.kind === 'photo')
+  if (!first) throw new Error('사진 없음')
+  const items = Array.from({ length: 120 }, (_, i) => ({
+    ...first,
+    id: `copy-${String(i)}`,
+  }))
+  await page.route('**/api/**', (route) =>
+    route.request().method() === 'GET'
+      ? route.fallback()
+      : route.fulfill({
+          status: 500,
+          json: { error: 'server.internal', params: {} },
+        }),
+  )
+  await page.route(
+    /\/api\/(albums\/[^/]+\/assets|frames\/excluded)\?/,
+    (route) => route.fulfill({ json: { items, next_cursor: null } }),
+  )
+  await page.route(/\/api\/assets\/copy-/, (route) => route.abort())
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'cgm.upload.pending',
+      JSON.stringify([
+        {
+          id: 'e2e-pill',
+          name: 'a.jpg',
+          size: 1,
+          lastModified: 1,
+          babyIds: [],
+        },
+      ]),
+    )
+  })
+}
+
+// 아래에서부터 고정 줄, 알약, 토스트 순서로 겹치지 않음. action: 줄의 버튼, 누르면 실패 토스트.
+export async function expectClearOfActionBar(
+  page: Page,
+  action: Locator,
+): Promise<void> {
+  const pill = page.getByRole('button', { name: '이어서 올릴 사진 1개' })
+  const toast = page.locator('[data-sonner-toast]')
+  const edges = async (l: Locator) => {
+    const box = await l.boundingBox()
+    if (!box) throw new Error('위치 없음')
+    return { top: box.y, bottom: box.y + box.height }
+  }
+  await expect(pill).toBeVisible()
+  expect((await edges(pill)).bottom).toBeLessThan((await edges(action)).top)
+  await action.click()
+  await expect(toast).toHaveCount(1)
+  // 올라오는 움직임이 끝난 자리.
+  await expect
+    .poll(async () => (await edges(toast)).bottom - (await edges(pill)).top)
+    .toBeLessThanOrEqual(0)
+  // 토스트가 떠 있어도 다시 누를 수 있음. 가려지면 trial 이 실패.
+  await action.click({ trial: true, timeout: 2000 })
+}
+
 // 소유자로 로그인한 페이지. 휴지통은 비운 상태(복구)로 시작.
 export const test = base.extend<{ ownerPage: Page }>({
   ownerPage: async ({ page }, provide) => {
@@ -473,7 +537,7 @@ export const test = base.extend<{ ownerPage: Page }>({
   },
 })
 
-// 데스크톱 사이드바 추가하기 → 추가 시트 → 사진/영상 올리기(기기 선택창). 선택창 대기는 호출 측.
+// 데스크톱 사이드바 올리기 → 올리기 시트 → 사진, 영상 고르기(기기 선택창). 선택창 대기는 호출 측.
 export async function sidebarUpload(page: Page): Promise<void> {
-  await sidebarAdd(page, '사진·영상 올리기')
+  await sidebarAdd(page, '사진, 영상 고르기')
 }

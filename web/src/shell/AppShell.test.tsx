@@ -52,6 +52,12 @@ function tabBar() {
   return screen.getByTestId('tab-bar')
 }
 
+function buttonNames(el: HTMLElement): (string | null)[] {
+  return within(el)
+    .getAllByRole('button')
+    .map((b) => b.textContent)
+}
+
 describe('AppShell', () => {
   // 모아보기 화면은 자체 머리글. 휴대폰 셸 머리글(우리 집 이름) 숨김.
   it('own_header_routes', async () => {
@@ -86,7 +92,7 @@ describe('AppShell', () => {
     const click = vi.spyOn(HTMLInputElement.prototype, 'click')
     const { user } = await renderShell('guardian')
     await user.click(
-      within(screen.getByTestId('add-fab')).getByRole('button', {
+      within(tabBar()).getByRole('button', {
         name: ko.addSheet.open,
       }),
     )
@@ -134,21 +140,19 @@ describe('AppShell', () => {
     )
     async function openSheet() {
       await user.click(
-        within(screen.getByTestId('add-fab')).getByRole('button', {
+        within(tabBar()).getByRole('button', {
           name: ko.addSheet.open,
         }),
       )
       return screen.findByRole('dialog', { name: ko.addSheet.title })
     }
     let sheet = await openSheet()
-    const items = within(sheet)
-      .getAllByRole('listitem')
-      .map((li) => within(li).getByRole('button'))
-    expect(items.map((b) => b.textContent)).toEqual([
+    expect(buttonNames(sheet)).toEqual([
       ko.addSheet.upload,
       ko.addSheet.story,
       ko.addSheet.growth,
       ko.addSheet.milestone,
+      ko.common.close,
     ])
 
     await user.click(
@@ -215,7 +219,7 @@ describe('AppShell', () => {
     const due = babyFixture({ birth_date: '2099-01-01' })
     const { user } = await renderShell('guardian', '/', [due])
     await user.click(
-      within(screen.getByTestId('add-fab')).getByRole('button', {
+      within(tabBar()).getByRole('button', {
         name: ko.addSheet.open,
       }),
     )
@@ -223,20 +227,37 @@ describe('AppShell', () => {
       name: ko.addSheet.title,
     })
     await waitFor(() => {
-      expect(
-        within(sheet).queryByRole('button', { name: ko.addSheet.growth }),
-      ).not.toBeInTheDocument()
+      expect(buttonNames(sheet)).toEqual([
+        ko.addSheet.upload,
+        ko.addSheet.story,
+        ko.common.close,
+      ])
     })
-    expect(
-      within(sheet).queryByRole('button', { name: ko.addSheet.milestone }),
-    ).not.toBeInTheDocument()
-    expect(
-      within(sheet).getByRole('button', { name: ko.addSheet.story }),
-    ).toBeInTheDocument()
   })
 
-  // 떠 있는 버튼이 보이는 화면은 본문 아래 여백 추가, 알약 왼쪽 정렬.
-  it('pill_shifts_with_fab', async () => {
+  // 아래 메뉴의 올리기 → 시트 하나. 닫으면 누른 버튼으로 포커스 복귀.
+  it('tab_bar_opens_add_sheet', async () => {
+    const { user } = await renderShell('guardian')
+    const button = within(tabBar()).getByRole('button', {
+      name: ko.addSheet.open,
+    })
+    await user.click(button)
+    const sheet = await screen.findByRole('dialog', {
+      name: ko.addSheet.title,
+    })
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(
+      within(sheet).getByRole('button', { name: ko.addSheet.upload }),
+    ).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(sheet).not.toBeInTheDocument()
+    })
+    expect(button).toHaveFocus()
+  })
+
+  // 알약은 어느 화면에서나 메뉴 위 가운데. 본문 아래 여백은 알약까지 비움.
+  it('pill_centered_above_tab_bar', async () => {
     act(() => {
       uploadStore.startRun()
       uploadStore.put({
@@ -249,33 +270,25 @@ describe('AppShell', () => {
     const { router } = await renderShell('guardian', '/', [], {
       'GET /api/invites': () => json(200, { invites: [] }),
     })
-    const pillRow = () => {
-      const row = screen.getByRole('button', {
-        name: '1개 올리는 중 · 40%',
-      }).parentElement
-      if (!row) throw new Error('알약 줄 없음')
-      return row
+    for (const to of ['/', '/settings'] as const) {
+      await router.navigate({ to })
+      await waitFor(() => {
+        expect(router.state.status).toBe('idle')
+      })
+      expect(
+        screen.getByRole('button', { name: '1개 올리는 중 · 40%' })
+          .parentElement,
+      ).toHaveClass(
+        'justify-center',
+        'bottom-[calc(var(--tab-bar)+var(--action-bar)+0.75rem)]',
+      )
+      expect(screen.getByRole('main')).toHaveClass(
+        'pb-[calc(var(--tab-bar)+var(--action-bar)+4rem)]',
+      )
     }
-    expect(screen.getByTestId('add-fab')).toBeInTheDocument()
-    expect(pillRow()).toHaveClass('justify-start')
-    expect(pillRow()).not.toHaveClass('justify-center')
-    expect(screen.getByRole('main')).toHaveClass(
-      'pb-[calc(8.5rem+env(safe-area-inset-bottom))]',
-    )
-
-    await router.navigate({ to: '/settings' })
-    await waitFor(() => {
-      expect(router.state.status).toBe('idle')
-    })
-    expect(screen.queryByTestId('add-fab')).toBeNull()
-    expect(pillRow()).toHaveClass('justify-center')
-    expect(pillRow()).not.toHaveClass('justify-start')
-    expect(screen.getByRole('main')).toHaveClass(
-      'pb-[calc(5rem+env(safe-area-inset-bottom))]',
-    )
   })
 
-  // 데스크톱 사이드바도 휴대폰 (+) 와 같은 추가 시트.
+  // 데스크톱 사이드바도 아래 메뉴와 같은 올리기 시트.
   it('sidebar_opens_add_sheet', async () => {
     const { user, router } = await renderShell('guardian')
     const more = screen.getByRole('navigation', { name: ko.nav.more })
