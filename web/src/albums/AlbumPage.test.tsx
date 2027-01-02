@@ -564,7 +564,7 @@ describe('AlbumPage', () => {
     ).toBeInTheDocument()
   })
 
-  // 지워진 앨범: 앨범 탭으로 교체 이동 + 알림.
+  // 지워진 앨범: 앨범 목록으로 교체 이동 + 알림.
   it('missing_album', async () => {
     const { router } = setup({
       extra: {
@@ -695,7 +695,7 @@ describe('AlbumPage', () => {
     ).toHaveFocus()
   })
 
-  // 지운 앨범은 목록 재조회 전에도 앨범 탭에 보이지 않음.
+  // 지운 앨범은 재조회 전에도 앨범 목록에 보이지 않음.
   it('delete_drops_from_album_list', async () => {
     const other = albumFixture('00000000-0000-4000-8000-0000000000a2', {
       name: '목욕 시간',

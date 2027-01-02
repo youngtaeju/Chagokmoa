@@ -281,7 +281,7 @@ describe('SettingsPage', () => {
     ).toEqual([ko.me.profile, ko.me.password, ko.me.devices, ko.me.loginMethod])
   })
 
-  // 내 계정, 앱, 우리 집(가족, 디지털 액자, 휴지통), 시스템(owner). 즐겨찾기는 앨범 탭, 아기는 아기 탭으로만.
+  // 내 계정, 앱, 우리 집(가족, 디지털 액자, 휴지통), 시스템(owner). 즐겨찾기는 모아보기, 아기는 아기 탭으로만.
   it('groups_by_role', async () => {
     const account = [
       ko.me.account,

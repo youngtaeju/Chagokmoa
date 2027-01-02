@@ -92,7 +92,8 @@ export function DayPage() {
   const { stories } = day.data
   const uploader = uploaderText(t, uploaderNames(users, day.data.uploader_ids))
   return (
-    <div>
+    // 키보드로 위로 이동할 때 포커스가 머리글(나이 줄 수에 따라 150~208px) 뒤에 숨지 않게.
+    <div className="[&_:is(a,button)]:scroll-mt-[calc(208px+0.5rem)]">
       {uploader && (
         <p className="pb-3 text-sm text-muted-foreground">{uploader}</p>
       )}

@@ -70,7 +70,8 @@ function GrowthList({ baby }: { baby: Baby }) {
   const rows = [...(growth.data ?? [])].reverse()
 
   return (
-    <div className="-mt-4 grid grid-cols-1 gap-4">
+    // 키보드로 위로 이동할 때 포커스가 머리글(56px) 뒤에 숨지 않게. 늘 보이는 머리글 안은 제외.
+    <div className="-mt-4 grid grid-cols-1 gap-4 [&_:is(a,button):not(header_*)]:scroll-mt-16">
       <header className="sticky top-0 z-10 -mx-4 flex min-h-14 items-center gap-1 bg-background px-2 py-1">
         <Button
           variant="ghost"

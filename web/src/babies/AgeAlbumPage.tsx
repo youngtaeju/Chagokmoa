@@ -49,7 +49,8 @@ export function AgeAlbumPage() {
     return <Navigate to="/babies/$id" params={{ id }} replace />
   }
   return (
-    <div className="mx-auto max-w-[640px]">
+    // 키보드로 위로 이동할 때 포커스가 머리글(62px) 뒤에 숨지 않게.
+    <div className="mx-auto max-w-[640px] [&_:is(a,button)]:scroll-mt-[calc(62px+0.5rem)]">
       <DayFeed
         filter={{ baby: id, from: month.from ?? undefined, to: month.to }}
       />

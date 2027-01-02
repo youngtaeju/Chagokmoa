@@ -196,7 +196,7 @@ export function AppShell() {
             className={cn(
               'px-4 pt-4 lg:pb-[calc(var(--action-bar)+2rem)]',
               fullScreen
-                ? 'pb-[calc(2rem+env(safe-area-inset-bottom))]'
+                ? 'pb-[calc(var(--tab-bar)+var(--upload-pill)+2rem)]'
                 : 'pb-[calc(var(--tab-bar)+var(--action-bar)+4rem)]',
               storyDetail && 'lg:min-h-0 lg:flex-1 lg:p-0',
             )}

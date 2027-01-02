@@ -111,7 +111,7 @@ function AlbumMenu({
       toast(t('albums.deleted'))
       // 사진 상세 album_ids.
       void qc.invalidateQueries({ queryKey: ['asset'] })
-      // 앨범 탭이 재조회 전에 지운 앨범을 잠깐 보이지 않게.
+      // 앨범 목록이 재조회 전에 지운 앨범을 잠깐 보이지 않게.
       qc.setQueryData<AlbumSummary[]>([...albumsKeyRoot], (list) =>
         list?.filter((x) => x.id !== album.id),
       )
@@ -228,7 +228,7 @@ export function AlbumPage() {
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
 
-  // 지워진 앨범. 앨범 탭으로 교체 이동 + 알림(같은 id 로 중복 알림 방지).
+  // 지워진 앨범. 앨범 목록으로 교체 이동 + 알림(같은 id 로 중복 알림 방지).
   const missing = album.error instanceof ApiError && album.error.status === 404
   const missingError = missing ? album.error : null
   useEffect(() => {
@@ -245,6 +245,7 @@ export function AlbumPage() {
     })
   }, [])
   // 고르기 모드 전환 뒤 포커스. 들어가면 취소, 나오면 고르기 버튼(숨는 버튼에 포커스가 남지 않게).
+  // 고르기 버튼은 맨 위라 스크롤은 보던 자리 유지.
   const selectButton = useRef<HTMLButtonElement>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
   const focusAfter = useRef<'cancel' | 'select' | null>(null)
@@ -252,7 +253,9 @@ export function AlbumPage() {
     const target = focusAfter.current
     focusAfter.current = null
     if (target === 'cancel') cancelButton.current?.focus()
-    else if (target === 'select') selectButton.current?.focus()
+    else if (target === 'select') {
+      selectButton.current?.focus({ preventScroll: true })
+    }
   }, [selecting])
   const startSelect = () => {
     focusAfter.current = 'cancel'

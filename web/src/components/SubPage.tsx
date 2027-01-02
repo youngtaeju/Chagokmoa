@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 
-// 설정 탭, 앨범 탭 하위 화면, 알림 화면 공통 틀. 셸 머리글을 대신해 뒤로(기록 있으면 되돌아가기, 직접 진입이면 backTo) + 제목 + 오른쪽 actions.
+// 설정과 모아보기의 하위 화면, 알림 화면 공통 틀. 셸 머리글을 대신해 뒤로(기록 있으면 되돌아가기, 직접 진입이면 backTo) + 제목 + 오른쪽 actions.
 export function SubPage({
   title,
   section,
@@ -24,7 +24,8 @@ export function SubPage({
   const canGoBack = useCanGoBack()
   return (
     // 열 최소 폭 0. 말줄임 제목(nowrap)의 글자 폭만큼 열이 넓어지지 않게.
-    <div className="-mt-4 grid grid-cols-1 gap-4">
+    // 키보드로 위로 이동할 때 포커스가 머리글(56px) 뒤에 숨지 않게. 늘 보이는 머리글 안은 제외.
+    <div className="-mt-4 grid grid-cols-1 gap-4 [&_:is(a,button,input,select,textarea):not(header_*)]:scroll-mt-16">
       <header className="sticky top-0 z-10 -mx-4 flex min-h-14 items-center gap-1 bg-background px-2 py-1">
         <Button
           variant="ghost"
