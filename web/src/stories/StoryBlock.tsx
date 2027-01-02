@@ -78,9 +78,10 @@ export function StoryBlock({
 
   return (
     // 그리드 항목. min-w-0 없으면 말줄임 이름의 전체 폭만큼 칸이 넓어짐.
+    // isolate: 안의 z-index 가 화면 위에 붙은 머리글을 덮지 않게.
     <div
       data-story
-      className="relative min-w-0 border-l-[3px] border-primary py-0.5 pl-3"
+      className="relative isolate min-w-0 border-l-[3px] border-primary py-0.5 pl-3"
     >
       <p
         ref={body}

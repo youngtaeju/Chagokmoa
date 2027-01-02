@@ -901,12 +901,12 @@ test('calendar_flow', async ({ ownerPage: page }) => {
     .click()
   await expect(page).toHaveURL(/month=2024-05/)
 
-  // 2024-03-01 생. 10단위 일수 칸만 숫자(5월 9일 = 70일).
+  // 2024-03-01 생. 10단위 일수 칸만 표시(5월 9일 = 70일).
   await expect(
     page
       .getByRole('button', { name: '5월 9일, 생후 70일', exact: true })
       .getByTestId('day-mark'),
-  ).toHaveText('70')
+  ).toHaveText('70일')
   await expect(
     page
       .getByRole('button', { name: '5월 10일, 생후 71일', exact: true })
@@ -925,7 +925,12 @@ test('calendar_flow', async ({ ownerPage: page }) => {
   await cell.click()
   await expect(cell).toHaveAttribute('aria-pressed', 'true')
   await expect(page).toHaveURL(/date=2024-05-01/)
-  await expect(page.getByRole('link', { name: '그날 보기' })).toBeVisible()
+  // 미리보기는 홈의 하루 묶음과 같은 모양. 날짜가 그날 화면 링크.
+  await expect(
+    page
+      .getByRole('article', { name: '5월 1일' })
+      .getByRole('link', { name: '5월 1일', exact: true }),
+  ).toHaveAttribute('href', '/days/2024-05-01')
 
   // 같은 칸을 다시 누르면 그날 화면. 뒤로 오면 같은 달, 같은 칸.
   await cell.click()
@@ -1175,7 +1180,7 @@ test.describe('긴 목록', () => {
     await page.goto('/calendar?month=2024-05&date=2024-05-01')
     const preview = page
       .getByRole('main')
-      .getByRole('region', { name: /^5월 1일/ })
+      .getByRole('article', { name: '5월 1일' })
     await expect(preview).toBeVisible()
     await page.evaluate(() => {
       window.scrollTo(0, document.documentElement.scrollHeight)

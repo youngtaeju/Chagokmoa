@@ -325,7 +325,7 @@
     "stories_other": "이야기 {{count}}개",
     "milestones": "마일스톤 {{names}}",
     "emptyDay": "이 날은 기록이 없어요",
-    "openDay": "그날 보기",
+    "dayMark": "{{n}}일",
     "totalPhotos_one": "사진 {{count}}",
     "totalPhotos_other": "사진 {{count}}",
     "totalVideos_one": "영상 {{count}}",

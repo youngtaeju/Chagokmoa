@@ -325,7 +325,7 @@
     "stories_other": "{{count}} stories",
     "milestones": "Milestone: {{names}}",
     "emptyDay": "Nothing recorded on this day",
-    "openDay": "View day",
+    "dayMark": "{{n}}d",
     "totalPhotos_one": "{{count}} photo",
     "totalPhotos_other": "{{count}} photos",
     "totalVideos_one": "{{count}} video",

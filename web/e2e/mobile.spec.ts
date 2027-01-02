@@ -24,6 +24,9 @@ import {
 import type { Page } from '@playwright/test'
 import type { Baby, User } from '@/api/types'
 
+// 달력의 아기 고르기 줄을 띄우는 가짜 둘째.
+const TWIN = '00000000-0000-4000-8000-0000000000b2'
+
 type Point = { x: number; y: number }
 
 // 손가락 끌기. Playwright touchscreen 은 누르기만 지원해 CDP 터치 이벤트 사용.
@@ -372,6 +375,69 @@ test.describe('긴 목록', () => {
       await resetStories(page)
     }
   })
+
+  // 내린 채 날을 고르면 그 자리. 같은 곳을 한 번 더 누르면 그날 화면, 뒤로 오면 다시 그 자리.
+  test('calendar_keeps_scroll', async ({ ownerPage: page }) => {
+    await page.route(/\/api\/babies$/, async (route) => {
+      const res = await route.fetch()
+      const babies = (await res.json()) as Baby[]
+      await route.fulfill({
+        response: res,
+        json: babies.flatMap((b) => [b, { ...b, id: TWIN, name: '둘째' }]),
+      })
+    })
+    // 둘째의 기록은 첫째와 같게.
+    await page.route(/\/api\/days\?.*baby_id=/, async (route) => {
+      const url = new URL(route.request().url())
+      url.searchParams.delete('baby_id')
+      await route.fulfill({ response: await route.fetch({ url: url.href }) })
+    })
+    await page.setViewportSize({ width: 393, height: 500 })
+    await page.goto('/calendar?month=2024-05&date=2024-05-02')
+    await expect(page.getByText('이 날은 기록이 없어요')).toBeVisible()
+    const scrollY = () => page.evaluate(() => window.scrollY)
+    const scrollTo = async (y: number) => {
+      await page.evaluate((top) => {
+        window.scrollTo(0, top)
+      }, y)
+      await expect.poll(scrollY).toBe(y)
+    }
+
+    await scrollTo(100)
+    const box = await page
+      .getByRole('button', { name: /^5월 1일,/ })
+      .boundingBox()
+    if (!box) throw new Error('칸 위치 없음')
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(page).toHaveURL(/date=2024-05-01/)
+    await expect(page.getByRole('article', { name: '5월 1일' })).toBeVisible()
+    expect(await scrollY()).toBe(100)
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(page).toHaveURL(/\/days\/2024-05-01/)
+    await expect(tiles(page)).toHaveCount(2)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/calendar\?.*date=2024-05-01/)
+    await expect.poll(scrollY).toBe(100)
+
+    // 아기 바꾸기, 달 이동.
+    await scrollTo(20)
+    await page.getByRole('button', { name: '둘째', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`baby=${TWIN}`))
+    await expect(page.getByRole('article', { name: '5월 1일' })).toBeVisible()
+    expect(await scrollY()).toBe(20)
+    await page.getByRole('button', { name: '이전 달' }).click()
+    await expect(page).toHaveURL(/month=2024-04/)
+    await expect(
+      page.getByRole('button', { name: '2024년 4월', exact: true }),
+    ).toBeVisible()
+    expect(await scrollY()).toBe(20)
+
+    // 고르기 줄로 다른 화면에 가면 맨 위부터.
+    await gatherBar(page).getByRole('link', { name: '날짜' }).click()
+    await expect(page).toHaveURL(/\/dates/)
+    await expect.poll(scrollY).toBe(0)
+  })
 })
 
 // 비로그인 화면. ownerPage 와 별개의 새 컨텍스트(쿠키 없음).
@@ -696,8 +762,17 @@ test('story_screens_fit_width', async ({ ownerPage: page }) => {
     await expect(more).toBeVisible()
     await expectNoHorizontalOverflow(page)
     await more.click()
-    await expect(card.getByRole('button', { name: '접기' })).toBeFocused()
+    const less = card.getByRole('button', { name: '접기' })
+    await expect(less).toBeFocused()
     await expectNoHorizontalOverflow(page)
+    // 붙은 머리글 자리로 올라간 버튼이 머리글을 덮지 않음.
+    const covering = await less.evaluate((el) => {
+      window.scrollBy(0, el.getBoundingClientRect().top - 4)
+      const { left, top, height } = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(left + 8, top + height / 2)
+      return { top: Math.round(top), covers: el.contains(hit) }
+    })
+    expect(covering).toEqual({ top: 4, covers: false })
 
     // 이야기 상세.
     await card.getByRole('link', { name: / 이야기: / }).click()
