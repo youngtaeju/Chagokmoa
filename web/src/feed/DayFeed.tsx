@@ -1,7 +1,10 @@
+import IconAddPhoto from '~icons/material-symbols/add-photo-alternate-outline-rounded'
+import IconPhotos from '~icons/material-symbols/photo-library-outline-rounded'
 import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Baby, DaySummary } from '@/api/types'
 import { hasRole, useMe } from '@/auth/session'
+import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/i18n'
 import { formatMonth } from '@/lib/dates'
@@ -29,29 +32,38 @@ function byMonth(days: DaySummary[]): MonthGroup[] {
   return months
 }
 
-function EmptyState({ filtered }: { filtered: boolean }) {
+function EmptyFeed({ filtered }: { filtered: boolean }) {
   const { t } = useTranslation()
   const { user } = useMe()
   const picker = useUploadPicker()
   if (filtered) {
-    return <p className="py-16 text-center">{t('feed.emptyFiltered')}</p>
+    return <EmptyState icon={IconPhotos} title={t('feed.emptyFiltered')} />
   }
   if (!hasRole(user, 'guardian')) {
-    return <p className="py-16 text-center">{t('feed.emptyFamily')}</p>
+    return (
+      <EmptyState
+        icon={IconPhotos}
+        title={t('feed.emptyFamily')}
+        hint={t('feed.emptyFamilyHint')}
+      />
+    )
   }
   return (
-    <div className="grid justify-items-center gap-2 py-16 text-center">
-      <p className="text-base font-semibold">{t('feed.empty')}</p>
-      <p className="text-sm text-muted-foreground">{t('feed.emptyHint')}</p>
-      <Button
-        className="mt-2"
-        onClick={() => {
-          picker.open()
-        }}
-      >
-        {t('nav.add')}
-      </Button>
-    </div>
+    <EmptyState
+      icon={IconAddPhoto}
+      title={t('feed.empty')}
+      hint={t('feed.emptyHint')}
+      action={
+        <Button
+          size="lg"
+          onClick={() => {
+            picker.open()
+          }}
+        >
+          {t('feed.emptyAction')}
+        </Button>
+      }
+    />
   )
 }
 
@@ -119,25 +131,27 @@ export function DayFeed({ filter }: { filter: DaysFilter }) {
         </div>
       )}
       {status === 'success' && !isPlaceholderData && days.length === 0 && (
-        <EmptyState filtered={!!filter.baby} />
+        <EmptyFeed filtered={!!filter.baby} />
       )}
-      {months.map((month) => (
-        <section key={month.month} className="pt-6 first-of-type:pt-0">
-          <h2 className="text-lg font-bold tabular-nums">
+      {/* 하루 사이 30px. 날짜 링크(44px) 위 여백과 합쳐 보이는 간격은 37px. */}
+      {months.map((month, i) => (
+        <section key={month.month} className={i > 0 ? 'pt-11' : undefined}>
+          <h2 className="text-xs font-semibold text-muted-foreground tabular-nums">
             {formatMonth(month.month, i18n.language)}
           </h2>
-          {month.days.map((day, i) => (
-            <DayCard
-              key={day.date}
-              divided={i > 0}
-              day={day}
-              babies={babies}
-              users={users}
-              baby={filter.baby}
-              today={today}
-              timezone={timezone}
-            />
-          ))}
+          <div className="space-y-7.5">
+            {month.days.map((day) => (
+              <DayCard
+                key={day.date}
+                day={day}
+                babies={babies}
+                users={users}
+                baby={filter.baby}
+                today={today}
+                timezone={timezone}
+              />
+            ))}
+          </div>
         </section>
       ))}
       <div ref={sentinel} />

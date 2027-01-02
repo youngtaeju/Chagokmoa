@@ -163,13 +163,13 @@ describe('StoryPage', () => {
     const like = within(main).getByRole('button', { name: ko.reactions.like })
     expect(like).toHaveAttribute('aria-pressed', 'false')
     expect(
-      within(main).queryByRole('button', { name: /하트 누른 가족 보기/ }),
+      within(main).queryByRole('button', { name: /좋아요 누른 가족 보기/ }),
     ).toBeNull()
     await user.click(like)
     expect(like).toHaveAttribute('aria-pressed', 'true')
     expect(likes).toBe(1)
     const likers = await within(main).findByRole('button', {
-      name: '하트 누른 가족 보기, 1명',
+      name: '좋아요 누른 가족 보기, 1명',
     })
     await user.click(likers)
     const sheet = await screen.findByRole('dialog', {

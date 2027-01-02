@@ -86,7 +86,7 @@ export function StoryBlock({
         ref={body}
         id={bodyId}
         className={cn(
-          'text-sm leading-normal wrap-anywhere whitespace-pre-wrap',
+          'text-base leading-relaxed wrap-anywhere whitespace-pre-wrap',
           clamped && 'line-clamp-3',
         )}
       >
@@ -98,7 +98,7 @@ export function StoryBlock({
           type="button"
           aria-expanded={expanded}
           aria-controls={bodyId}
-          className="relative z-10 -my-2 min-h-11 text-xs font-semibold text-accent-ink"
+          className="relative z-10 -my-2 min-h-11 min-w-11 text-left text-xs font-semibold text-accent-ink"
           onClick={() => {
             setExpanded((v) => !v)
           }}
@@ -127,17 +127,16 @@ export function StoryBlock({
               )}
             </span>
           ))}
-          <span className="ml-1 text-2xs text-muted-foreground tabular-nums">
+          <span className="ml-1 text-xs text-muted-foreground tabular-nums">
             {t('feed.photos', { count: story.asset_count })}
           </span>
         </div>
       )}
-      <div className="mt-1 flex items-center justify-between gap-3 text-2xs text-muted-foreground">
+      <div className="mt-1 flex items-center justify-between gap-3 text-xs text-muted-foreground">
         <span className="min-w-0 truncate">{author}</span>
         <ReactionCounts
           likes={story.like_count}
           comments={story.comment_count}
-          className="text-2xs"
         />
       </div>
       <Link

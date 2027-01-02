@@ -11,7 +11,7 @@ import { Blurhash } from './Blurhash'
 import { formatDay } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 import { formatClock } from '@/viewer/zoned'
-import { previewSources, thumbUrl } from './media'
+import { previewSources, thumbUrl, TILE_FOCUS } from './media'
 
 // m:ss. 1시간 이상도 분으로.
 function formatDuration(ms: number): string {
@@ -62,7 +62,7 @@ export const Tile = memo(function Tile({
   className?: string
   // 접근성 이름 끝에 덧붙일 문구(휴지통 남은 일수 등).
   extraLabel?: string | undefined
-  // 지정 시 왼쪽 아래 하트, 댓글 수 배지(0 은 생략)와 접근성 이름. 그날 화면 전용.
+  // 지정 시 왼쪽 아래 좋아요, 댓글 수(0 은 생략)와 접근성 이름. 그날 화면 전용.
   reactions?: { likes: number; comments: number }
 }) {
   const { t, i18n } = useTranslation()
@@ -130,11 +130,11 @@ export const Tile = memo(function Tile({
       {reactions && (reactions.likes > 0 || reactions.comments > 0) && (
         <span
           aria-hidden
-          className="absolute bottom-0 left-0 flex items-center gap-1.5 bg-gradient-to-t from-black/50 to-transparent px-1.5 pt-4 pb-1 text-xs text-white tabular-nums"
+          className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/50 to-transparent px-1.5 pt-4 pb-1 text-xs text-white tabular-nums"
         >
           {reactions.likes > 0 && (
             <span className="flex items-center gap-0.5">
-              <IconLike className="size-3.5 text-primary" />
+              <IconLike className="size-3.5" />
               {reactions.likes}
             </span>
           )}
@@ -164,7 +164,8 @@ export const Tile = memo(function Tile({
           onSelect(item.id)
         }}
         className={cn(
-          'relative block w-full aspect-square overflow-hidden bg-muted focus-visible:z-10 focus-visible:-outline-offset-2',
+          'relative block w-full aspect-square overflow-hidden bg-muted',
+          TILE_FOCUS,
           className,
         )}
         style={style}
@@ -180,7 +181,8 @@ export const Tile = memo(function Tile({
       search={{ baby, from, of }}
       aria-label={label}
       className={cn(
-        'relative block aspect-square overflow-hidden bg-muted focus-visible:z-10 focus-visible:-outline-offset-2',
+        'relative block aspect-square overflow-hidden bg-muted',
+        TILE_FOCUS,
         className,
       )}
       style={style}

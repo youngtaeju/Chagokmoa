@@ -94,20 +94,21 @@ describe('MemoryCard', () => {
     expect(link).toHaveTextContent('사진 12장')
     expect(link.querySelector('img')).toHaveAttribute(
       'src',
-      '/api/assets/m-0/preview.webp',
+      '/api/assets/m-0/thumb.webp',
     )
   })
 
-  it('dismiss_button_contrast_per_variant', async () => {
-    renderHome({ memory: () => PHOTO_MEMORY })
-    const onPhoto = await screen.findByRole('button', { name: '오늘은 숨기기' })
-    expect(onPhoto).toHaveClass('text-white')
-    cleanup()
-
-    renderHome({ memory: () => STORY_MEMORY })
-    const onSoft = await screen.findByRole('button', { name: '오늘은 숨기기' })
-    expect(onSoft).toHaveClass('text-accent-ink')
-    expect(onSoft).not.toHaveClass('text-white')
+  it('dismiss_button_same_in_both_variants', async () => {
+    for (const memory of [PHOTO_MEMORY, STORY_MEMORY]) {
+      renderHome({ memory: () => memory })
+      const button = await screen.findByRole('button', {
+        name: '오늘은 숨기기',
+      })
+      // 사진 위가 아닌 옅은 면 위. 링크 밖 44px.
+      expect(button).toHaveClass('size-11', 'text-muted-foreground')
+      expect(button.closest('a')).toBeNull()
+      cleanup()
+    }
   })
 
   it('processing_cover_has_no_image', async () => {
@@ -134,7 +135,29 @@ describe('MemoryCard', () => {
     const link = await screen.findByRole('link', { name: /3개월 전 오늘/ })
     expect(link).toHaveTextContent('처음 뒤집기 성공')
     expect(link).not.toHaveTextContent('둘째 줄')
+    // 사진 자리에 글 아이콘.
+    expect(link.querySelector('svg')).not.toBeNull()
     expect(link.querySelector('img')).toBeNull()
+  })
+
+  it('story_mention_shows_name', async () => {
+    const mentioned = userFixture('guardian')
+    renderHome({
+      memory: () => ({
+        ...STORY_MEMORY,
+        day: {
+          ...STORY_MEMORY.day,
+          stories: [
+            storyFixture('s1', { body: `<@${mentioned.id}> 고마워요` }),
+          ],
+        },
+      }),
+    })
+    const link = await screen.findByRole('link', { name: /3개월 전 오늘/ })
+    await waitFor(() => {
+      expect(link).toHaveTextContent(`@${mentioned.display_name} 고마워요`)
+    })
+    expect(link).not.toHaveTextContent(mentioned.id)
   })
 
   it('months_label', async () => {

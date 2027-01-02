@@ -1,18 +1,11 @@
 import type { TFunction } from 'i18next'
 import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
-import IconComment from '~icons/material-symbols/chat-bubble-rounded'
-import IconLike from '~icons/material-symbols/favorite-rounded'
+import IconMilestone from '~icons/material-symbols/celebration-outline-rounded'
 import type { Baby, DaySummary, MilestoneSummary, User } from '@/api/types'
 import { formatAgeLine, formatSpecialDay, specialDay } from '@/lib/age'
+import { josa } from '@/lib/josa'
 import { milestoneLabel } from '@/milestones/labels'
-
-// 이름 끝 글자 받침으로 이/가 고르기(i18n context). 한글이 아니면 판단 불가.
-function josa(name: string): 'batchim' | 'unknown' | undefined {
-  const code = name.charCodeAt(name.length - 1)
-  if (code < 0xac00 || code > 0xd7a3) return 'unknown'
-  return (code - 0xac00) % 28 ? 'batchim' : undefined
-}
 
 export function uploaderText(t: TFunction, names: string[]): string | null {
   const [first, second] = names
@@ -34,19 +27,46 @@ export function recordedByText(t: TFunction, name: string): string {
   return t('feed.recordedBy', { name, context: josa(name) })
 }
 
-// 머리글 날짜 옆. 앞 두 이름, 그 밖은 "외 N". 없으면 null.
+// 앞 두 이름, 그 밖은 "외 N". 없으면 null. 여러 아기 중 누구 것인지 이름 표시(나이 줄과 같은 규칙).
 export function milestonesText(
   t: TFunction,
-  milestones: Pick<MilestoneSummary, 'preset_key' | 'custom_label'>[],
+  milestones: Pick<
+    MilestoneSummary,
+    'baby_id' | 'preset_key' | 'custom_label'
+  >[],
+  babies: Baby[] = [],
+  filter?: string,
 ): string | null {
   if (milestones.length === 0) return null
+  const named = !filter && babies.length > 1
   const names = milestones
     .slice(0, 2)
-    .map((m) => milestoneLabel(t, m))
+    .map((m) => {
+      const baby = named && babies.find((b) => b.id === m.baby_id)
+      const label = milestoneLabel(t, m)
+      return baby ? `${baby.name} ${label}` : label
+    })
     .join(', ')
   return milestones.length > 2
     ? t('feed.milestonesMore', { names, count: milestones.length - 2 })
-    : t('feed.milestones', { names })
+    : names
+}
+
+// 날짜 아래 마일스톤 줄. oneLine: 한 줄 말줄임(고정 머리글).
+export function MilestoneNames({
+  text,
+  oneLine = false,
+}: {
+  text: string | null
+  oneLine?: boolean
+}) {
+  if (!text) return null
+  return (
+    <p className="flex items-start gap-1.5 text-base font-semibold">
+      <IconMilestone aria-hidden className="mt-0.5 size-5.5 shrink-0" />
+      <span className={oneLine ? 'truncate' : 'min-w-0'}>{text}</span>
+    </p>
+  )
 }
 
 export type AgePart = { text: string; special: boolean }
@@ -90,20 +110,21 @@ export function uploaderNames(
 export function AgeLine({
   parts,
   suffix,
-  className = 'text-xs',
+  className = 'text-xs text-muted-foreground',
 }: {
   parts: AgePart[]
   suffix?: string
   className?: string
 }) {
   if (parts.length === 0 && !suffix) return null
+  // 배지 뒤에는 쉼표 없이 띄어쓰기만.
+  const separator = (before: AgePart | undefined) =>
+    before && (before.special ? ' ' : ', ')
   return (
-    <p
-      className={`${className} wrap-anywhere text-muted-foreground tabular-nums`}
-    >
+    <p className={`${className} tabular-nums`}>
       {parts.map((a, i) => (
         <Fragment key={a.text}>
-          {i > 0 && ' · '}
+          {separator(parts[i - 1])}
           {a.special ? (
             <span className="rounded-full bg-accent-soft px-2 py-0.5 font-semibold text-accent-ink">
               {a.text}
@@ -113,47 +134,30 @@ export function AgeLine({
           )}
         </Fragment>
       ))}
-      {suffix && `${parts.length > 0 ? ' · ' : ''}${suffix}`}
+      {suffix && (
+        <>
+          {separator(parts.at(-1))}
+          {suffix}
+        </>
+      )}
     </p>
   )
 }
 
-// 하루 하트와 댓글 합계(읽기 전용). 0 인 항목은 생략, 둘 다 0 이면 그리지 않음.
+// 좋아요와 댓글 합계 글자(읽기 전용). 0 인 항목은 생략, 둘 다 0 이면 그리지 않음.
 export function ReactionCounts({
   likes,
   comments,
-  className = 'text-xs',
 }: {
   likes: number
   comments: number
-  className?: string
 }) {
   const { t } = useTranslation()
   if (likes === 0 && comments === 0) return null
-  const label = [
-    likes > 0 ? t('feed.likeCount', { count: likes }) : null,
-    comments > 0 ? t('feed.commentCount', { count: comments }) : null,
-  ]
-    .filter((v) => v != null)
-    .join(', ')
   return (
-    <span
-      role="img"
-      aria-label={label}
-      className={`${className} flex shrink-0 items-center gap-2.5 font-semibold text-accent-ink tabular-nums`}
-    >
-      {likes > 0 && (
-        <span aria-hidden className="flex items-center gap-0.5">
-          <IconLike className="size-4" />
-          {likes}
-        </span>
-      )}
-      {comments > 0 && (
-        <span aria-hidden className="flex items-center gap-0.5">
-          <IconComment className="size-4" />
-          {comments}
-        </span>
-      )}
+    <span className="flex shrink-0 gap-3 text-xs font-semibold text-foreground tabular-nums">
+      {likes > 0 && <span>{t('feed.likes', { count: likes })}</span>}
+      {comments > 0 && <span>{t('feed.comments', { count: comments })}</span>}
     </span>
   )
 }

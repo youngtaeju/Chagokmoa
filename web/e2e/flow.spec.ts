@@ -54,7 +54,9 @@ test('first_signup_and_baby', async ({ page }) => {
     page.getByText(INSTANCE_NAME).filter({ visible: true }).first(),
   ).toBeVisible()
   await expect(page.getByRole('banner').getByText(BABY_NAME)).toBeVisible()
-  await expect(page.getByText('아직 올라온 사진이 없어요')).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: '첫 사진을 올려 보세요' }),
+  ).toBeVisible()
   await expect(tiles(page)).toHaveCount(0)
 })
 
@@ -413,12 +415,12 @@ test('reactions_round_trip', async ({
     await expect(page).toHaveURL(/\/photos\//)
     const photoUrl = page.url()
 
-    const like = page.getByRole('button', { name: '하트', exact: true })
+    const like = page.getByRole('button', { name: '좋아요', exact: true })
     await expect(like).toHaveAttribute('aria-pressed', 'false')
     await like.click()
     await expect(like).toHaveAttribute('aria-pressed', 'true')
     await expect(
-      page.getByRole('button', { name: '하트 누른 가족 보기, 1명' }),
+      page.getByRole('button', { name: '좋아요 누른 가족 보기, 1명' }),
     ).toHaveText('1')
 
     // 1024px 이상은 오른쪽 댓글 탭. `@` 로 가족 이름 고르기.
@@ -446,12 +448,9 @@ test('reactions_round_trip', async ({
     // 홈 하루 묶음 합계.
     await page.goto('/')
     await expectThumbnailsLoaded(page, 2)
-    await expect(
-      page
-        .getByRole('main')
-        .getByRole('article')
-        .getByRole('img', { name: '하트 1개, 댓글 1개' }),
-    ).toBeVisible()
+    const days = page.getByRole('main').getByRole('article')
+    await expect(days.getByText('좋아요 1', { exact: true })).toBeVisible()
+    await expect(days.getByText('댓글 1', { exact: true })).toBeVisible()
 
     // 가족은 남의 댓글을 지울 수 없음(메뉴 자체가 없음).
     await guest.goto(photoUrl)
@@ -655,7 +654,7 @@ test('story_round_trip', async ({
     ).toBeInViewport()
     await expect(panel.getByText('좋았겠다')).not.toBeInViewport()
     await expect(
-      panel.getByRole('button', { name: '하트', exact: true }),
+      panel.getByRole('button', { name: '좋아요', exact: true }),
     ).toBeInViewport({ ratio: 1 })
     await expect(
       panel.getByRole('textbox', { name: '댓글 입력' }),
@@ -786,12 +785,12 @@ test('records_round_trip', async ({ ownerPage: page }) => {
       /^혼자 걷기, /,
     )
 
-    // 홈 머리글 날짜 옆 표시, 마일스톤만 있는 날 한 줄은 메모.
+    // 홈 날짜 아래 표시, 마일스톤만 있는 날 한 줄은 메모.
     await page.goto('/')
     const card = page
       .getByRole('main')
       .getByRole('article')
-      .filter({ hasText: '🎉 혼자 걷기' })
+      .filter({ hasText: '혼자 걷기' })
     await expect(card).toBeVisible()
     await expect(card.getByText('거실에서 세 걸음')).toBeVisible()
 

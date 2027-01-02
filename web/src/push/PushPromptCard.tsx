@@ -36,7 +36,7 @@ export function PushPromptCard() {
     setHidden(true)
   }
   return (
-    <section aria-labelledby={textId} className="pt-2">
+    <section aria-labelledby={textId}>
       <div
         className={cn(
           'relative rounded-2xl bg-accent-soft p-3 text-balance break-keep',

@@ -3,13 +3,13 @@ import IconChevron from '~icons/material-symbols/chevron-right-rounded'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DaySummary } from '@/api/types'
-import { milestonesText } from '@/feed/dayMeta'
+import { MilestoneNames, milestonesText } from '@/feed/dayMeta'
 import { Mosaic } from '@/feed/Mosaic'
 import { formatDay } from '@/lib/dates'
 import { useUsers } from '@/members/useUsers'
 import { MentionText } from '@/stories/StoryBlock'
 
-// 고른 날 미리보기. 날짜와 마일스톤, 모자이크(최대 3장), 첫 이야기 첫 줄, 그날 보기.
+// 고른 날 미리보기. 날짜와 마일스톤, 모자이크(최대 6칸), 첫 이야기 첫 줄, 그날 보기.
 // day 없음 = 기록 없는 날. 날짜와 그날 보기는 그날 화면, 사진은 뷰어.
 export function DayPreview({
   date,
@@ -36,23 +36,21 @@ export function DayPreview({
 
   return (
     <section aria-labelledby={headingId} className="grid gap-3">
-      <h2
-        id={headingId}
-        className="flex min-h-11 flex-wrap items-center gap-x-1 text-base font-bold tabular-nums"
-      >
-        {day ? (
-          <Link {...dayLink} className="inline-flex min-h-11 items-center">
-            {label}
-          </Link>
-        ) : (
-          label
-        )}
-        {milestones && (
-          <span className="text-xs font-bold wrap-anywhere text-accent-ink">
-            {milestones}
-          </span>
-        )}
-      </h2>
+      <div>
+        <h2
+          id={headingId}
+          className="flex min-h-11 items-center text-base font-bold tabular-nums"
+        >
+          {day ? (
+            <Link {...dayLink} className="inline-flex min-h-11 items-center">
+              {label}
+            </Link>
+          ) : (
+            label
+          )}
+        </h2>
+        <MilestoneNames text={milestones} />
+      </div>
       {day ? (
         <>
           <div className="-mx-4 lg:mx-0">
