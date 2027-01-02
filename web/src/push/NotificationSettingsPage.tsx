@@ -19,13 +19,13 @@ const KINDS: PushKind[] = [
 // 백업 실패 알림은 소유자만 받음.
 const OWNER_KINDS: PushKind[] = [...KINDS, 'backup']
 
-const ROW = 'flex min-h-14 items-center gap-3 px-4 text-[15px]'
+const ROW = 'flex min-h-14 items-center gap-3 px-4 text-sm'
 
 // 설정 화면과 같은 규칙: 그룹 위 실선, 진한 라벨.
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-t border-border pt-3 pb-2">
-      <h2 className="px-4 pb-1 text-[13px] font-bold">{title}</h2>
+      <h2 className="px-4 pb-1 text-xs font-bold">{title}</h2>
       {children}
     </section>
   )

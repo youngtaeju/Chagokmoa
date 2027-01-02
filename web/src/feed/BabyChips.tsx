@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { Baby } from '@/api/types'
 import { cn } from '@/lib/utils'
 
-// 아기 필터(?baby=). 선택 = 강조 채움, 나머지 = 옅은 면.
+// 아기 필터(?baby=). 선택 = 글자색 채움, 나머지 = 옅은 면.
 // onSelect: 지정 시 그 화면 안 이동(달력 등). 없으면 홈으로.
 export function BabyChips({
   babies,
@@ -45,7 +45,7 @@ export function BabyChips({
               className={cn(
                 'truncate rounded-full px-3 py-1 text-sm',
                 active
-                  ? 'bg-primary font-semibold text-primary-foreground'
+                  ? 'bg-foreground font-semibold text-background'
                   : 'bg-muted',
               )}
             >

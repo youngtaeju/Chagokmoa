@@ -26,7 +26,7 @@ import { AlbumNameDialog } from './AlbumNameDialog'
 import { albumsKeyRoot, useAlbums } from './useAlbums'
 
 const ROW =
-  'flex min-h-14 w-full items-center gap-3 rounded-xl px-2 text-left text-[15px] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
+  'flex min-h-14 w-full items-center gap-3 rounded-xl px-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
 
 function withAlbum(a: Asset, albumId: string, on: boolean): Asset {
   if (a.album_ids.includes(albumId) === on) return a

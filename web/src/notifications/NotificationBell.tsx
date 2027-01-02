@@ -22,7 +22,7 @@ export function NotificationBell() {
       {badge && (
         <span
           aria-hidden
-          className="absolute top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-2xs font-semibold text-white tabular-nums"
+          className="absolute top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-2xs font-semibold text-destructive-foreground tabular-nums"
         >
           {badge}
         </span>

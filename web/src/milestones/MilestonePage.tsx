@@ -211,7 +211,7 @@ export function MilestonePage() {
           )}
         </div>
         {m.note && (
-          <p className="text-[15px] leading-normal wrap-anywhere whitespace-pre-wrap">
+          <p className="text-sm leading-normal wrap-anywhere whitespace-pre-wrap">
             {m.note}
           </p>
         )}

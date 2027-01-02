@@ -12,9 +12,9 @@ import { useTheme, type ThemePref } from '@/theme/theme'
 const half = (l: string, d: string) =>
   `linear-gradient(90deg, ${l} 50%, ${d} 50%)`
 const PREVIEW: Record<ThemePref, { page: string; bar: string }> = {
-  light: { page: '#ffffff', bar: '#f4f5f6' },
-  dark: { page: '#121416', bar: '#1c1f22' },
-  system: { page: half('#ffffff', '#121416'), bar: half('#f4f5f6', '#1c1f22') },
+  light: { page: '#ffffff', bar: '#f2f3f5' },
+  dark: { page: '#121416', bar: '#202327' },
+  system: { page: half('#ffffff', '#121416'), bar: half('#f2f3f5', '#202327') },
 }
 
 const THEMES = ['system', 'light', 'dark'] as const
@@ -30,7 +30,7 @@ function Group({
   const id = useId()
   return (
     <section className="border-t border-border pt-3 pb-2">
-      <h2 id={id} className="px-4 pb-2 text-[13px] font-bold">
+      <h2 id={id} className="px-4 pb-2 text-xs font-bold">
         {title}
       </h2>
       {children(id)}
@@ -114,7 +114,7 @@ export function AppearanceSection({ user }: { user: User }) {
               <label
                 key={l.value}
                 lang={l.value}
-                className="flex min-h-14 cursor-pointer items-center gap-3 px-4 text-[15px] has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ring has-[:disabled]:cursor-default has-[:disabled]:opacity-50"
+                className="flex min-h-14 cursor-pointer items-center gap-3 px-4 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ring has-[:disabled]:cursor-default has-[:disabled]:opacity-50"
               >
                 <input
                   type="radio"

@@ -88,7 +88,7 @@ export function AssetPickerSheet({
           </div>
         )}
         {list.status === 'pending' ? (
-          <p className="py-8 text-center text-[13px] text-muted-foreground">
+          <p className="py-8 text-center text-xs text-muted-foreground">
             {t('common.loading')}
           </p>
         ) : list.isLoadingError ? (
@@ -99,7 +99,7 @@ export function AssetPickerSheet({
             </Button>
           </div>
         ) : list.items.length === 0 ? (
-          <p className="py-8 text-center text-[13px] text-muted-foreground">
+          <p className="py-8 text-center text-xs text-muted-foreground">
             {allDays ? t('stories.pickEmptyAll') : t('stories.pickEmptyDay')}
           </p>
         ) : (

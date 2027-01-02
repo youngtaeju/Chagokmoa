@@ -139,7 +139,7 @@ export function LoginPage() {
           <Button
             asChild
             variant="outline"
-            className="h-[52px] text-[17px] font-bold"
+            className="h-[52px] border border-foreground bg-background text-[17px] font-bold hover:bg-accent"
           >
             <a
               href={`/api/auth/oidc/start?purpose=login${

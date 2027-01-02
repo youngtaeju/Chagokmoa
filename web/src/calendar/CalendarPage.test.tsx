@@ -470,7 +470,7 @@ describe('CalendarPage', () => {
     // 12px, 700.
     expect(within(c6).getByTestId('day-mark')).toHaveClass(
       'right-1',
-      'text-2xs',
+      'text-[12px]',
       'font-bold',
     )
     const dot = within(c6).getByTestId('story-dot')

@@ -169,7 +169,7 @@ function PanelTab({
       aria-selected={selected}
       aria-controls={selected ? panelId : undefined}
       className={cn(
-        'h-full border-b-2 px-3 text-[15px] font-semibold tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'h-full border-b-2 px-3 text-sm font-semibold tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring',
         selected
           ? 'border-accent-ink text-accent-ink'
           : 'border-transparent text-muted-foreground hover:text-foreground',

@@ -25,15 +25,13 @@ type RowPath =
   | '/family'
 
 const ROW =
-  'flex min-h-14 w-full items-center gap-3 px-4 text-left text-[15px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
+  'flex min-h-14 w-full items-center gap-3 px-4 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
 
 // 그룹 사이 화면 폭 실선, 라벨은 그룹 첫 줄.
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-t border-border pt-3 pb-2">
-      <h2 className="px-4 pb-1 text-[13px] font-bold text-foreground">
-        {title}
-      </h2>
+      <h2 className="px-4 pb-1 text-xs font-bold text-foreground">{title}</h2>
       <ul>{children}</ul>
     </section>
   )
@@ -78,7 +76,7 @@ export function SettingsPage() {
           </span>
           <span className="grid min-w-0 flex-1 gap-0.5">
             <h1 className="truncate text-xl font-bold">{user.display_name}</h1>
-            <span className="truncate text-[13px] text-muted-foreground">
+            <span className="truncate text-xs text-muted-foreground">
               @{user.username}
             </span>
           </span>

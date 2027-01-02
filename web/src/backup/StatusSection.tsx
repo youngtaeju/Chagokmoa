@@ -185,7 +185,7 @@ export function StatusSection({ status }: { status: BackupStatus }) {
         {t('backup.statusTitle')}
       </h2>
       {current && (
-        <div role="status" className="grid gap-0.5 rounded-xl bg-muted p-3">
+        <div role="status" className="grid gap-0.5 rounded-2xl bg-muted p-3">
           <p className="text-sm font-semibold">{t('backup.running')}</p>
           {current.phase && (
             <p className="text-sm text-muted-foreground">

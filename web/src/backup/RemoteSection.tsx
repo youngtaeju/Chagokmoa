@@ -256,7 +256,7 @@ export function RemoteSection({ status }: { status: BackupStatus }) {
         />
       ) : remote ? (
         <>
-          <div className="grid gap-1 rounded-xl bg-muted p-3 text-sm">
+          <div className="grid gap-1 rounded-2xl bg-muted p-3 text-sm">
             <span className="font-mono break-all">{remote.repository}</span>
             {/* rest: 는 인증값이 주소 안이라 configured 대신 가린 비밀번호로 판단. */}
             {remote.configured ? (

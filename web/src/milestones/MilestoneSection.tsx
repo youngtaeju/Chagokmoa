@@ -121,7 +121,7 @@ export function MilestoneSection({ baby }: { baby: Baby }) {
                   className="flex min-h-12 items-center gap-3 rounded-lg py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="grid min-w-0 flex-1">
-                    <span className="text-[15px] font-semibold wrap-anywhere">
+                    <span className="text-sm font-semibold wrap-anywhere">
                       {name}
                     </span>
                     <span className="text-xs text-muted-foreground tabular-nums">

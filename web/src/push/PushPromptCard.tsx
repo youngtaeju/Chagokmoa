@@ -50,7 +50,7 @@ export function PushPromptCard() {
             <p id={textId} className="text-sm font-semibold">
               {t(ios ? 'push.prompt.iosText' : 'push.prompt.text')}
             </p>
-            <p className="text-[13px]">
+            <p className="text-xs">
               {t(ios ? 'push.prompt.iosHint' : 'push.prompt.hint')}
             </p>
             <FormError error={error} />
@@ -59,7 +59,7 @@ export function PushPromptCard() {
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2 pl-7 max-[359px]:pl-0">
           <button
             type="button"
-            className="min-h-11 max-w-max flex-1 text-left text-[13px] text-accent-ink"
+            className="min-h-11 max-w-max flex-1 text-left text-xs text-accent-ink"
             onClick={() => {
               hide('never')
             }}

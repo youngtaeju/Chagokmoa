@@ -34,7 +34,7 @@ export function OfflineBanner() {
   return (
     <div role="status">
       {(!online || networkDown) && (
-        <div className="flex items-center justify-center gap-2 bg-secondary px-4 py-1.5 text-[13px] text-secondary-foreground">
+        <div className="flex items-center justify-center gap-2 bg-secondary px-4 py-1.5 text-xs text-secondary-foreground">
           <IconWifiOff className="size-4 shrink-0" aria-hidden />
           {t('offline.banner')}
         </div>

@@ -45,7 +45,7 @@ export function LinkShareBox({
   }
 
   return (
-    <div className="grid gap-2 rounded-xl bg-muted p-3">
+    <div className="grid gap-2 rounded-2xl bg-muted p-3">
       <label htmlFor={id} className="text-sm font-semibold">
         {label}
       </label>
@@ -60,11 +60,19 @@ export function LinkShareBox({
           }}
         />
         {typeof navigator.share === 'function' && (
-          <Button variant="outline" onClick={() => void share()}>
+          <Button
+            variant="outline"
+            className="bg-background hover:bg-background/70"
+            onClick={() => void share()}
+          >
             {t('members.share')}
           </Button>
         )}
-        <Button variant="outline" onClick={() => void copy()}>
+        <Button
+          variant="outline"
+          className="bg-background hover:bg-background/70"
+          onClick={() => void copy()}
+        >
           {t('common.copy')}
         </Button>
       </div>

@@ -89,7 +89,7 @@ export function MilestonePickerSheet({
 }
 
 const ROW =
-  'flex min-h-12 w-full items-center justify-between gap-3 border-b px-1 py-2 text-left text-[15px] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring'
+  'flex min-h-12 w-full items-center justify-between gap-3 border-b px-1 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring'
 
 function PresetList({
   baby,

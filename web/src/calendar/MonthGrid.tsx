@@ -118,7 +118,7 @@ const DayCell = memo(function DayCell({
           aria-hidden
           data-testid="day-mark"
           className={cn(
-            'absolute right-1 bottom-[3px] text-2xs leading-none font-bold',
+            'absolute right-1 bottom-[3px] text-[12px] leading-none font-bold',
             photo
               ? 'text-white [text-shadow:0_0_3px_rgb(0_0_0/0.7)]'
               : future

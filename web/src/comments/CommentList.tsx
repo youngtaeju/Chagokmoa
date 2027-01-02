@@ -89,14 +89,14 @@ function CommentItem({
         {Array.from(author ?? '')[0] ?? '?'}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline gap-x-2 text-[13px] text-muted-foreground">
+        <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
           <span className="font-semibold text-foreground">{name}</span>
           <time dateTime={comment.created_at} className="tabular-nums">
             {relativeTime(comment.created_at, now, i18n.language, t)}
           </time>
           {comment.edited_at && <span>{t('comments.edited')}</span>}
         </p>
-        <p className="text-[15px] leading-normal break-words whitespace-pre-wrap">
+        <p className="text-sm leading-normal break-words whitespace-pre-wrap">
           {toSegments(comment.body, users, t('comments.unknownUser')).map(
             (s, i) =>
               s.kind === 'text' ? (

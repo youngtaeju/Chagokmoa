@@ -55,7 +55,7 @@ export function LikersSheet({
                     >
                       {Array.from(known ?? '')[0] ?? '?'}
                     </span>
-                    <span className="truncate text-[15px]">{name}</span>
+                    <span className="truncate text-sm">{name}</span>
                   </li>
                 )
               })}

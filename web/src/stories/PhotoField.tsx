@@ -114,7 +114,7 @@ export function PhotoField({
     <section className="grid gap-2">
       {items.length > 0 && (
         <>
-          <p className="flex justify-between text-[13px] font-bold">
+          <p className="flex justify-between text-xs font-bold">
             {t('stories.photos')}
             <span className="font-normal text-muted-foreground">
               {t('stories.photoCount', { count: items.length })}
@@ -137,7 +137,7 @@ export function PhotoField({
       <Button
         type="button"
         variant="outline"
-        className="h-12 text-[15px] font-semibold"
+        className="h-12 text-sm font-semibold"
         onClick={() => {
           setPicking(true)
         }}
@@ -148,7 +148,7 @@ export function PhotoField({
       <Button
         type="button"
         variant="outline"
-        className="h-12 text-[15px] font-semibold"
+        className="h-12 text-sm font-semibold"
         onClick={() => {
           fileInput.current?.click()
         }}
