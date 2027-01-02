@@ -117,7 +117,7 @@ pub async fn list(
         .collect())
 }
 
-/// 날짜별 서로 다른 장면의 최신 사진 최대 3장을 한 번에. 날짜 내림차순, 그 안에서 촬영 시각 최신순.
+/// 날짜별 서로 다른 장면의 최신 사진 최대 6장을 한 번에. 날짜 내림차순, 그 안에서 촬영 시각 최신순.
 /// 장면은 `COALESCE(scene_id, id)`. 날짜 이동 뒤 다시 묶기 전에는 한 장면이 여러 날짜에 걸침.
 pub async fn previews(
     exec: impl PgExecutor<'_>,
@@ -151,7 +151,7 @@ pub async fn previews(
                    ORDER BY local_date, COALESCE(a.scene_id, a.id), a.taken_at DESC, a.id DESC
                ) s
            ) p
-           WHERE p.rn <= 3
+           WHERE p.rn <= 6
            ORDER BY p.local_date DESC, p.taken_at DESC, p.id DESC"#,
         timezone,
         dates,

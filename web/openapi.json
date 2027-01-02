@@ -9212,7 +9212,7 @@
             "items": {
               "$ref": "#/components/schemas/AssetSummary"
             },
-            "description": "그날 서로 다른 장면의 최신 사진 최대 3장. 비슷한 사진은 한 장만. 촬영 시각 최신순. 사진 없는 날은 빈 배열."
+            "description": "그날 서로 다른 장면의 최신 사진 최대 6장. 비슷한 사진은 한 장만. 촬영 시각 최신순. 사진 없는 날은 빈 배열."
           },
           "stories": {
             "type": "array",
@@ -10887,7 +10887,7 @@
                   "items": {
                     "$ref": "#/components/schemas/AssetSummary"
                   },
-                  "description": "그날 서로 다른 장면의 최신 사진 최대 3장. 비슷한 사진은 한 장만. 촬영 시각 최신순. 사진 없는 날은 빈 배열."
+                  "description": "그날 서로 다른 장면의 최신 사진 최대 6장. 비슷한 사진은 한 장만. 촬영 시각 최신순. 사진 없는 날은 빈 배열."
                 },
                 "stories": {
                   "type": "array",

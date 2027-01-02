@@ -122,13 +122,28 @@ async fn days_group_by_local_date(pool: PgPool) {
         })
         .collect();
     assert_eq!(counts, [(4, 1), (2, 0), (0, 1)]);
-    // 최신 3장, taken_at 내림차순
-    assert_eq!(preview_ids(&items[0]), [d3[4], d3[3], d3[2]]);
+    // taken_at 내림차순
+    assert_eq!(preview_ids(&items[0]), [d3[4], d3[3], d3[2], d3[1], d3[0]]);
     assert_eq!(preview_ids(&items[1]), [d2b, d2a]);
     assert_eq!(items[0]["preview"][0]["kind"], "video");
     assert_eq!(items[0]["preview"][0]["local_date"], "2024-05-03");
     assert_eq!(uuids(&items[0]["uploader_ids"]), [me]);
     assert_eq!(items[0]["baby_ids"], json!([]));
+}
+
+#[sqlx::test]
+async fn preview_caps_at_six(pool: PgPool) {
+    let app = media_app(&pool, Role::Family).await;
+    set_timezone(&pool, "UTC").await;
+    let mut p = Vec::new();
+    for h in 1..=8 {
+        p.push(photo(&pool, app.user.id, at(3, h)).await);
+    }
+
+    let page: Value = app.server.get("/api/days").await.json();
+    let day = day_of(&page, "2024-05-03");
+    assert_eq!(preview_ids(day), [p[7], p[6], p[5], p[4], p[3], p[2]]);
+    assert_eq!(day["photo_count"], 8);
 }
 
 #[sqlx::test]
@@ -139,7 +154,7 @@ async fn preview_one_per_scene(pool: PgPool) {
     for h in 1..=6 {
         p.push(photo(&pool, app.user.id, at(3, h)).await);
     }
-    let [_, b1, b2, c1, c2, d] = p[..] else {
+    let [a, b1, b2, c1, c2, d] = p[..] else {
         unreachable!()
     };
     set_scene(&pool, &[b1, b2]).await;
@@ -147,7 +162,7 @@ async fn preview_one_per_scene(pool: PgPool) {
 
     let page: Value = app.server.get("/api/days").await.json();
     let day = day_of(&page, "2024-05-03");
-    assert_eq!(preview_ids(day), [d, c2, b2]);
+    assert_eq!(preview_ids(day), [d, c2, b2, a]);
     assert_eq!(day["photo_count"], 6);
 }
 
@@ -1222,7 +1237,7 @@ FROM (
         ORDER BY local_date, COALESCE(a.scene_id, a.id), a.taken_at DESC, a.id DESC
     ) s
 ) p
-WHERE p.rn <= 3
+WHERE p.rn <= 6
 ORDER BY p.local_date DESC, p.taken_at DESC, p.id DESC"#;
 
 const PERF_DETAIL_SQL: &str = r#"WITH f AS (
